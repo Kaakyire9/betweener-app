@@ -7,10 +7,11 @@ import {
 } from "@/lib/offline/core";
 import { removeCache } from "@/lib/persisted-cache";
 import {
-  getOfflineCacheOwnerDirectory,
   getOfflineCacheOwnerDirectoryForId,
 } from "@/lib/offline/cache-scope";
 import { assertLocalStorageCapacity } from "@/lib/offline/storage-capacity";
+import { isChatStagedUploadPath, safeChatUploadFileName } from "@/lib/offline/chat-staged-upload-path";
+import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
 import * as FileSystem from "expo-file-system/legacy";
 
@@ -196,15 +197,11 @@ export async function migrateLegacyChatThreadSnapshot<T>(
 }
 
 const sanitizeFileName = (fileName: string) =>
-  fileName
-    .replace(/[^\w.\-]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 120) || `upload-${Date.now()}`;
+  safeChatUploadFileName(fileName, `upload-${Date.now()}`);
 
-async function ensureOfflineChatUploadDir() {
+async function ensureOfflineChatUploadDir(ownerUserId: string) {
   if (!FileSystem.cacheDirectory) return null;
-  const ownerDirectory = await getOfflineCacheOwnerDirectory();
+  const ownerDirectory = await getOfflineCacheOwnerDirectoryForId(ownerUserId);
   const directory = `${OFFLINE_CHAT_UPLOAD_DIR}${ownerDirectory}/`;
   const info = await FileSystem.getInfoAsync(directory);
   if (!info.exists) {
@@ -213,20 +210,25 @@ async function ensureOfflineChatUploadDir() {
   return directory;
 }
 
-export async function stageOfflineChatUpload(sourceUri: string, fileName: string) {
-  const dir = await ensureOfflineChatUploadDir();
-  if (!dir) return sourceUri;
-  if (sourceUri.startsWith(dir)) return sourceUri;
+export async function stageOfflineChatUpload(ownerUserId: string, sourceUri: string, fileName: string) {
+  const dir = await ensureOfflineChatUploadDir(ownerUserId);
+  if (!dir) throw new Error('chat_upload_staging_unavailable');
 
   const sourceInfo = await FileSystem.getInfoAsync(sourceUri);
   if (!sourceInfo.exists) throw new Error('chat_upload_source_unavailable');
+  // This client creates a separate copy for each staging operation, including
+  // when an earlier staged file is selected again. An older client can later
+  // reuse either path, so the copy alone does not establish exclusive ownership.
   const sourceSize = 'size' in sourceInfo && typeof sourceInfo.size === 'number'
     ? sourceInfo.size
     : 0;
   await assertLocalStorageCapacity(sourceSize);
 
-  const safeName = sanitizeFileName(fileName);
-  const stagedUri = `${dir}${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+  const stagingDirectory = `${dir}${randomUUID()}/`;
+  // A non-intermediate mkdir fails if the randomly named directory already
+  // exists. Never write into an existing operation's staging directory.
+  await FileSystem.makeDirectoryAsync(stagingDirectory, { intermediates: false });
+  const stagedUri = `${stagingDirectory}${sanitizeFileName(fileName)}`;
   await FileSystem.copyAsync({ from: sourceUri, to: stagedUri });
   return stagedUri;
 }
@@ -236,16 +238,18 @@ export async function stageOfflineChatUpload(sourceUri: string, fileName: string
  * staging area. Plaintext view-once media must never use this helper.
  */
 export async function stageEncryptedOfflineChatUpload(
+  ownerUserId: string,
   bytes: Uint8Array,
   fileName: string,
 ) {
-  const dir = await ensureOfflineChatUploadDir();
+  const dir = await ensureOfflineChatUploadDir(ownerUserId);
   if (!dir) throw new Error('chat_upload_staging_unavailable');
   if (bytes.byteLength <= 0) throw new Error('chat_upload_source_unavailable');
   await assertLocalStorageCapacity(bytes.byteLength);
 
-  const safeName = sanitizeFileName(fileName);
-  const stagedUri = `${dir}${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+  const stagingDirectory = `${dir}${randomUUID()}/`;
+  await FileSystem.makeDirectoryAsync(stagingDirectory, { intermediates: false });
+  const stagedUri = `${stagingDirectory}${sanitizeFileName(fileName)}`;
   const file = new File(stagedUri);
   try {
     file.write(bytes);
@@ -261,12 +265,13 @@ export async function stageEncryptedOfflineChatUpload(
 }
 
 export async function removeStagedOfflineChatUpload(uri?: string | null) {
-  if (!uri || !uri.startsWith(OFFLINE_CHAT_UPLOAD_DIR)) return;
-  try {
-    await FileSystem.deleteAsync(uri, { idempotent: true });
-  } catch {
-    // Best effort cleanup; queued sends must not fail because cleanup failed.
-  }
+  if (!FileSystem.cacheDirectory || !uri || !isChatStagedUploadPath(OFFLINE_CHAT_UPLOAD_DIR, uri)) return;
+  // Older clients can reuse either a flat path or a UUID-scoped path for a
+  // second pending send. A path and a completed outbox item do not prove that
+  // another writer no longer needs the file. Keep it until the cache is
+  // evicted or explicit account deletion clears the owner's staging directory.
+  // These retained files can consume storage until then. Re-enable per-file
+  // cleanup only with a cross-version ownership protocol.
 }
 
 export async function clearStagedOfflineChatUploadsForOwner(ownerUserId: string) {

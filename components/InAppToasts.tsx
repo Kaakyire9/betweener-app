@@ -2,8 +2,14 @@ import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useAuth } from '@/lib/auth-context';
 import { subscribeForegroundChatMessages, type ForegroundChatMessageEvent } from '@/lib/chat/chat-foreground-events';
+import { readAuthorizedChatPushPreview } from '@/lib/chat/chat-push-preview';
 import { upsertChatPref } from '@/lib/chat/chat-list-actions-service';
+import { useChatRecoveryAdmission } from '@/lib/chat/hooks/use-chat-recovery-admission';
+import { beginChatOutboxDispatch } from '@/lib/chat/outbox/chat-outbox-dispatch';
 import { ChatOutboxService } from '@/lib/chat/outbox/chat-outbox-service';
+import { getChatGenerationAdmission } from '@/lib/chat/sync/chat-generation-admission';
+import { wakeOwnerChatMutationSync } from '@/lib/chat/sync/chat-owner-mutation-sync';
+import { captureOrdinaryChatRealtimeScope } from '@/lib/chat/sync/chat-realtime-admission';
 import { getStickerReactionTarget, parseStickerPreview } from '@/lib/chat-sticker-preview';
 import { getChatMessagePreviewText, getDatePlanPreviewText, parseDatePlanPreviewMeta } from '@/lib/message-preview';
 import { getLoveSeatNotificationDestination } from '@/lib/notifications/notification-routing';
@@ -49,6 +55,7 @@ type ToastItem = {
   mediaThumbnailLabel?: string | null;
   route?: string | null;
   routeParams?: Record<string, string>;
+  chatAdmission?: ReturnType<typeof getChatGenerationAdmission>;
 };
 
 type ToastThumbnailSource = { uri: string } | unknown | null;
@@ -353,6 +360,11 @@ type MomentPostBurst = {
 };
 
 export default function InAppToasts() {
+  const { user } = useAuth();
+  return <AccountInAppToasts key={user?.id ?? 'signed-out'} />;
+}
+
+function AccountInAppToasts() {
   const { user, profile } = useAuth();
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme ?? 'light'];
@@ -366,6 +378,7 @@ export default function InAppToasts() {
   );
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const chatAdmission = useChatRecoveryAdmission(user?.id);
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const recentToastKeysRef = useRef<Map<string, number>>(new Map());
   const toastGroupsRef = useRef<Map<string, { id: string; count: number }>>(new Map());
@@ -779,14 +792,17 @@ export default function InAppToasts() {
 
   useEffect(() => {
     if (!user?.id) return;
+    const isCurrentChatScope = captureOrdinaryChatRealtimeScope(user.id);
+    let cancelled = false;
 
     const unsubscribe = subscribeUserChatBroadcast(
       user.id,
       (change) => {
-          if (change.table !== 'system_messages' || change.eventType !== 'INSERT') return;
+          if (cancelled || change.table !== 'system_messages' || change.eventType !== 'INSERT') return;
           const row = change.new as any;
           if (row?.user_id !== user.id) return;
-          if (!row) return;
+          const isPeerChatMessage = Boolean(row.peer_user_id) && row.event_type !== 'admin_queue_item';
+          if (isPeerChatMessage && !isCurrentChatScope?.()) return;
           const officialSystemMessage = isOfficialSystemMessage(row);
           const notificationKind =
             row?.event_type === 'admin_queue_item' ||
@@ -815,6 +831,7 @@ export default function InAppToasts() {
             const peerUserId =
               !officialSystemMessage && typeof row.peer_user_id === 'string' ? row.peer_user_id : null;
             const peer = peerUserId ? await getProfileLite(peerUserId, { preferUserId: true }) : null;
+            if (cancelled || (isPeerChatMessage && !isCurrentChatScope?.())) return;
             const peerName = getUserFacingDisplayName(peer, 'They');
             const preview = systemMessagePreview(row, peerName);
             const requestType =
@@ -851,15 +868,17 @@ export default function InAppToasts() {
                       type: requestType,
                     }
                   : undefined,
+              chatAdmission: isPeerChatMessage ? chatAdmission : undefined,
             });
           })();
       },
     );
 
     return () => {
+      cancelled = true;
       unsubscribe();
     };
-  }, [canInAppNotify, getProfileLite, pushToast, user?.id]);
+  }, [canInAppNotify, chatAdmission, getProfileLite, pushToast, user?.id]);
 
   useEffect(() => {
     if (!profile?.id) return;
@@ -925,6 +944,8 @@ export default function InAppToasts() {
   const queueIncomingMessageToast = useCallback(
     (row: ForegroundChatMessageEvent | MessageToastRow) => {
       if (!user?.id) return;
+      const admission = getChatGenerationAdmission(user.id);
+      if (!admission.permitted || admission.phase !== 'NORMAL') return;
       if (!row?.id || !row?.sender_id || row.sender_id === user.id) return;
       if (shouldSuppressToast(`message:${String(row.id)}`)) return;
       if (isChatThreadRoute) return;
@@ -947,6 +968,7 @@ export default function InAppToasts() {
           if (p?.id) senderProfileId = p.id;
         } catch {}
 
+        if (getChatGenerationAdmission(user.id) !== admission) return;
         pushToast({
           id: `msg-${row.id}`,
           title: name,
@@ -961,6 +983,7 @@ export default function InAppToasts() {
           mediaThumbnailUrl: mediaThumbnail.url,
           mediaThumbnailKind: mediaThumbnail.kind,
           mediaThumbnailLabel: mediaThumbnail.label,
+          chatAdmission: admission,
         });
       })();
     },
@@ -1685,14 +1708,18 @@ export default function InAppToasts() {
   }, [canInAppNotify, pushToast, shouldSuppressToast, user?.id]);
 
   useEffect(() => {
-    if (!user?.id) return;
-
+    if (!user?.id || !chatAdmission.permitted || chatAdmission.phase !== 'NORMAL') return;
+    const isCurrentChatScope = captureOrdinaryChatRealtimeScope(user.id);
+    if (!isCurrentChatScope) return;
+    let cancelled = false;
+    const isCurrent = () => !cancelled && isCurrentChatScope();
     const channel = supabase
       .channel(`inapp_message_reactions:${user.id}`)
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'message_reactions' },
         (payload) => {
+          if (!isCurrent()) return;
           const row = payload.new as any;
           if (!row) return;
           if (shouldSuppressToast(`message-reaction:${String(row.id)}`)) return;
@@ -1700,6 +1727,8 @@ export default function InAppToasts() {
           if (isChatThreadRoute) return;
           if (!canInAppNotify('message_reactions')) return;
           void (async () => {
+            const dispatch = beginChatOutboxDispatch(user.id);
+            if (!dispatch) return;
             let name = 'Someone';
             let avatarUrl: string | null = null;
             let otherId: string | null = null;
@@ -1709,11 +1738,12 @@ export default function InAppToasts() {
             let mediaThumbnailKind: ToastItem['mediaThumbnailKind'] = null;
             let mediaThumbnailLabel: string | null = null;
             try {
-              const { data: messageRow } = await supabase
+              const { data: messageRow } = await dispatch.client
                 .from('messages')
                 .select('sender_id,receiver_id,text,message_type,media_kind,is_view_once')
                 .eq('id', row.message_id)
                 .maybeSingle();
+              if (!isCurrent() || !dispatch.isCurrent()) return;
               if (!messageRow?.sender_id || !messageRow?.receiver_id) return;
               if (messageRow.sender_id !== user.id && messageRow.receiver_id !== user.id) return;
               otherId = messageRow.sender_id === user.id ? messageRow.receiver_id : messageRow.sender_id;
@@ -1729,6 +1759,7 @@ export default function InAppToasts() {
               if (p?.id) reactorProfileId = p.id;
             } catch {}
 
+            if (!isCurrent() || !dispatch.isCurrent()) return;
             pushToast({
               id: `message-reaction-${row.id}`,
               title: name,
@@ -1743,6 +1774,7 @@ export default function InAppToasts() {
               mediaThumbnailUrl,
               mediaThumbnailKind,
               mediaThumbnailLabel,
+              chatAdmission,
             });
           })();
         },
@@ -1750,9 +1782,10 @@ export default function InAppToasts() {
       .subscribe();
 
     return () => {
+      cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [canInAppNotify, getProfileLite, isActiveChatWith, isChatThreadRoute, messageReactionPreview, prefs?.preview_text, pushToast, shouldSuppressToast, user?.id]);
+  }, [canInAppNotify, chatAdmission, getProfileLite, isActiveChatWith, isChatThreadRoute, messageReactionPreview, prefs?.preview_text, pushToast, shouldSuppressToast, user?.id]);
 
   useEffect(() => {
     if (!user?.id || !profile?.id) return;
@@ -2051,6 +2084,7 @@ export default function InAppToasts() {
   useEffect(() => {
     if (!user?.id) return;
 
+    let cancelled = false;
     const subscription = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification.request.content.data as Record<string, any> | undefined;
       const pushType = typeof data?.type === 'string' ? data.type : '';
@@ -2074,93 +2108,48 @@ export default function InAppToasts() {
         }, { durationMs: 7_500 });
         return;
       }
-      if (pushType === 'message') {
-        if (!user?.id) return;
-        if (!canInAppNotify('messages')) return;
-        const messageId = data?.message_id ? String(data.message_id) : '';
-        const peerUserId = data?.peer_user_id ? String(data.peer_user_id) : '';
-        if (!messageId) return;
-        if (shouldSuppressToast(`message:${messageId}`)) return;
-        if (isChatThreadRoute || (peerUserId && isActiveChatWith(peerUserId))) return;
+      if (pushType === 'message' || pushType === 'message_reaction') {
+        if (cancelled) return;
+        const admission = getChatGenerationAdmission(user.id);
+        if (!admission.permitted) return;
+        if (admission.phase === 'RECOVERED') {
+          wakeOwnerChatMutationSync(user.id);
+          return;
+        }
+        const isReaction = pushType === 'message_reaction';
+        if (admission.phase !== 'NORMAL' || !canInAppNotify(isReaction ? 'message_reactions' : 'messages') || isChatThreadRoute) return;
+        const messageId = typeof data?.message_id === 'string' ? data.message_id : '';
+        const reactionId = isReaction && typeof data?.reaction_id === 'string' ? data.reaction_id : null;
+        if (!messageId || (isReaction && !reactionId)) return;
         void (async () => {
-          const { data: messageRow } = await supabase
-            .from('messages')
-            .select('id,sender_id,receiver_id,text,message_type,media_kind,is_view_once')
-            .eq('id', messageId)
-            .maybeSingle();
-          const resolvedRow = messageRow as MessageToastRow | null;
+          const dispatch = beginChatOutboxDispatch(user.id);
+          if (!dispatch) return;
+          const verified = await readAuthorizedChatPushPreview(dispatch, messageId, reactionId);
+          if (cancelled || !verified || !dispatch.isCurrent() || getChatGenerationAdmission(user.id) !== admission ||
+            isActiveChatWith(verified.peerUserId)) return;
+          const { message, peerUserId, reactionEmoji } = verified;
+          const peer = await getProfileLite(peerUserId, { preferUserId: true }).catch(() => null);
+          if (cancelled || !dispatch.isCurrent() || getChatGenerationAdmission(user.id) !== admission || isActiveChatWith(peerUserId)) return;
+          if (shouldSuppressToast(reactionId ? `message-reaction:${reactionId}` : `message:${messageId}`)) return;
           const previewAllowed = prefs?.preview_text !== false;
-          const kind = getMessageToastKind(resolvedRow);
-          const mediaThumbnail = getMessageMediaThumbnail(resolvedRow);
-          const body = resolvedRow
-            ? messagePreview(resolvedRow, previewAllowed)
-            : notification.request.content.body || 'New message';
+          const mediaThumbnail = getMessageMediaThumbnail(message);
           pushToast({
-            id: `msg-push-${messageId}`,
-            title: notification.request.content.title || 'New message',
-            body,
-            kind,
-            avatarUrl: typeof data?.avatar_url === 'string' ? data.avatar_url : null,
-            profileId: data?.profile_id ? String(data.profile_id) : null,
-            chatId: data?.profile_id ? String(data.profile_id) : peerUserId || null,
-            peerUserId: peerUserId || null,
-            groupKey: peerUserId ? `chat:${peerUserId}` : null,
+            id: reactionId ? `message-reaction-push-${reactionId}` : `msg-push-${messageId}`,
+            title: getUserFacingDisplayName(peer, isReaction ? 'Someone' : 'New message'),
+            body: isReaction ? messageReactionPreview(message, reactionEmoji, previewAllowed) : messagePreview(message, previewAllowed),
+            kind: isReaction ? 'message_reaction' : getMessageToastKind(message),
+            avatarUrl: peer?.avatar_url ?? null,
+            profileId: peer?.id ?? null,
+            chatId: peer?.id ?? peerUserId,
+            peerUserId,
+            groupKey: `chat:${peerUserId}`,
             groupCount: 1,
             mediaThumbnailUrl: mediaThumbnail.url,
             mediaThumbnailKind: mediaThumbnail.kind,
             mediaThumbnailLabel: mediaThumbnail.label,
+            chatAdmission: admission,
           });
-        })();
-        return;
-      }
-
-      if (pushType === 'message_reaction') {
-        if (!user?.id) return;
-        if (!canInAppNotify('message_reactions')) return;
-        const reactionId = data?.reaction_id ? String(data.reaction_id) : notification.request.identifier;
-        const messageId = data?.message_id ? String(data.message_id) : '';
-        const peerUserId = data?.peer_user_id ? String(data.peer_user_id) : '';
-        if (shouldSuppressToast(`message-reaction:${reactionId}`)) return;
-        if (isChatThreadRoute || (peerUserId && isActiveChatWith(peerUserId))) return;
-        void (async () => {
-          let body = notification.request.content.body || 'reacted to your message';
-          let mediaThumbnailUrl: string | null = null;
-          let mediaThumbnailKind: ToastItem['mediaThumbnailKind'] = null;
-          let mediaThumbnailLabel: string | null = null;
-          if (messageId) {
-            const { data: messageRow } = await supabase
-              .from('messages')
-              .select('sender_id,receiver_id,text,message_type,media_kind,is_view_once')
-              .eq('id', messageId)
-              .maybeSingle();
-            if (messageRow) {
-              body = messageReactionPreview(
-                messageRow,
-                data?.emoji ? String(data.emoji) : null,
-                prefs?.preview_text !== false,
-              );
-              const mediaThumbnail = getMessageMediaThumbnail(messageRow as MessageToastRow);
-              mediaThumbnailUrl = mediaThumbnail.url;
-              mediaThumbnailKind = mediaThumbnail.kind;
-              mediaThumbnailLabel = mediaThumbnail.label;
-            }
-          }
-          pushToast({
-            id: `message-reaction-push-${reactionId}`,
-            title: notification.request.content.title || 'Someone',
-            body,
-            kind: 'message_reaction',
-            avatarUrl: typeof data?.avatar_url === 'string' ? data.avatar_url : null,
-            profileId: data?.profile_id ? String(data.profile_id) : null,
-            chatId: data?.profile_id ? String(data.profile_id) : peerUserId || null,
-            peerUserId: peerUserId || null,
-            groupKey: peerUserId ? `chat:${peerUserId}` : null,
-            groupCount: 1,
-            mediaThumbnailUrl,
-            mediaThumbnailKind,
-            mediaThumbnailLabel,
-          });
-        })();
+        })().catch(() => {});
         return;
       }
 
@@ -2435,10 +2424,12 @@ export default function InAppToasts() {
     });
 
     return () => {
+      cancelled = true;
       subscription.remove();
     };
   }, [
     canInAppNotify,
+    getProfileLite,
     intentReminderPreview,
     intentRequestPreview,
     isActiveChatWith,
@@ -2796,11 +2787,12 @@ export default function InAppToasts() {
     [insets.top],
   );
 
-  if (!toasts.length) return null;
+  const visibleToasts = toasts.filter((toast) => !toast.chatAdmission || toast.chatAdmission === chatAdmission);
+  if (!visibleToasts.length) return null;
 
   return (
     <View pointerEvents="box-none" style={containerStyle}>
-      {toasts.map((toast) => (
+      {visibleToasts.map((toast) => (
         <ToastCard
           key={toast.id}
           toast={toast}
@@ -2931,6 +2923,9 @@ function ToastCard({
   const [isReplying, setIsReplying] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [isSendingReply, setIsSendingReply] = useState(false);
+  const [replySaveFailed, setReplySaveFailed] = useState(false);
+  const replySendInFlight = useRef(false);
+  const replyAccepted = useRef(false);
   const replyIdleTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const railColors = getToastRailColors(toast, theme);
   const canOpen = Boolean(toast.profileId || toast.chatId || toast.route);
@@ -2976,16 +2971,18 @@ function ToastCard({
   const closeReplyComposer = useCallback(() => {
     clearReplyIdleTimer();
     setReplyText('');
+    setReplySaveFailed(false);
     setIsReplying(false);
   }, [clearReplyIdleTimer]);
 
   const scheduleReplyIdleCollapse = useCallback(() => {
     clearReplyIdleTimer();
+    if (replyText.trim()) return;
     replyIdleTimeoutRef.current = setTimeout(() => {
       setReplyText('');
       setIsReplying(false);
     }, 12000);
-  }, [clearReplyIdleTimer]);
+  }, [clearReplyIdleTimer, replyText]);
 
   useEffect(() => {
     let active = true;
@@ -3036,19 +3033,26 @@ function ToastCard({
   }, [clearReplyIdleTimer, isReplying, isSendingReply, replyText, scheduleReplyIdleCollapse]);
 
   const submitQuickReply = useCallback(async () => {
-    if (isSendingReply) return;
+    if (replySendInFlight.current || replyAccepted.current) return;
     const trimmed = replyText.trim();
     if (!trimmed) return;
+    replySendInFlight.current = true;
+    setReplySaveFailed(false);
     setIsSendingReply(true);
-    const sent = await onQuickReply(toast, trimmed);
-    if (!sent) {
+    try {
+      if (await onQuickReply(toast, trimmed)) {
+        replyAccepted.current = true;
+        closeReplyComposer();
+      } else {
+        setReplySaveFailed(true);
+      }
+    } catch {
+      setReplySaveFailed(true);
+    } finally {
+      replySendInFlight.current = false;
       setIsSendingReply(false);
-      return;
     }
-    setReplyText('');
-    setIsReplying(false);
-    setIsSendingReply(false);
-  }, [isSendingReply, onQuickReply, replyText, toast]);
+  }, [closeReplyComposer, onQuickReply, replyText, toast]);
 
   return (
     <Animated.View
@@ -3198,60 +3202,67 @@ function ToastCard({
       ) : null}
 
       {isReplying ? (
-        <View style={[styles.toastReplyComposer, { borderTopColor: theme.outline }]}>
-          <TextInput
-            value={replyText}
-            onChangeText={setReplyText}
-            placeholder="Reply quickly..."
-            placeholderTextColor={theme.textMuted}
-            style={[
-              styles.toastReplyInput,
-              {
-                color: theme.text,
-                borderColor: theme.outline,
-                backgroundColor: theme.backgroundSubtle,
-              },
-            ]}
-            multiline
-            maxLength={240}
-            editable={!isSendingReply}
-            onFocus={scheduleReplyIdleCollapse}
-            onBlur={() => {
-              if (!replyText.trim() && !isSendingReply) {
-                closeReplyComposer();
-              }
-            }}
-          />
-          <Pressable
-            style={[styles.toastReplyCancel, { borderColor: theme.outline, backgroundColor: theme.backgroundSubtle }]}
-            onPress={closeReplyComposer}
-            disabled={isSendingReply}
-          >
-            <MaterialCommunityIcons name="close" size={16} color={theme.textMuted} />
-          </Pressable>
-          <Pressable
-            style={[
-              styles.toastReplySend,
-              {
-                backgroundColor: replyText.trim() && !isSendingReply ? theme.tint : theme.backgroundSubtle,
-              },
-            ]}
-            onPress={() => {
-              void submitQuickReply();
-            }}
-            disabled={!replyText.trim() || isSendingReply}
-          >
-            {isSendingReply ? (
-              <ActivityIndicator size="small" color={Colors.light.background} />
-            ) : (
-              <MaterialCommunityIcons
-                name="send"
-                size={16}
-                color={replyText.trim() ? Colors.light.background : theme.textMuted}
-              />
-            )}
-          </Pressable>
-        </View>
+        <>
+          <View style={[styles.toastReplyComposer, { borderTopColor: theme.outline }]}>
+            <TextInput
+              value={replyText}
+              onChangeText={setReplyText}
+              placeholder="Reply quickly..."
+              placeholderTextColor={theme.textMuted}
+              style={[
+                styles.toastReplyInput,
+                {
+                  color: theme.text,
+                  borderColor: theme.outline,
+                  backgroundColor: theme.backgroundSubtle,
+                },
+              ]}
+              multiline
+              maxLength={240}
+              editable={!isSendingReply}
+              onFocus={scheduleReplyIdleCollapse}
+              onBlur={() => {
+                if (!replyText.trim() && !isSendingReply) {
+                  closeReplyComposer();
+                }
+              }}
+            />
+            <Pressable
+              style={[styles.toastReplyCancel, { borderColor: theme.outline, backgroundColor: theme.backgroundSubtle }]}
+              onPress={closeReplyComposer}
+              disabled={isSendingReply}
+            >
+              <MaterialCommunityIcons name="close" size={16} color={theme.textMuted} />
+            </Pressable>
+            <Pressable
+              style={[
+                styles.toastReplySend,
+                {
+                  backgroundColor: replyText.trim() && !isSendingReply ? theme.tint : theme.backgroundSubtle,
+                },
+              ]}
+              onPress={() => {
+                void submitQuickReply();
+              }}
+              disabled={!replyText.trim() || isSendingReply}
+            >
+              {isSendingReply ? (
+                <ActivityIndicator size="small" color={Colors.light.background} />
+              ) : (
+                <MaterialCommunityIcons
+                  name="send"
+                  size={16}
+                  color={replyText.trim() ? Colors.light.background : theme.textMuted}
+                />
+              )}
+            </Pressable>
+          </View>
+          {replySaveFailed ? (
+            <Text accessibilityLiveRegion="polite" style={[styles.toastReplyError, { color: theme.text }]}>
+              Reply could not be saved. Try again.
+            </Text>
+          ) : null}
+        </>
       ) : null}
     </Animated.View>
   );
@@ -3429,6 +3440,11 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  toastReplyError: {
+    marginHorizontal: 12,
+    marginBottom: 8,
+    fontSize: 12,
   },
   toastReplyInput: {
     flex: 1,

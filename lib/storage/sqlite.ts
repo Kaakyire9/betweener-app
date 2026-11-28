@@ -2,6 +2,7 @@ import * as SQLite from 'expo-sqlite';
 
 import { CHAT_DB_NAME } from '@/lib/chat/local/chat-schema';
 import { runChatMigrations } from '@/lib/chat/local/chat-migrations';
+import { refreshThreadSummaryFromMessages } from '@/lib/chat/local/chat-thread-summary-repository';
 import {
   type ChatOperationPriority,
   createPriorityOperationScheduler,
@@ -148,14 +149,30 @@ export async function withSerializedChatDbTransaction(
 }
 
 const CHAT_TABLES_SCOPED_BY_OWNER = [
+  'chat_read_preference_snapshots',
+  'chat_qualified_read_observations',
   'chat_message_media',
   'chat_messages',
+  'chat_outbox_recovery_quarantine',
   'chat_pending_outbox',
   'chat_read_states',
   'chat_participants',
   'chat_threads',
   'chat_sync_state',
   'chat_view_once_status',
+  'chat_mutation_hidden',
+  'chat_recovered_messages',
+  'chat_recovered_conversations',
+  'chat_recovered_feed',
+  'chat_recovery_snapshot_conversations',
+  'chat_recovery_snapshot',
+  'chat_mutation_generation',
+  'chat_historical_recovery_projection',
+  'chat_recovery_live',
+  'chat_historical_recovery',
+  'chat_private_unread_snapshots',
+  'chat_private_unread_high_water',
+  'chat_private_unread_local_epoch',
 ] as const;
 
 export async function initLocalChatDb(): Promise<SQLite.SQLiteDatabase> {
@@ -199,9 +216,23 @@ export async function clearChatDataForUser(ownerUserId: string): Promise<void> {
   }, { priority: 'user-blocking', label: 'clear-user-chat-data' });
 }
 
-export async function resetChatDbForUserSignOut(ownerUserId?: string | null): Promise<void> {
+export async function resetChatDbForUserSignOut(
+  ownerUserId?: string | null,
+  { preservePendingSends = false } = {},
+): Promise<void> {
   if (ownerUserId) {
-    await clearChatDataForUser(ownerUserId);
+    if (preservePendingSends) {
+      await clearChatCacheKeepingOutbox(ownerUserId);
+      return;
+    }
+    await withSerializedChatDbTransaction(async (db) => {
+      await invalidateReadPreferenceSnapshotsForSignOut(db, ownerUserId);
+      for (const table of CHAT_TABLES_SCOPED_BY_OWNER) {
+        if (table !== 'chat_read_preference_snapshots') {
+          await db.runAsync(`delete from ${table} where owner_user_id = ?`, ownerUserId);
+        }
+      }
+    }, { priority: 'user-blocking', label: 'clear-user-chat-data-for-signout' });
     return;
   }
 
@@ -217,4 +248,82 @@ export async function resetChatDbForUserSignOut(ownerUserId?: string | null): Pr
       captureException(error, { where: 'resetChatDbForUserSignOut' });
     });
   }, { priority: 'user-blocking', label: 'reset-chat-database' });
+}
+
+async function invalidateReadPreferenceSnapshotsForSignOut(db: SQLite.SQLiteDatabase, ownerUserId: string) {
+  // An interrupted local change remains a durable fence until explicitly
+  // reconciled; cached server evidence and outstanding fetch tickets do not.
+  await db.runAsync(`update chat_read_preference_snapshots set enabled = null, revision = null,
+    local_change_epoch = local_change_epoch + 1 where owner_user_id = ?`, ownerUserId);
+  await db.runAsync(`delete from chat_read_preference_snapshots
+    where owner_user_id = ? and local_change_pending = 0`, ownerUserId);
+}
+
+async function clearChatCacheKeepingOutbox(ownerUserId: string): Promise<void> {
+  const pendingScope = `send.owner_user_id = ? and send.status in ('queued', 'sending', 'failed')`;
+  await withSerializedChatDbTransaction(async (db) => {
+    await invalidateReadPreferenceSnapshotsForSignOut(db, ownerUserId);
+    await db.runAsync(
+      `delete from chat_messages where owner_user_id = ? and (
+         direction <> 'outgoing' or not exists (
+           select 1 from chat_pending_outbox send where ${pendingScope}
+             and send.thread_id = chat_messages.thread_id
+             and send.local_message_id in (chat_messages.id, chat_messages.local_id)
+         )
+       )`,
+      ownerUserId, ownerUserId,
+    );
+    await db.runAsync(
+      `delete from chat_message_media where owner_user_id = ? and not exists (
+         select 1 from chat_messages message
+         where message.owner_user_id = chat_message_media.owner_user_id
+           and message.thread_id = chat_message_media.thread_id
+           and chat_message_media.message_id in (message.id, message.local_id)
+       )`,
+      ownerUserId,
+    );
+    await db.runAsync(
+      `delete from chat_threads where owner_user_id = ? and not exists (
+         select 1 from chat_pending_outbox send where ${pendingScope}
+           and send.thread_id = chat_threads.id
+       )`,
+      ownerUserId, ownerUserId,
+    );
+    await db.runAsync(
+      `delete from chat_pending_outbox
+       where owner_user_id = ? and status not in ('queued', 'sending', 'failed')`,
+      ownerUserId,
+    );
+    // Keep generation authority beside pending sends so re-authenticating the
+    // same owner cannot clear a durable recovery hold.
+    for (const table of [
+      'chat_read_states', 'chat_participants', 'chat_sync_state', 'chat_view_once_status', 'chat_mutation_hidden',
+      'chat_historical_recovery_projection', 'chat_recovery_live', 'chat_recovery_snapshot_conversations',
+      'chat_recovery_snapshot', 'chat_historical_recovery', 'chat_recovered_messages',
+      'chat_recovered_conversations', 'chat_recovered_feed',
+      'chat_private_unread_snapshots', 'chat_private_unread_high_water', 'chat_private_unread_local_epoch',
+    ]) {
+      await db.runAsync(`delete from ${table} where owner_user_id = ?`, ownerUserId);
+    }
+    // A recovered permit is bound to the retired Auth session. Retain the
+    // generation hold so another login must reconstruct before reopening.
+    await db.runAsync(`update chat_mutation_generation set phase = 'RECOVERY_BLOCKED'
+      where owner_user_id = ? and phase = 'RECOVERED'`, ownerUserId);
+    await db.runAsync(
+      `update chat_threads set
+         last_message_reaction_emoji = null, last_message_reaction_user_id = null,
+         last_message_reaction_created_at = null, last_message_reaction_target_type = null,
+         last_activity_kind = null, last_activity_message_id = null,
+         last_activity_preview = null, last_activity_at = null, remote_updated_at = null
+       where owner_user_id = ?`,
+      ownerUserId,
+    );
+    const pendingThreads = await db.getAllAsync<{ thread_id: string }>(
+      'select distinct thread_id from chat_pending_outbox where owner_user_id = ?',
+      ownerUserId,
+    );
+    for (const { thread_id } of pendingThreads) {
+      await refreshThreadSummaryFromMessages(db, ownerUserId, thread_id);
+    }
+  }, { priority: 'user-blocking', label: 'clear-user-chat-cache-keeping-outbox' });
 }

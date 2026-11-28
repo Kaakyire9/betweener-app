@@ -107,6 +107,14 @@ export async function peekOfflineData<T>(key: string): Promise<T | null> {
   return readOfflineData<T>(key);
 }
 
+export async function readOfflineDataStrict<T>(key: string): Promise<T | null> {
+  const raw = await AsyncStorage.getItem(key);
+  if (raw == null) return null;
+  const envelope = normalizeEnvelope<T>(JSON.parse(raw));
+  if (!envelope) throw new Error('invalid_offline_envelope');
+  return envelope.data;
+}
+
 export async function writeOfflineEnvelope<T>(
   key: string,
   data: T,

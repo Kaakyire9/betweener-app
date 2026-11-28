@@ -1,16 +1,18 @@
 import { getOrCreateDeviceKeypair } from '@/lib/e2ee';
 import { clearAppIconBadgeCount } from '@/lib/notifications/app-badge';
-import { registerPushToken } from '@/lib/notifications/push';
+import { startPushRegistration, unregisterPushToken } from '@/lib/notifications/push';
 import { clearSignupSession, consumeSignupMetadata, finalizeSignupPhoneVerification, getSignupPhoneState, updateSignupEventForUser } from '@/lib/signup-tracking';
 import { persistSessionExpiredReason } from '@/lib/auth-session-reason';
-import { resetChatDbForUserSignOut } from '@/lib/chat/local/chat-db';
+import { clearChatDataForUser, resetChatDbForUserSignOut } from '@/lib/chat/local/chat-db';
 import { clearChatBootCacheForUser } from '@/lib/chat/local/chat-boot-cache';
 import { clearChatAttachmentPreviewsForOwner } from '@/lib/chat/attachments/chat-attachment-preview';
+import { sweepViewOncePlaybackFiles } from '@/lib/chat/attachments/view-once-playback-files';
+import { recoverChatDocumentPreviews } from '@/lib/chat/media/chat-document-preview';
 import { ChatUploadTransport } from '@/lib/chat/transfer/chat-upload-transport';
-import { clearOfflineAttachmentsForOwner } from '@/lib/offline/attachment-file-store';
+import { clearOfflineAttachmentsForOwner, recoverOfflineAttachmentFiles } from '@/lib/offline/attachment-file-store';
 import { clearStagedOfflineChatUploadsForOwner } from '@/lib/offline/chat-store';
-import { clearOfflineImagesForOwner } from '@/lib/offline/image-store';
-import { clearOfflineVideosForOwner } from '@/lib/offline/video-store';
+import { clearOfflineImagesForOwner, primeOfflineImageStore } from '@/lib/offline/image-store';
+import { clearOfflineVideosForOwner, primeOfflineVideoStore } from '@/lib/offline/video-store';
 import {
   ensureFreshSession,
   initSupabaseAuthLifecycle,
@@ -33,7 +35,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { addEventListener as addNetInfoListener, fetch as fetchNetInfo } from '@react-native-community/netinfo';
 import type { Database } from '@/supabase/types/database';
 import { addBreadcrumb, setSentryUser } from '@/lib/telemetry/sentry';
-import { isSupabaseAccessTokenUsable } from '@/lib/auth/session-token';
+import { getJwtSessionBinding, isSupabaseAccessTokenUsable } from '@/lib/auth/session-token';
 import { buildSupabasePublicHeaders } from '@/lib/supabase-public-headers';
 import { createPresenceWriteCoordinator } from '@/lib/presence-write-coordinator';
 import {
@@ -58,6 +60,18 @@ import {
 import { createAuthRecoveryGeneration } from '@/lib/auth/recovery-generation';
 import { createNativeSessionOwner, type NativeSessionOwner } from '@/lib/auth/native-session-owner';
 import { getApplicationNativeSession } from '@/lib/auth/application-native-owner';
+import { getApplicationChatSession } from '@/lib/auth/application-chat-owner';
+
+const clearPrivateMediaForOwner = async (ownerUserId: string) => {
+  const results = await Promise.allSettled([
+    clearOfflineImagesForOwner(ownerUserId),
+    clearOfflineVideosForOwner(ownerUserId),
+    clearOfflineAttachmentsForOwner(ownerUserId),
+  ]);
+  if (results.some((result) => result.status === 'rejected')) {
+    console.warn('[chat] private media cache cleanup did not complete');
+  }
+};
 
 type Profile = Database['public']['Tables']['profiles']['Row'];
 type FetchProfileOptions = { force?: boolean };
@@ -186,12 +200,13 @@ const readPersistedAuthSnapshot = async (): Promise<PersistedAuthSnapshot | null
           await AsyncStorage.removeItem(AUTH_SNAPSHOT_KEY);
           return null;
         }
+        const profileOwnerMismatch = parsed.profile != null && parsed.profile.user_id !== parsed.userId;
         return {
           version: 2,
           userId: parsed.userId,
-          profile: (parsed.profile as Profile | null) ?? null,
-          phoneVerified: parsed.phoneVerified === true || parsed.profile?.phone_verified === true,
-          emailVerified: parsed.emailVerified === true,
+          profile: profileOwnerMismatch ? null : (parsed.profile as Profile | null) ?? null,
+          phoneVerified: !profileOwnerMismatch && (parsed.phoneVerified === true || parsed.profile?.phone_verified === true),
+          emailVerified: !profileOwnerMismatch && parsed.emailVerified === true,
           cachedAt: parsed.cachedAt,
         };
       }
@@ -207,13 +222,14 @@ const readPersistedAuthSnapshot = async (): Promise<PersistedAuthSnapshot | null
       const userId = legacy?.session?.user?.id;
       const cachedAt = typeof legacy?.cachedAt === 'number' ? legacy.cachedAt : Date.now();
       if (!userId || Date.now() - cachedAt > AUTH_SNAPSHOT_TTL_MS) return null;
+      const profileOwnerMismatch = legacy?.profile != null && legacy.profile.user_id !== userId;
       const migrated: PersistedAuthSnapshot = {
         version: 2,
         userId,
-        profile: legacy?.profile ?? null,
+        profile: profileOwnerMismatch ? null : legacy?.profile ?? null,
         phoneVerified:
-          legacy?.phoneVerified === true || legacy?.profile?.phone_verified === true,
-        emailVerified: !!legacy?.session?.user?.email_confirmed_at,
+          !profileOwnerMismatch && (legacy?.phoneVerified === true || legacy?.profile?.phone_verified === true),
+        emailVerified: !profileOwnerMismatch && !!legacy?.session?.user?.email_confirmed_at,
         cachedAt,
       };
       await AsyncStorage.setItem(AUTH_SNAPSHOT_KEY, JSON.stringify(migrated));
@@ -440,16 +456,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const authRecoveryPendingRef = useRef(authRecoveryPending);
   const usingPersistedSessionFallbackRef = useRef(usingPersistedSessionFallback);
   const resumeRefreshAtRef = useRef(0);
-  const phoneRefreshInFlightRef = useRef(false);
-  const phoneRefreshPromiseRef = useRef<Promise<boolean> | null>(null);
+  const phoneRefreshPromiseRef = useRef<{
+    userId: string | null;
+    authSequence: number;
+    profileVerification: boolean | null;
+    promise: Promise<boolean>;
+  } | null>(null);
   const profileFetchPromiseRef = useRef<{
     userId: string;
+    authSequence: number;
     promise: Promise<Profile | null>;
   } | null>(null);
   const profileCacheRef = useRef<{ userId: string; profile: Profile | null; fetchedAt: number } | null>(null);
   const accessTokenRef = useRef<string | null>(null);
   const signOutRequestedRef = useRef(false);
   const currentSessionUserIdRef = useRef<string | null>(null);
+  const privateMediaOwnerRef = useRef<string | null>(null);
   const lastUnrequestedSignedOutHandledAtRef = useRef(0);
   const sessionRecoveryInFlightRef = useRef<Promise<boolean> | null>(null);
   const authEventQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -472,7 +494,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   profileRef.current = profile;
 
   const applySignedOutState = (nextStatus: AuthStatus = 'unauthenticated') => {
+    const retiredMediaOwner = privateMediaOwnerRef.current;
+    privateMediaOwnerRef.current = null;
     nativeSessionRef.current?.invalidate();
+    getApplicationChatSession().invalidate();
+    if (retiredMediaOwner) void clearPrivateMediaForOwner(retiredMediaOwner);
     blockRevenueCatIdentityAccess();
     accessTokenRef.current = null;
     profileCacheRef.current = null;
@@ -493,19 +519,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const persistAuthSnapshot = async (
     nextSession: Session,
     nextProfile: Profile | null,
-    nextPhoneVerified: boolean
+    nextPhoneVerified: boolean,
   ) => {
     const existing = await readPersistedAuthSnapshot();
+    const sameOwner = existing?.userId === nextSession.user.id ? existing : null;
+    const ownedProfile = nextProfile?.user_id === nextSession.user.id ? nextProfile : null;
+    const cachedProfile = sameOwner?.profile?.user_id === nextSession.user.id
+      ? sameOwner.profile
+      : null;
     await writePersistedAuthSnapshot({
       version: 2,
       userId: nextSession.user.id,
-      profile: nextProfile ?? existing?.profile ?? null,
+      profile: ownedProfile ?? cachedProfile,
       phoneVerified:
-        nextPhoneVerified ||
-        nextProfile?.phone_verified === true ||
-        existing?.phoneVerified === true,
+        (ownedProfile !== null && nextPhoneVerified) ||
+        ownedProfile?.phone_verified === true ||
+        (sameOwner?.profile == null || cachedProfile !== null) && sameOwner?.phoneVerified === true,
       emailVerified:
-        !!nextSession.user.email_confirmed_at || existing?.emailVerified === true,
+        !!nextSession.user.email_confirmed_at ||
+        ((sameOwner?.profile == null || cachedProfile !== null) && sameOwner?.emailVerified === true),
       cachedAt: Date.now(),
     });
   };
@@ -613,8 +645,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Ensure Supabase token refresh is correctly managed across iOS background/foreground.
   useEffect(() => {
+    const owner = getApplicationChatSession().owner;
+    const onOwnerChange = () => {
+      const next = owner.snapshot()?.userId;
+      // A recoverable auth suspension fences operations without evicting the same owner's cache.
+      if (!next) return;
+      const previous = privateMediaOwnerRef.current;
+      privateMediaOwnerRef.current = next;
+      if (previous && previous !== next) void clearPrivateMediaForOwner(previous);
+    };
+    onOwnerChange();
+    const unsubscribe = owner.subscribe(onOwnerChange);
+    void Promise.allSettled([
+      recoverOfflineAttachmentFiles(),
+      primeOfflineImageStore(),
+      primeOfflineVideoStore(),
+      sweepViewOncePlaybackFiles(),
+      recoverChatDocumentPreviews(),
+    ]);
     const cleanup = initSupabaseAuthLifecycle();
-    return cleanup;
+    return () => { unsubscribe(); cleanup(); };
   }, []);
 
   // Attach user id to crash/error reports (no PII beyond user id).
@@ -624,21 +674,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Initialize auth state
   const getAccessToken = async () => {
-    if (isSupabaseAccessTokenUsable(accessTokenRef.current)) {
-      return accessTokenRef.current;
+    const tokenAuthSequence = authEventSequenceRef.current;
+    const tokenUserId = userRef.current?.id ?? null;
+    const isTokenCurrent = () => !signOutRequestedRef.current && tokenUserId !== null &&
+      authEventSequenceRef.current === tokenAuthSequence && userRef.current?.id === tokenUserId;
+    if (!isTokenCurrent()) return null;
+    const sessionOwner = getApplicationChatSession();
+    const owner = sessionOwner.owner;
+    const ownerSnapshot = owner.snapshot();
+    if (ownerSnapshot?.userId === tokenUserId) {
+      try {
+        const ownerToken = owner.accessToken(ownerSnapshot);
+        if (isTokenCurrent() && isSupabaseAccessTokenUsable(ownerToken)) {
+          accessTokenRef.current = ownerToken;
+          return ownerToken;
+        }
+      } catch {
+        // The owner may have retired; use the guarded SDK session read below.
+      }
     }
     accessTokenRef.current = null;
-    if (isSupabaseAccessTokenUsable(session?.access_token)) {
-      accessTokenRef.current = session.access_token;
-      return session.access_token;
-    }
     try {
       const { data, error } = await supabase.auth.getSession();
+      if (!isTokenCurrent()) return null;
       if (error) throw error;
+      if (data?.session?.user?.id !== tokenUserId) return null;
       const token = data?.session?.access_token ?? null;
+      const binding = getJwtSessionBinding(token);
+      // Fast Refresh can retain an older singleton that cannot prove whether a
+      // session was retired. Do not replace it and lose its retirement history.
+      if (!binding || binding.userId !== tokenUserId ||
+        typeof sessionOwner.isRetiredSession !== 'function' ||
+        sessionOwner.isRetiredSession(binding.sessionId)) return null;
       accessTokenRef.current = isSupabaseAccessTokenUsable(token) ? token : null;
       return accessTokenRef.current;
     } catch (error) {
+      if (!isTokenCurrent()) return null;
       if (session?.user || userRef.current) throw error;
       return null;
     }
@@ -714,6 +785,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         const recoveredSession = data?.session ?? null;
         if (recoveredSession?.user) {
+          getApplicationChatSession().accept(recoveredSession);
           nextSilentRecoveryAllowedAtRef.current = 0;
           accessTokenRef.current = isSupabaseAccessTokenUsable(recoveredSession.access_token)
             ? recoveredSession.access_token ?? null
@@ -773,16 +845,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     const initAuth = async () => {
       const nativeAuthSequence = authEventSequenceRef.current;
+      const isBootstrapCurrent = () => !cancelled && !signOutRequestedRef.current &&
+        nativeAuthSequence === authEventSequenceRef.current;
       try {
         const { data, error } = await supabase.auth.getSession();
 
-        if (cancelled) return;
+        if (!isBootstrapCurrent()) return;
         if (error && typeof __DEV__ !== "undefined" && __DEV__) {
           console.log("[auth] initial getSession error", error);
         }
 
         const initialSession = data?.session ?? null;
-        if (!signOutRequestedRef.current && !error && nativeAuthSequence === authEventSequenceRef.current) nativeSessionRef.current?.accept(initialSession);
+        if (!signOutRequestedRef.current && !error && nativeAuthSequence === authEventSequenceRef.current) {
+          nativeSessionRef.current?.accept(initialSession);
+          getApplicationChatSession().accept(initialSession);
+        }
         accessTokenRef.current = isSupabaseAccessTokenUsable(initialSession?.access_token)
           ? initialSession?.access_token ?? null
           : null;
@@ -808,15 +885,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               reason: 'initial_session',
             });
           });
+          if (!isBootstrapCurrent()) return;
           // Profile creation is performed by fetchProfile only after a successful
           // server response confirms that the row is genuinely absent.
           let initialProfile = await fetchProfile(initialSession.user.id);
+          if (!isBootstrapCurrent()) return;
           if (!initialProfile) {
             initialProfile = await restoreProfileFromPersistedSnapshot(
               initialSession.user.id,
               "initial_profile_fetch_failed",
-              initialSession
+              initialSession,
+              isBootstrapCurrent,
             );
+            if (!isBootstrapCurrent()) return;
           }
           if (!cancelled && initialProfile?.phone_verified === true) {
             setPhoneVerified(true);
@@ -831,15 +912,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await persistAuthSnapshot(
             initialSession,
             initialProfile ?? null,
-            initialProfile?.phone_verified === true
+            initialProfile?.phone_verified === true,
           );
         } else {
-          const restored = await restoreAuthSnapshot("initial_session_empty");
+          const restored = await restoreAuthSnapshot("initial_session_empty", isBootstrapCurrent);
+          if (!isBootstrapCurrent()) return;
           if (!restored) {
             detachRevenueCatIdentity('auth_bootstrap_unauthenticated');
             setProfile(null);
             setPhoneVerified(false);
-          } else if (await probeReachableNetwork()) {
+          } else if (await probeReachableNetwork() && isBootstrapCurrent()) {
             void attemptSilentSessionRecovery('initial_snapshot_restore', { force: true });
           }
         }
@@ -847,11 +929,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (typeof __DEV__ !== "undefined" && __DEV__) {
           console.log("[auth] initial auth bootstrap error", error);
         }
-        if (cancelled) return;
-        const restored = await restoreAuthSnapshot("initial_auth_exception");
+        if (!isBootstrapCurrent()) return;
+        const restored = await restoreAuthSnapshot("initial_auth_exception", isBootstrapCurrent);
+        if (!isBootstrapCurrent()) return;
         if (!restored) {
           applySignedOutState();
-        } else if (await probeReachableNetwork()) {
+        } else if (await probeReachableNetwork() && isBootstrapCurrent()) {
           void attemptSilentSessionRecovery('initial_auth_exception', { force: true });
         }
       } finally {
@@ -900,14 +983,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (!isEventCurrent()) return discardStaleEvent('identity_bind');
           if (previousUserId && previousUserId !== nextUserId) {
             await Promise.all([
-              resetChatDbForUserSignOut(previousUserId),
-              clearOfflineImagesForOwner(previousUserId),
-              clearOfflineVideosForOwner(previousUserId),
-              clearOfflineAttachmentsForOwner(previousUserId),
-              clearChatAttachmentPreviewsForOwner(previousUserId),
-              clearStagedOfflineChatUploadsForOwner(previousUserId),
-              ChatUploadTransport.clearForOwner(previousUserId),
-              clearOfflineMutationQueuesForOwner(previousUserId),
+              resetChatDbForUserSignOut(previousUserId, { preservePendingSends: true }),
+              clearOfflineMutationQueuesForOwner(previousUserId, { preserveChatSends: true }),
             ]).catch((clearError) => {
               console.warn('[chat] clear local data on account switch failed', clearError);
             });
@@ -976,7 +1053,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await persistAuthSnapshot(
             session,
             finalProfile ?? null,
-            (finalProfile?.phone_verified === true) || phoneVerified
+            (finalProfile?.phone_verified === true) || phoneVerified,
           );
           if (!isEventCurrent()) return discardStaleEvent('snapshot_persist');
         } else {
@@ -1042,8 +1119,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (_event, session) => {
         // Synchronous local retirement precedes queued Auth/profile/network work.
-        if (signOutRequestedRef.current) nativeSessionRef.current?.invalidate();
-        else nativeSessionRef.current?.accept(session);
+        const chatSession = getApplicationChatSession();
+        if (signOutRequestedRef.current) {
+          nativeSessionRef.current?.invalidate();
+          chatSession.invalidate();
+        } else {
+          const previousOwner = chatSession.owner.snapshot()?.userId;
+          if (previousOwner && session?.user.id && previousOwner !== session.user.id) {
+            void unregisterPushToken(previousOwner);
+          }
+          nativeSessionRef.current?.accept(session);
+          chatSession.accept(session);
+        }
         const eventSequence = authEventSequenceRef.current + 1;
         authEventSequenceRef.current = eventSequence;
         recoveryGenerationRef.current?.invalidate(session?.user?.id ?? null);
@@ -1110,8 +1197,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Fetch user profile
   const fetchProfile = async (userId: string, options?: FetchProfileOptions) => {
+    const authSequence = authEventSequenceRef.current;
+    const isProfileCurrent = () => !signOutRequestedRef.current &&
+      authEventSequenceRef.current === authSequence && userRef.current?.id === userId;
+    if (!isProfileCurrent()) return null;
     const inFlight = profileFetchPromiseRef.current;
-    if (inFlight && inFlight.userId === userId) {
+    if (inFlight && inFlight.userId === userId && inFlight.authSequence === authSequence) {
       if (typeof __DEV__ !== "undefined" && __DEV__) {
         console.log("[auth] fetchProfile: awaiting in-flight");
       }
@@ -1139,11 +1230,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       const accessToken = await getAccessToken();
+      if (!isProfileCurrent()) return null;
+      if (!accessToken) {
+        const staleCachedProfile =
+          profileCacheRef.current?.userId === userId ? profileCacheRef.current.profile : null;
+        if (staleCachedProfile) {
+          setProfile(staleCachedProfile);
+          profileRef.current = staleCachedProfile;
+          return staleCachedProfile;
+        }
+        const restoredProfile = await restoreProfileFromPersistedSnapshot(
+          userId,
+          "fetch_profile_no_access_token",
+          undefined,
+          isProfileCurrent,
+        );
+        return isProfileCurrent() ? restoredProfile : null;
+      }
       let restResult = await fetchProfileViaRest(userId, accessToken);
+      if (!isProfileCurrent()) return null;
       if (restResult.status === "missing") {
         // A successful empty read is the only safe signal to create the minimal row.
         await ensureProfileExists(userId);
+        if (!isProfileCurrent()) return null;
         restResult = await fetchProfileViaRest(userId, accessToken);
+        if (!isProfileCurrent()) return null;
       }
       if (restResult.status !== "found") {
         if (restResult.status === "missing") {
@@ -1169,8 +1280,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         const restoredProfile = await restoreProfileFromPersistedSnapshot(
           userId,
-          "fetch_profile_rest_failed"
+          "fetch_profile_rest_failed",
+          undefined,
+          isProfileCurrent,
         );
+        if (!isProfileCurrent()) return null;
         if (restoredProfile) {
           return restoredProfile;
         }
@@ -1179,6 +1293,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       const presenceResult = await fetchUserPresence(userId);
+      if (!isProfileCurrent()) return null;
       const mergedProfile = overlayPresence(
         restResult.profile as any,
         (presenceResult.data as any) ?? null
@@ -1191,6 +1306,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return mergedProfile;
       } catch (error) {
+      if (!isProfileCurrent()) return null;
       if (typeof __DEV__ !== "undefined" && __DEV__) {
         console.log("[auth] fetchProfile: error", error);
       }
@@ -1203,8 +1319,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const restoredProfile = await restoreProfileFromPersistedSnapshot(
         userId,
-        "fetch_profile_exception"
+        "fetch_profile_exception",
+        undefined,
+        isProfileCurrent,
       );
+      if (!isProfileCurrent()) return null;
       if (restoredProfile) {
         return restoredProfile;
       }
@@ -1214,6 +1333,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     profileFetchPromiseRef.current = {
       userId,
+      authSequence,
       promise: fetchPromise,
     };
 
@@ -1249,18 +1369,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [user?.id]);
 
   const refreshPhoneState = async (): Promise<boolean> => {
-    if (phoneRefreshInFlightRef.current && phoneRefreshPromiseRef.current) {
-      return await phoneRefreshPromiseRef.current;
+    const resolvedUser = userRef.current;
+    const capturedUserId = resolvedUser?.id ?? null;
+    const authSequence = authEventSequenceRef.current;
+    const getProfileVerification = () => profileRef.current?.user_id === capturedUserId
+      ? profileRef.current?.phone_verified ?? null
+      : null;
+    const profileVerification = getProfileVerification();
+    const isCurrent = () => !signOutRequestedRef.current &&
+      authEventSequenceRef.current === authSequence &&
+      (userRef.current?.id ?? null) === capturedUserId &&
+      getProfileVerification() === profileVerification;
+    const inFlight = phoneRefreshPromiseRef.current;
+    if (inFlight?.userId === capturedUserId && inFlight.authSequence === authSequence &&
+      inFlight.profileVerification === profileVerification) {
+      return await inFlight.promise;
     }
 
     const refreshPromise = (async (): Promise<boolean> => {
-      phoneRefreshInFlightRef.current = true;
-      const resolvedUser = userRef.current ?? user;
-      const resolvedProfile = profileRef.current ?? profile;
-      const serverKnownVerified = resolvedProfile?.phone_verified === true;
+      const resolvedProfile = profileRef.current;
+      const serverKnownVerified = !!resolvedUser?.id &&
+        resolvedProfile?.user_id === resolvedUser.id && resolvedProfile.phone_verified === true;
       let cachedVerified = false;
       let cachedUnverified = false;
       try {
+        if (!isCurrent()) return false;
         if (typeof __DEV__ !== "undefined" && __DEV__) {
           console.log("[auth] refreshPhoneState: start", {
             hasUser: !!resolvedUser?.id,
@@ -1290,7 +1423,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (typeof __DEV__ !== "undefined" && __DEV__) {
             console.log("[auth] refreshPhoneState: profile verified fast-path");
           }
-          return true;
+          return isCurrent();
         }
 
         try {
@@ -1316,8 +1449,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // ignore cache errors
         }
 
+        if (!isCurrent()) return false;
         const accessToken = await getAccessToken();
+        if (!isCurrent()) return false;
+        if (!accessToken) {
+          const fallbackVerified = serverKnownVerified || cachedVerified;
+          setPhoneVerified(fallbackVerified);
+          return fallbackVerified;
+        }
         const flags = await fetchProfilePhoneFlagsViaRest(resolvedUser.id, accessToken, 2500);
+        if (!isCurrent()) return false;
         if (typeof __DEV__ !== "undefined" && __DEV__) {
           console.log("[auth] refreshPhoneState: profile flags", {
             phone_verified: flags?.phone_verified ?? null,
@@ -1335,7 +1476,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           } catch {
             // ignore cache errors
           }
-          return true;
+          return isCurrent();
         }
 
         if (flags?.phone_verified === false) {
@@ -1352,6 +1493,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
 
         const verifiedRow = await fetchVerifiedPhoneViaRest(resolvedUser.id, accessToken, 2500);
+        if (!isCurrent()) return false;
         if (verifiedRow?.status === "verified" || verifiedRow?.is_verified === true) {
           setPhoneVerified(true);
           try {
@@ -1365,15 +1507,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (typeof __DEV__ !== "undefined" && __DEV__) {
             console.log("[auth] refreshPhoneState: verified via phone_verifications rest");
           }
-          return true;
+          return isCurrent();
         }
       } catch (error) {
         if (typeof __DEV__ !== "undefined" && __DEV__) {
           console.log("[auth] refreshPhoneState: error", error);
         }
-      } finally {
-        phoneRefreshInFlightRef.current = false;
-        phoneRefreshPromiseRef.current = null;
       }
       if (typeof __DEV__ !== "undefined" && __DEV__) {
         console.log("[auth] refreshPhoneState: fallback", {
@@ -1382,13 +1521,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           cachedUnverified,
         });
       }
+      if (!isCurrent()) return false;
       const fallbackVerified = serverKnownVerified || cachedVerified;
       setPhoneVerified(fallbackVerified);
       return fallbackVerified;
     })();
 
-    phoneRefreshPromiseRef.current = refreshPromise;
-    return await refreshPromise;
+    const entry = { userId: capturedUserId, authSequence, profileVerification, promise: refreshPromise };
+    phoneRefreshPromiseRef.current = entry;
+    try {
+      return await refreshPromise;
+    } finally {
+      if (phoneRefreshPromiseRef.current === entry) phoneRefreshPromiseRef.current = null;
+    }
   };
 
   const updatePresence = async (nextOnline: boolean) => {
@@ -1464,6 +1609,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshSessionOnResume = async () => {
     if (!user?.id) return;
+    const resumeUserId = user.id;
+    const resumeAuthSequence = authEventSequenceRef.current;
+    const isResumeCurrent = () => !signOutRequestedRef.current &&
+      authEventSequenceRef.current === resumeAuthSequence && userRef.current?.id === resumeUserId;
+    if (!isResumeCurrent()) return;
     const now = Date.now();
     if (now - resumeRefreshAtRef.current < RESUME_REFRESH_THROTTLE_MS) return;
     resumeRefreshAtRef.current = now;
@@ -1473,29 +1623,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         fetchNetInfo(),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), NETINFO_TIMEOUT_MS)),
       ]);
+      if (!isResumeCurrent()) return;
       const reachable = isNetworkConnectionAvailable(netState);
 
       if (!reachable) {
-        await restoreProfileFromPersistedSnapshot(user.id, "resume_offline");
+        await restoreProfileFromPersistedSnapshot(resumeUserId, "resume_offline", undefined, isResumeCurrent);
         return;
       }
 
       // ensureFreshSession owns its timeout. Racing it with a shorter timer leaves
       // the native refresh alive and can start a second refresh on top of it.
       const status = await ensureFreshSession();
+      if (!isResumeCurrent()) return;
 
       if (status === 'failed' || status === 'no_session') {
         setAuthRecoveryPending(true);
         setAuthStatus('reconnecting_session');
-        await restoreProfileFromPersistedSnapshot(user.id, `resume_refresh_${status}`);
+        await restoreProfileFromPersistedSnapshot(resumeUserId, `resume_refresh_${status}`, undefined, isResumeCurrent);
+        if (!isResumeCurrent()) return;
         void attemptSilentSessionRecovery(`resume_refresh_${status}`, { force: true });
         return;
       }
 
       // Pull the latest session snapshot so downstream requests have a current token.
-      const { data } = await supabase.auth.getSession();
+      const { data, error } = await supabase.auth.getSession();
+      if (!isResumeCurrent()) return;
 
       if (data?.session) {
+        if (error || data.session.user.id !== resumeUserId) return;
+        getApplicationChatSession().accept(data.session);
         accessTokenRef.current = isSupabaseAccessTokenUsable(data.session.access_token)
           ? data.session.access_token ?? null
           : null;
@@ -1506,12 +1662,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Rehydrate critical app state to avoid "stuck" screens after background/network changes.
       await Promise.race([refreshProfile(), new Promise<void>((resolve) => setTimeout(resolve, 2500))]);
+      if (!isResumeCurrent()) return;
       await Promise.race([refreshPhoneState(), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2500))]);
     } catch (error) {
       if (typeof __DEV__ !== "undefined" && __DEV__) {
         console.log("[auth] refreshSessionOnResume: exception", error);
       }
-      await restoreProfileFromPersistedSnapshot(user.id, "resume_refresh_exception");
+      if (!isResumeCurrent()) return;
+      await restoreProfileFromPersistedSnapshot(resumeUserId, "resume_refresh_exception", undefined, isResumeCurrent);
     }
   };
 
@@ -1587,6 +1745,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!user?.id) return;
     if (authRecoveryPending || usingPersistedSessionFallback) return;
+    return startPushRegistration(user.id);
+  }, [authRecoveryPending, usingPersistedSessionFallback, user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    if (authRecoveryPending || usingPersistedSessionFallback) return;
     let cancelled = false;
     (async () => {
       try {
@@ -1624,7 +1788,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             console.error('[e2ee] update public key error', updateError);
           }
         }
-        await registerPushToken(user.id);
       } catch (error) {
         if (isExpiredJwtError(error)) {
           await restoreProfileFromPersistedSnapshot(user.id, 'e2ee_exception_expired_jwt');
@@ -1727,15 +1890,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async (options?: { clearRevenueCatSdkIdentity?: boolean; reason?: string }) => {
+    const signedOutUserId = privateMediaOwnerRef.current ?? currentSessionUserIdRef.current ?? user?.id ?? null;
+    const pushRegistrationCleanup = unregisterPushToken(signedOutUserId ?? undefined);
+    privateMediaOwnerRef.current = null;
     nativeSessionRef.current?.invalidate();
+    getApplicationChatSession().invalidate();
+    const privateMediaCleanup = signedOutUserId ? clearPrivateMediaForOwner(signedOutUserId) : Promise.resolve();
     signOutRequestedRef.current = true;
     recoveryGenerationRef.current?.invalidate(null);
     authEventSequenceRef.current += 1;
     await invalidatePendingSignInMethodAttempt();
-    if (options?.reason === 'deleted_account_cleanup') {
+    const deleteAccountData = options?.reason === 'deleted_account_cleanup';
+    if (deleteAccountData) {
       await forgetSignInMethodOnDevice();
     }
-    const signedOutUserId = user?.id ?? null;
     await clearPersistedAuthSnapshot();
     try {
       await AsyncStorage.setItem(EXPLICIT_SIGN_OUT_KEY, JSON.stringify({ at: Date.now() }));
@@ -1750,6 +1918,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         scope: 'local',
         reason: options?.reason ?? 'explicit_sign_out',
         clearRevenueCatSdkIdentity: options?.clearRevenueCatSdkIdentity,
+        pushRegistrationCleanup,
       });
       if (supabaseError) {
         console.error('Error signing out:', supabaseError);
@@ -1770,14 +1939,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (signedOutUserId) {
       try {
         await Promise.all([
-          resetChatDbForUserSignOut(signedOutUserId),
-          clearOfflineImagesForOwner(signedOutUserId),
-          clearOfflineVideosForOwner(signedOutUserId),
-          clearOfflineAttachmentsForOwner(signedOutUserId),
-          clearChatAttachmentPreviewsForOwner(signedOutUserId),
-          clearStagedOfflineChatUploadsForOwner(signedOutUserId),
-          ChatUploadTransport.clearForOwner(signedOutUserId),
-          clearOfflineMutationQueuesForOwner(signedOutUserId),
+          deleteAccountData
+            ? clearChatDataForUser(signedOutUserId)
+            : resetChatDbForUserSignOut(signedOutUserId, { preservePendingSends: true }),
+          privateMediaCleanup,
+          clearOfflineMutationQueuesForOwner(signedOutUserId, { preserveChatSends: !deleteAccountData }),
+          ...(deleteAccountData
+            ? [
+              clearChatAttachmentPreviewsForOwner(signedOutUserId),
+              clearStagedOfflineChatUploadsForOwner(signedOutUserId),
+              ChatUploadTransport.clearForOwner(signedOutUserId),
+            ]
+            : []),
         ]);
         clearChatBootCacheForUser(signedOutUserId);
         await clearAppIconBadgeCount();

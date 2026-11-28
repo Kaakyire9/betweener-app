@@ -40,8 +40,10 @@ test('mobile and offline replay both use the centralized endpoint selection', ()
 });
 
 test('dedicated endpoint reuses the authoritative handler in onboarding-only mode', () => {
-  assert.match(onboardingEntry, /handleProfileGuardRequest\(request, \{ requireOnboarding: true \}\)/);
-  assert.match(profileEditEntry, /handleProfileGuardRequest\(request\)/);
+  assert.match(onboardingEntry,
+    /handleProfileGuardRequest\(request, \{[\s\S]*maintenanceRoute: 'profile-onboarding-submit',[\s\S]*requireOnboarding: true/);
+  assert.match(profileEditEntry,
+    /handleProfileGuardRequest\(request, \{[\s\S]*maintenanceRoute: 'profile-guard-update'/);
   assert.match(handler, /authClient\.auth\.getUser\(bearerMatch\[1\]\)/);
   assert.match(handler, /options\.requireOnboarding === true && promptRecord !== null/);
   assert.match(handler, /rpc_service_complete_profile_onboarding_with_guard_v1/);

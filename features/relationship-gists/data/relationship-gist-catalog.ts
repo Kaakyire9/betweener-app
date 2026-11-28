@@ -16,7 +16,7 @@ export type RelationshipGistCatalogResult = {
   networkError: unknown | null;
 };
 
-const readOfflineCatalog = async (ownerUserId: string) => {
+const readOfflineCatalog = async (ownerUserId: string, isCurrent: () => boolean) => {
   const cached = await readRelationshipGistContentCache(ownerUserId);
   if (cached.items.length) return cached;
   const saved = await readSavedRelationshipGistCache(ownerUserId, null);
@@ -30,7 +30,7 @@ const readOfflineCatalog = async (ownerUserId: string) => {
       perspective: item.selected_perspective,
       circle_id: null,
     }));
-  if (items.length) {
+  if (items.length && isCurrent()) {
     await writeRelationshipGistContentCache(ownerUserId, items).catch(() => undefined);
   }
   return { items, savedAt: items.length ? Date.now() : null };
@@ -39,14 +39,15 @@ const readOfflineCatalog = async (ownerUserId: string) => {
 export async function loadRelationshipGistCatalog(
   client: RelationshipGistDataClient,
   ownerUserId: string,
-  options: { networkAllowed?: boolean } = {},
+  options: { networkAllowed?: boolean; isCurrent?: () => boolean } = {},
 ): Promise<RelationshipGistCatalogResult> {
   const networkAllowed = options.networkAllowed !== false;
+  const isCurrent = options.isCurrent ?? (() => true);
   if (networkAllowed) {
     try {
       const result = await fetchCurrentRelationshipGists(client);
       const items = result.data.filter((item) => !item.circle_id);
-      await writeRelationshipGistContentCache(ownerUserId, items).catch(() => undefined);
+      if (isCurrent()) await writeRelationshipGistContentCache(ownerUserId, items).catch(() => undefined);
       return {
         items,
         source: 'network',
@@ -54,7 +55,7 @@ export async function loadRelationshipGistCatalog(
         networkError: result.primaryError,
       };
     } catch (networkError) {
-      const cached = await readOfflineCatalog(ownerUserId);
+      const cached = await readOfflineCatalog(ownerUserId, isCurrent);
       if (cached.items.length) {
         return { ...cached, source: 'cache', networkError };
       }
@@ -62,6 +63,6 @@ export async function loadRelationshipGistCatalog(
     }
   }
 
-  const cached = await readOfflineCatalog(ownerUserId);
+  const cached = await readOfflineCatalog(ownerUserId, isCurrent);
   return { ...cached, source: 'cache', networkError: null };
 }

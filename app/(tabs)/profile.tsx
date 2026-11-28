@@ -1728,6 +1728,8 @@ export default function ProfileScreen() {
       setShowNotificationsModal(true);
     } else if (itemId === 'privacy') {
       router.push('/trust-center');
+    } else if (itemId === 'chat-privacy') {
+      router.push('/chat-privacy' as never);
     } else if (itemId === 'preferences') {
       router.push('/relationship-compass');
     } else if (itemId === 'help') {

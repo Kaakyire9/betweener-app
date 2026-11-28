@@ -11,6 +11,7 @@ import Notice from '@/components/ui/Notice';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useAuth } from '@/lib/auth-context';
+import { getApplicationChatSession } from '@/lib/auth/application-chat-owner';
 import { useAdminAccess } from '@/lib/admin/admin-access';
 import { CirclesLiveGateway } from '@/features/live/components/index.ts';
 import { LIVE_PRODUCT_ENABLED } from '@/features/live/config/live-product-release';
@@ -32,6 +33,8 @@ import {
   groupCircleMemberPreviewRows,
 } from '@/lib/circles/circle-member-previews';
 import { getCircleLocationAffinity } from '@/lib/location/location-intelligence';
+import { useCircleLoadFence } from '@/lib/circles/use-circle-load-fence';
+import { useCircleGists } from '@/lib/circles/use-circle-gists';
 import {
   buildRelationshipGistReaderContent,
   buildExplicitRelationshipGistPerspectives,
@@ -48,7 +51,6 @@ import {
 import { RELATIONSHIP_GIST_EDITORIAL_V2_ENABLED } from '@/features/relationship-gists/config/relationship-gist-editorial-v2-flags';
 import { createCurrentRelationshipGistLinks } from '@/features/relationship-gists/config/relationship-gist-link-runtime';
 import { loadRelationshipGistCatalog } from '@/features/relationship-gists/data/relationship-gist-catalog';
-import { writeRelationshipGistContentCache } from '@/features/relationship-gists/data/relationship-gist-content-cache';
 import { RelationshipGistEngagementPanel } from '@/features/relationship-gists/components/RelationshipGistEngagementPanel';
 import { RelationshipGistCover } from '@/features/relationship-gists/components/RelationshipGistCover';
 import { getRelationshipGistProgressBucket } from '@/features/relationship-gists/engagement/relationship-gist-engagement';
@@ -61,7 +63,7 @@ import {
   readCirclesHubSnapshotState,
   writeCirclesHubSnapshot,
 } from '@/lib/offline/circles-store';
-import { resolveOfflineImageUri } from '@/lib/offline/image-store';
+import { resolveOfflineImageUriForOwner } from '@/lib/offline/image-store';
 import { isNetworkConnectionAvailable } from '@/lib/network-state';
 import { normalizeProfilePhotoUri } from '@/lib/profile/media';
 import {
@@ -290,6 +292,15 @@ const CIRCLE_SECTION_PREVIEW_LIMIT = 8;
 
 export default function CirclesScreen() {
   const { profile, user } = useAuth();
+  // Reset rendered account data before the next owner's screen is mounted.
+  const ownerId = user?.id ?? profile?.user_id ?? '';
+  const { canDisplay } = useCircleLoadFence(`${ownerId}:${profile?.id ?? ''}`, ownerId || null);
+  if (!ownerId || !canDisplay) return null;
+  return <CirclesScreenContent key={`${ownerId}:${profile?.id ?? ''}`} />;
+}
+
+function CirclesScreenContent() {
+  const { profile, user } = useAuth();
   const adminAccess = useAdminAccess();
   const gistRouteParams = useLocalSearchParams<{
     openGistId?: string;
@@ -305,7 +316,8 @@ export default function CirclesScreen() {
   const styles = useMemo(() => createStyles(theme, isDark), [theme, isDark]);
 
   const [resolvedProfileId, setResolvedProfileId] = useState<string | null>(profile?.id ?? null);
-  const currentProfileId = resolvedProfileId;
+  const currentProfileId = profile && (!profile.user_id || (user?.id && profile.user_id !== user.id))
+    ? null : resolvedProfileId;
   const [homeMode, setHomeMode] = useState<'mine' | 'find'>('mine');
   const [scope, setScope] = useState<CircleDiscoveryScope>('my_country');
   const [myCircles, setMyCircles] = useState<CircleMembership[]>([]);
@@ -314,7 +326,7 @@ export default function CirclesScreen() {
   const [creatorGatherings, setCreatorGatherings] = useState<Gathering[]>([]);
   const [prompts, setPrompts] = useState<CirclePrompt[]>([]);
   const [gatherings, setGatherings] = useState<Gathering[]>([]);
-  const [gists, setGists] = useState<RelationshipGist[]>([]);
+  const { gists, publish: publishGists, hydrate: hydrateGists, getLiveRevision: getLiveGistRevision } = useCircleGists();
   const [gistPerspective, setGistPerspective] = useState('general');
   const [gistPerspectiveTouched, setGistPerspectiveTouched] = useState(false);
   const [warmIntros, setWarmIntros] = useState<WarmIntro[]>([]);
@@ -356,6 +368,10 @@ export default function CirclesScreen() {
   const circlesSnapshotKey = useMemo(
     () => (currentProfileId ? buildCirclesHubSnapshotStoreKey(currentProfileId, scope) : null),
     [currentProfileId, scope],
+  );
+  const { begin: beginCircleLoad, generation: mediaSessionGeneration, retireSnapshot } = useCircleLoadFence(
+    `${user?.id ?? profile?.user_id ?? ''}:${currentProfileId ?? ''}:${scope}`,
+    user?.id ?? profile?.user_id ?? null,
   );
   const snapshotLoadedRef = useRef<string | null>(null);
   const gistReaderAnim = useRef(new Animated.Value(1)).current;
@@ -421,7 +437,7 @@ export default function CirclesScreen() {
 
   const applyCirclesSnapshot = useCallback((
     snapshot: CirclesHubSnapshot,
-    options?: { preserveExisting?: boolean },
+    options?: { preserveExisting?: boolean; replacePublishedGists?: boolean },
   ) => {
     const preserveExisting = options?.preserveExisting === true;
     setMyCircles((prev) => (preserveExisting && prev.length ? prev : (snapshot.myCircles as CircleMembership[]) ?? []));
@@ -436,7 +452,7 @@ export default function CirclesScreen() {
     ));
     setPrompts((prev) => (preserveExisting && prev.length ? prev : (snapshot.prompts as CirclePrompt[]) ?? []));
     setGatherings((prev) => (preserveExisting && prev.length ? prev : (snapshot.gatherings as Gathering[]) ?? []));
-    setGists((prev) => (preserveExisting && prev.length ? prev : (snapshot.gists as RelationshipGist[]) ?? []));
+    hydrateGists((snapshot.gists as RelationshipGist[]) ?? [], preserveExisting, options?.replacePublishedGists);
     setWarmIntros((prev) => (preserveExisting && prev.length ? prev : (snapshot.warmIntros as WarmIntro[]) ?? []));
     setPicks([]);
     setImageUrls((prev) => (
@@ -445,17 +461,19 @@ export default function CirclesScreen() {
     setMemberPreviewsByCircleId((prev) => (
       preserveExisting && Object.keys(prev).length ? prev : (snapshot.memberPreviewsByCircleId as Record<string, CircleMemberPreview[]>) ?? {}
     ));
-  }, []);
+  }, [hydrateGists]);
 
   useEffect(() => {
     if (!currentProfileId || !circlesSnapshotKey || snapshotLoadedRef.current === circlesSnapshotKey) return;
-    snapshotLoadedRef.current = circlesSnapshotKey;
     let cancelled = false;
+    const isCurrentLoad = beginCircleLoad('snapshot');
+    const isCurrent = () => !cancelled && isCurrentLoad();
     void (async () => {
       const offlineState =
-        (await migrateLegacyCirclesHubSnapshot(currentProfileId, scope)) ??
+        (await migrateLegacyCirclesHubSnapshot(currentProfileId, scope, isCurrent)) ??
         (await readCirclesHubSnapshotState(currentProfileId, scope));
-      if (cancelled) return;
+      if (!isCurrent()) return;
+      snapshotLoadedRef.current = circlesSnapshotKey;
       setCirclesSnapshotInfo({
         hasSnapshot: Boolean(offlineState.data),
         savedAt: offlineState.savedAt,
@@ -463,20 +481,19 @@ export default function CirclesScreen() {
       });
       if (!offlineState.data) return;
       applyCirclesSnapshot(offlineState.data, { preserveExisting: true });
-      if (user?.id && offlineState.data.gists?.length) {
-        void writeRelationshipGistContentCache(user.id, offlineState.data.gists as RelationshipGist[])
-          .catch(() => undefined);
-      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [applyCirclesSnapshot, circlesSnapshotKey, currentProfileId, scope, user?.id]);
+  }, [applyCirclesSnapshot, beginCircleLoad, circlesSnapshotKey, currentProfileId, mediaSessionGeneration, scope, user?.id]);
 
-  const loadGlobalGists = useCallback(async (networkAllowed: boolean) => {
+  const loadGlobalGists = useCallback(async (networkAllowed: boolean, isCurrent: () => boolean) => {
     if (!user?.id) return null;
+    if (!networkAllowed && getLiveGistRevision() > 0) return null;
     try {
-      const result = await loadRelationshipGistCatalog(db, user.id, { networkAllowed });
+      const result = await loadRelationshipGistCatalog(db, user.id, { networkAllowed, isCurrent });
+      if (!isCurrent()) return null;
+      if (result.source === 'cache' && getLiveGistRevision() > 0) return null;
       if (result.source === 'cache' && !result.items.length) return null;
       if (result.networkError) {
         logger.warn('[circles] global_gists_rpc_failed', {
@@ -484,7 +501,7 @@ export default function CirclesScreen() {
           fallback: result.source,
         });
       }
-      setGists(result.items);
+      publishGists(result.items, result.source);
       return result.items;
     } catch (error) {
       logger.warn('[circles] global_gists_load_failed', {
@@ -492,7 +509,7 @@ export default function CirclesScreen() {
       });
       return null;
     }
-  }, [user?.id]);
+  }, [getLiveGistRevision, publishGists, user?.id]);
 
   const canSubmitCircle = canCreateCircle(premiumState, {
     id: currentProfileId,
@@ -523,7 +540,7 @@ export default function CirclesScreen() {
     return next;
   }, []);
 
-  const loadCirclePicks = useCallback(async (memberships: CircleMembership[]) => {
+  const loadCirclePicks = useCallback(async (memberships: CircleMembership[], isCurrent: () => boolean) => {
     if (!currentProfileId || memberships.length === 0) return [];
     const activeCircleIds = memberships
       .filter((membership) => membership.status === 'active')
@@ -533,7 +550,8 @@ export default function CirclesScreen() {
     const { data: suggestionRows, error: suggestionError } = await db.rpc('rpc_get_circle_home_picks_v2', {
       p_limit: 6,
     });
-    if (!suggestionError) {
+    if (!isCurrent() || !user?.id) return [];
+    if (!suggestionError && isCurrent() && user?.id) {
       const basePicks = ((suggestionRows ?? []) as any[]).slice(0, 6).map((row: any) => ({
         profile_id: String(row.profile_id),
         full_name: row.full_name,
@@ -545,7 +563,7 @@ export default function CirclesScreen() {
       })) as CirclePick[];
       return await Promise.all(basePicks.map(async (pick) => ({
         ...pick,
-        avatar_url: await resolveOfflineImageUri(`circle-pick:${pick.profile_id}:${pick.avatar_url ?? 'none'}`, pick.avatar_url),
+        avatar_url: isCurrent() ? await resolveOfflineImageUriForOwner(user.id, `circle-pick:${pick.profile_id}:${pick.avatar_url ?? 'none'}`, pick.avatar_url) : null,
       })));
     }
     logger.warn('[circles] profile_suggestions_rpc_failed', {
@@ -553,9 +571,9 @@ export default function CirclesScreen() {
     });
 
     return [];
-  }, [currentProfileId]);
+  }, [currentProfileId, user?.id]);
 
-  const loadCircleMemberPreviews = useCallback(async (circleIds: string[]) => {
+  const loadCircleMemberPreviews = useCallback(async (circleIds: string[], isCurrent: () => boolean) => {
     const visibleCircleIds = [...new Set(circleIds.filter(Boolean))];
     if (visibleCircleIds.length === 0) return {};
 
@@ -586,6 +604,7 @@ export default function CirclesScreen() {
       previewRows = fallbackResult.data ?? [];
     }
 
+    if (!isCurrent() || !user?.id) return {};
     const previews = groupCircleMemberPreviewRows(previewRows, 3);
     const hydratedEntries = await Promise.all(
       (Object.entries(previews) as [string, CircleMemberPreview[]][]).map(async ([circleId, members]) => ([
@@ -596,54 +615,62 @@ export default function CirclesScreen() {
             return {
               profile_id: member.profile_id,
               full_name: member.full_name ?? null,
-              avatar_url: await resolveOfflineImageUri(
+              avatar_url: isCurrent() ? await resolveOfflineImageUriForOwner(
+                user.id,
                 `circle-member-preview:${circleId}:${member.profile_id}:${sourceUri || 'none'}`,
                 sourceUri,
-              ),
+              ) : null,
             };
           }),
         ),
       ] as const)),
     );
     return Object.fromEntries(hydratedEntries) as Record<string, CircleMemberPreview[]>;
-  }, []);
+  }, [user?.id]);
 
   const loadCircles = useCallback(async () => {
+    // A changed media owner makes useFocusEffect run a fresh load.
+    void mediaSessionGeneration;
     if (!currentProfileId) return;
+    const isCurrent = beginCircleLoad();
+    if (!isCurrent()) return;
     setLoading(true);
     setLoadError(null);
 
     try {
       const netState = await fetchNetInfo().catch(() => null);
-      const canUseLiveNetwork = isNetworkConnectionAvailable(netState);
-      setNetworkReady(canUseLiveNetwork);
+      if (!isCurrent()) return;
+      const networkAvailable = isNetworkConnectionAvailable(netState);
+      const session = getApplicationChatSession().owner.snapshot();
+      const canUseLiveNetwork = networkAvailable && Boolean(user?.id && session?.userId === user.id);
+      setNetworkReady(networkAvailable);
 
       if (!canUseLiveNetwork) {
         const offlineState =
-          (await migrateLegacyCirclesHubSnapshot(currentProfileId, scope)) ??
+          (await migrateLegacyCirclesHubSnapshot(currentProfileId, scope, isCurrent)) ??
           (await readCirclesHubSnapshotState(currentProfileId, scope));
+        if (!isCurrent()) return;
         setCirclesSnapshotInfo({
           hasSnapshot: Boolean(offlineState.data),
           savedAt: offlineState.savedAt,
           isStale: offlineState.isStale,
         });
         if (offlineState.data) {
-          applyCirclesSnapshot(offlineState.data);
-          if (user?.id && offlineState.data.gists?.length) {
-            void writeRelationshipGistContentCache(user.id, offlineState.data.gists as RelationshipGist[])
-              .catch(() => undefined);
-          }
-          await loadGlobalGists(false);
+          applyCirclesSnapshot(offlineState.data, {
+            replacePublishedGists: getLiveGistRevision() === 0,
+          });
+          await loadGlobalGists(false, isCurrent);
           return;
         }
-        await loadGlobalGists(false);
+        await loadGlobalGists(false, isCurrent);
+        if (!isCurrent()) return;
         setLoadError('Circles need a connection the first time they load on this device.');
         return;
       }
 
       // Gist availability is intentionally independent from Circle prompts,
       // Gatherings, discovery, and warm-introduction queries.
-      const globalGistsPromise = loadGlobalGists(true);
+      const globalGistsPromise = loadGlobalGists(true, isCurrent);
 
       const membershipsPromise = db
         .from('circle_members')
@@ -713,7 +740,8 @@ export default function CirclesScreen() {
         warmIntroPromise,
       ]);
 
-      const globalGists = (await globalGistsPromise) ?? [];
+      const globalGistsResult = await globalGistsPromise;
+      const globalGists = globalGistsResult ?? [];
 
       if (membershipError) throw membershipError;
       const supplementalFailures = collectCircleQueryFailures([
@@ -851,10 +879,14 @@ export default function CirclesScreen() {
         ...sortedDiscover,
       ];
       const [nextPicks, nextImages, nextMemberPreviews] = await Promise.all([
-        loadCirclePicks(memberships),
+        loadCirclePicks(memberships, isCurrent),
         refreshImageUrls(allCircles),
-        loadCircleMemberPreviews(allCircles.map((circle) => circle.id)),
+        loadCircleMemberPreviews(allCircles.map((circle) => circle.id), isCurrent),
       ]);
+
+      if (!isCurrent()) return;
+      retireSnapshot();
+      snapshotLoadedRef.current = circlesSnapshotKey;
 
       setMyCircles(memberships);
       setDiscoverCircles(sortedDiscover);
@@ -892,29 +924,30 @@ export default function CirclesScreen() {
         picks: nextPicks,
         imageUrls: nextImages,
         memberPreviewsByCircleId: nextMemberPreviews,
-      });
+      }, { isCurrent });
     } catch (error) {
+      if (!isCurrent()) return;
       const offlineState =
-        (await migrateLegacyCirclesHubSnapshot(currentProfileId, scope)) ??
+        (await migrateLegacyCirclesHubSnapshot(currentProfileId, scope, isCurrent)) ??
         (await readCirclesHubSnapshotState(currentProfileId, scope));
+      if (!isCurrent()) return;
       setCirclesSnapshotInfo({
         hasSnapshot: Boolean(offlineState.data),
         savedAt: offlineState.savedAt,
         isStale: offlineState.isStale,
       });
       if (offlineState.data) {
-        applyCirclesSnapshot(offlineState.data);
-        if (user?.id && offlineState.data.gists?.length) {
-          void writeRelationshipGistContentCache(user.id, offlineState.data.gists as RelationshipGist[])
-            .catch(() => undefined);
-        }
+        applyCirclesSnapshot(offlineState.data, {
+          replacePublishedGists: getLiveGistRevision() === 0,
+        });
       }
-      await loadGlobalGists(false);
+      await loadGlobalGists(false, isCurrent);
+      if (!isCurrent()) return;
       setLoadError(error instanceof Error ? error.message : 'Could not load Circles.');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [applyCirclesSnapshot, currentProfileId, loadCircleMemberPreviews, loadCirclePicks, loadGlobalGists, profile, refreshImageUrls, scope, user?.id]);
+  }, [applyCirclesSnapshot, beginCircleLoad, circlesSnapshotKey, currentProfileId, getLiveGistRevision, loadCircleMemberPreviews, loadCirclePicks, loadGlobalGists, mediaSessionGeneration, profile, refreshImageUrls, retireSnapshot, scope, user?.id]);
 
   const retryCirclesLoad = useCallback(() => {
     if (currentProfileId) {

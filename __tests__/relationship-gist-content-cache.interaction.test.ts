@@ -80,6 +80,19 @@ describe('Relationship Gist content cache', () => {
     await clearRelationshipGistContentCache('user-a');
   });
 
+  it('does not submit a cache write when an owner retires during the network fetch', async () => {
+    let complete!: (value: { data: RelationshipGist[]; error: null }) => void;
+    const pending = new Promise<{ data: RelationshipGist[]; error: null }>((resolve) => { complete = resolve; });
+    const client = { rpc: () => pending, from: () => ({ select: () => ({ eq: () => ({ is: () => ({ or: () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) }) }) }) }) }) };
+    let current = true;
+    await clearRelationshipGistContentCache('retired-user');
+    const request = loadRelationshipGistCatalog(client as any, 'retired-user', { isCurrent: () => current });
+    current = false;
+    complete({ data: [gist('late')], error: null });
+    await request;
+    await expect(readRelationshipGistContentCache('retired-user')).resolves.toEqual({ items: [], savedAt: null });
+  });
+
   it('restores readable content without a network request after a cold start', async () => {
     await writeRelationshipGistContentCache('offline-user', [gist('offline-gist')]);
     const client = {

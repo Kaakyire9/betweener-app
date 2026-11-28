@@ -28,6 +28,8 @@ const getHelperText = (itemId: string) => {
       return "Claim a memorable @handle and choose who can find it.";
     case "privacy":
       return "Safety tools, blocks, and trust controls.";
+    case "chat-privacy":
+      return "Manage read receipts for your conversations.";
     case "preferences":
       return "Guide who enters your dating room.";
     case "premium":

@@ -60,10 +60,10 @@ test('Gist content loading is account-scoped and independent from supplemental C
   assert.match(reader, /setCatalog\(\[\]\)/);
   assert.match(catalog, /writeRelationshipGistContentCache/);
   assert.match(catalog, /source: 'cache'/);
-  assert.match(explore, /const globalGistsPromise = loadGlobalGists\(true\)/);
+  assert.match(explore, /const globalGistsPromise = loadGlobalGists\(true, isCurrent\)/);
   assert.doesNotMatch(explore, /const gistsPromise = fetchCurrentRelationshipGists/);
   assert.ok(
-    explore.indexOf('const globalGists = (await globalGistsPromise)')
+    explore.indexOf('const globalGistsResult = await globalGistsPromise')
       < explore.indexOf('if (membershipError) throw membershipError'),
   );
 });

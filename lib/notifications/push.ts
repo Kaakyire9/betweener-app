@@ -4,8 +4,9 @@ import * as Crypto from 'expo-crypto';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
-import { Platform } from 'react-native';
-import { ensureFreshSession, supabase } from '@/lib/supabase';
+import { AppState, Platform } from 'react-native';
+import { getApplicationChatSession } from '@/lib/auth/application-chat-owner';
+import { createSessionBoundDataClient } from '@/lib/supabase';
 import { captureMessage } from '@/lib/telemetry/sentry';
 import { createInstallationIdLookup } from './installation-id';
 import { notifyPushRegistration } from './push-registration-events';
@@ -22,38 +23,32 @@ Notifications.setNotificationHandler({
 
 const LOG_THROTTLE_MS = 60_000;
 const PUSH_TOKEN_RETRY_DELAYS_MS = [0, 900, 2_400] as const;
+const PUSH_REVOCATION_TIMEOUT_MS = 3_000;
 const logLastAtByKey = new Map<string, number>();
 const INSTALLATION_ID_PREFIX = 'betweener.push.installation-id';
 
-type AppIdentity = {
-  variant: 'staging' | 'production'
-  bundleIdentifier: string
-}
-
-type PushRegistrationError = {
-  status?: number | null
-  code?: string | null
-  message?: string | null
-}
-
-type PushRegistrationResult = {
-  error: PushRegistrationError | null
-}
-
-const upsertPushTokenV2 = supabase.rpc as unknown as (
-  functionName: 'upsert_push_token_v2',
-  args: {
-    p_user_id: string
-    p_token: string
-    p_platform: string
-    p_device_id: string
-    p_app_version: string | null
-    p_app_environment: string
-    p_application_id: string
-    p_expo_project_id: string
-    p_installation_id: string
+const PUSH_ENVIRONMENTS = {
+  staging: {
+    applicationId: 'com.aduboffour.betweener.staging',
+    projectId: '7f38a835-2da7-419b-a20b-e1a12e021547',
+    apiOrigin: 'https://xsgzxadwuxuziubglvps.supabase.co',
   },
-) => PromiseLike<PushRegistrationResult>;
+  production: {
+    applicationId: 'com.aduboffour.betweener',
+    projectId: '7de6cdc4-8616-446f-99de-82764af3a7e6',
+    apiOrigin: 'https://jbyblhithbqwojhwlenv.supabase.co',
+  },
+} as const;
+
+let registrationAttempt = 0;
+let signedOutGeneration: string | null = null;
+let mutationTail = Promise.resolve();
+
+const serializePushMutation = (run: () => Promise<void>) => {
+  const operation = mutationTail.then(run);
+  mutationTail = operation.catch(() => undefined);
+  return operation;
+};
 
 const wait = (delayMs: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, delayMs));
@@ -69,13 +64,20 @@ const isTransientPushTokenError = (error: unknown) => {
   );
 };
 
-const getExpoPushTokenWithRetry = async (projectId: string) => {
+const getExpoPushTokenWithRetry = async (
+  projectId: string,
+  devicePushToken: Notifications.DevicePushToken | undefined,
+  isCurrent: () => boolean,
+) => {
   let lastError: unknown = null;
 
   for (const delayMs of PUSH_TOKEN_RETRY_DELAYS_MS) {
     if (delayMs > 0) await wait(delayMs);
+    if (!isCurrent()) return null;
     try {
-      return await Notifications.getExpoPushTokenAsync({ projectId });
+      return await Notifications.getExpoPushTokenAsync(
+        devicePushToken ? { projectId, devicePushToken } : { projectId },
+      );
     } catch (error) {
       lastError = error;
       if (!isTransientPushTokenError(error)) throw error;
@@ -97,54 +99,42 @@ const logOnce = (key: string, context: Record<string, unknown>) => {
   }
 };
 
-const getProjectId = () => {
-  return (
-    Constants.easConfig?.projectId ||
-    Constants.expoConfig?.extra?.eas?.projectId ||
-    Constants.expoConfig?.extra?.projectId ||
-    undefined
-  );
-};
-
-const getPushAppIdentity = (): AppIdentity | null => {
+const getPushAppIdentity = () => {
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return null;
   const configured = Constants.expoConfig?.extra?.appIdentity;
   const variant = String(configured?.variant || '').trim().toLowerCase();
   const bundleIdentifier = String(configured?.bundleIdentifier || '').trim();
   const nativeApplicationId = String(Application.applicationId || '').trim();
-  if (
-    (variant !== 'staging' && variant !== 'production')
-    || !bundleIdentifier
-    || !nativeApplicationId
-    || bundleIdentifier !== nativeApplicationId
-  ) {
-    return null;
-  }
-  const expectedApplicationId = variant === 'staging'
-    ? 'com.aduboffour.betweener.staging'
-    : 'com.aduboffour.betweener';
-  if (nativeApplicationId !== expectedApplicationId) return null;
-  const expectedSupabaseProjectRef = variant === 'staging'
-    ? 'xsgzxadwuxuziubglvps'
-    : 'jbyblhithbqwojhwlenv';
-  try {
-    const supabaseHost = new URL(
-      process.env.EXPO_PUBLIC_SUPABASE_URL || '',
-    ).hostname.toLowerCase();
-    if (supabaseHost !== `${expectedSupabaseProjectRef}.supabase.co`) return null;
-  } catch {
-    return null;
-  }
-  return { variant, bundleIdentifier };
+  if (variant !== 'staging' && variant !== 'production') return null;
+  const expected = PUSH_ENVIRONMENTS[variant];
+  if (bundleIdentifier !== expected.applicationId || nativeApplicationId !== expected.applicationId) return null;
+  const projectIds = [
+    Constants.easConfig?.projectId,
+    Constants.expoConfig?.extra?.eas?.projectId,
+    Constants.expoConfig?.extra?.projectId,
+    configured?.easProjectId,
+  ].map(value => String(value ?? '').trim()).filter(Boolean);
+  if (!projectIds.length || projectIds.some(value => value !== expected.projectId)) return null;
+  const apiUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/, '');
+  if (apiUrl !== expected.apiOrigin) return null;
+  const configuredRef = String(configured?.supabaseProjectRef ?? '').trim();
+  if (configuredRef && expected.apiOrigin !== `https://${configuredRef}.supabase.co`) return null;
+  return { variant, bundleIdentifier, projectId: expected.projectId };
+};
+
+const pushInstallationKey = (applicationId: string) => `${INSTALLATION_ID_PREFIX}.${applicationId}`;
+
+const readPushInstallationId = async (applicationId: string) => {
+  const existing = String(await SecureStore.getItemAsync(pushInstallationKey(applicationId)) || '').trim();
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(existing)
+    ? existing : null;
 };
 
 const loadPushInstallationId = async (applicationId: string) => {
-  const key = `${INSTALLATION_ID_PREFIX}.${applicationId}`;
-  const existing = String(await SecureStore.getItemAsync(key) || '').trim();
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(existing)) {
-    return existing;
-  }
+  const existing = await readPushInstallationId(applicationId);
+  if (existing) return existing;
   const installationId = Crypto.randomUUID();
-  await SecureStore.setItemAsync(key, installationId, {
+  await SecureStore.setItemAsync(pushInstallationKey(applicationId), installationId, {
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   });
   return installationId;
@@ -305,111 +295,197 @@ export const initPushNotificationUX = async () => {
   await ensureCategories();
 };
 
-export const registerPushToken = async (userId: string) => {
-  if (!userId) return;
-  if (!Device.isDevice) {
-    console.log('[push] physical device required for notifications');
-    logOnce('not_device', { userIdPresent: true });
-    return;
-  }
+type PushAppIdentity = NonNullable<ReturnType<typeof getPushAppIdentity>>;
+type PushPermission = Notifications.NotificationPermissionsStatus & {
+  status?: string;
+  granted?: boolean;
+  canAskAgain?: boolean;
+};
+let permissionPromptInFlight: Promise<PushPermission> | null = null;
+let permissionPromptRevision = 0;
+let lastPermissionPromptResult: PushPermission | null = null;
+const isPushGranted = (permission: PushPermission) => permission.granted ?? permission.status === 'granted';
 
-  await initPushNotificationUX();
-
-  const existingPerms = await Notifications.getPermissionsAsync();
-  const existingStatus = (existingPerms as any)?.status ?? ((existingPerms as any)?.granted ? 'granted' : 'denied');
-  let finalStatus = existingStatus;
-  if (existingStatus !== 'granted') {
-    const requestedPerms = await Notifications.requestPermissionsAsync();
-    finalStatus = (requestedPerms as any)?.status ?? ((requestedPerms as any)?.granted ? 'granted' : 'denied');
-  }
-  if (String(finalStatus) !== 'granted') {
-    console.log('[push] permission not granted');
-    logOnce('permission_denied', { existingStatus, finalStatus });
-    return;
-  }
-
-  const projectId = getProjectId();
-  const appIdentity = getPushAppIdentity();
-  if (!projectId || !appIdentity) {
-    console.log('[push] missing or ambiguous application provenance');
-    logOnce('missing_application_provenance', {
-      hasEasProjectId: Boolean(Constants.easConfig?.projectId),
-      hasExpoExtraEasProjectId: Boolean(Constants.expoConfig?.extra?.eas?.projectId),
-      hasExpoExtraProjectId: Boolean(Constants.expoConfig?.extra?.projectId),
-      hasNativeApplicationId: Boolean(Application.applicationId),
-      hasConfiguredAppIdentity: Boolean(Constants.expoConfig?.extra?.appIdentity),
+const revokePushInstallation = async (
+  appIdentity: PushAppIdentity,
+  userId: string,
+  accessToken: () => string,
+) => {
+  const controller = new AbortController();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const operation = readPushInstallationId(appIdentity.bundleIdentifier).then(async installationId => {
+    if (!installationId) return;
+    await serializePushMutation(async () => {
+      if (controller.signal.aborted) return;
+      const client = createSessionBoundDataClient(() => {
+        if (controller.signal.aborted) throw new Error('push_revocation_cancelled');
+        return accessToken();
+      });
+      const { error } = await client.from('push_tokens').delete()
+        .eq('user_id', userId)
+        .eq('app_environment', appIdentity.variant)
+        .eq('application_id', appIdentity.bundleIdentifier)
+        .eq('expo_project_id', appIdentity.projectId)
+        .eq('installation_id', installationId)
+        .abortSignal(controller.signal);
+      if (error) logOnce('installation_revocation_unconfirmed', {});
     });
-    return;
-  }
-
-  let token: string | null = null;
+  });
   try {
-    const tokenResponse = await getExpoPushTokenWithRetry(projectId);
-    token = tokenResponse.data || null;
-  } catch (e) {
-    console.log('[push] getExpoPushToken error', e);
-    logOnce('token_fetch_error', { message: String((e as any)?.message || e || 'token_fetch_error') });
-    return;
-  }
-  if (!token) return;
-
-  let installationId: string;
-  try {
-    installationId = await getPushInstallationId(appIdentity.bundleIdentifier);
-  } catch (error) {
-    logOnce('installation_id_unavailable', {
-      message: String((error as any)?.message || error || 'installation_id_unavailable'),
-    });
-    return;
-  }
-  const appVersion = Constants.nativeAppVersion || null;
-
-  // Ensure the auth token is warm before calling an authenticated-only RPC.
-  try {
-    const status = await Promise.race([
-      ensureFreshSession(),
-      new Promise<'failed'>((resolve) => setTimeout(() => resolve('failed'), 6500)),
+    await Promise.race([
+      operation,
+      new Promise<void>(resolve => {
+        timeout = setTimeout(() => {
+          controller.abort();
+          logOnce('installation_revocation_unconfirmed', {});
+          resolve();
+        }, PUSH_REVOCATION_TIMEOUT_MS);
+      }),
     ]);
-    if (status === 'no_session') {
-      logOnce('no_session', { where: 'registerPushToken' });
+  } catch {
+    logOnce('installation_revocation_unconfirmed', {});
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
+/** Retire pending registration synchronously and revoke only this installation using the retiring session. */
+export const unregisterPushToken = (userId?: string) => {
+  const owner = getApplicationChatSession().owner;
+  const session = owner.snapshot();
+  if (!session || (userId && session.userId !== userId) || signedOutGeneration === session.generation) {
+    return Promise.resolve();
+  }
+  signedOutGeneration = session.generation;
+  registrationAttempt += 1;
+  const appIdentity = getPushAppIdentity();
+  if (!Device.isDevice || !appIdentity) return Promise.resolve();
+  try {
+    const token = owner.accessToken(session);
+    return revokePushInstallation(appIdentity, session.userId, () => token);
+  } catch {
+    logOnce('installation_revocation_unconfirmed', {});
+    return Promise.resolve();
+  }
+};
+
+const register = async (
+  userId: string,
+  requestPermission: boolean | (() => boolean),
+  isActive: () => boolean,
+  devicePushToken?: Notifications.DevicePushToken,
+) => {
+  if (!userId || !Device.isDevice) return;
+  const appIdentity = getPushAppIdentity();
+  if (!appIdentity) {
+    logOnce('missing_application_provenance', {});
+    return;
+  }
+  const owner = getApplicationChatSession().owner;
+  const session = owner.snapshot();
+  if (!session || session.userId !== userId || signedOutGeneration === session.generation) return;
+  const attempt = ++registrationAttempt;
+  const isCurrent = () =>
+    attempt === registrationAttempt && isActive() && owner.snapshot()?.generation === session.generation;
+  const accessToken = () => {
+    if (!isCurrent()) throw new Error('push_registration_retired');
+    return owner.accessToken(session);
+  };
+
+  const { projectId } = appIdentity;
+  try {
+    await initPushNotificationUX();
+    if (!isCurrent()) return;
+    const promptRevisionAtRead = permissionPromptRevision;
+    let permission: PushPermission = await Notifications.getPermissionsAsync();
+    if (!isCurrent()) return;
+    const promptCompletedSinceRead = promptRevisionAtRead !== permissionPromptRevision
+      && lastPermissionPromptResult !== null;
+    if (promptCompletedSinceRead && lastPermissionPromptResult) {
+      permission = lastPermissionPromptResult;
+    }
+    const pendingPrompt = permissionPromptInFlight;
+    if (pendingPrompt) {
+      permission = await pendingPrompt;
+      if (!isCurrent()) return;
+    }
+    const mayRequestPermission = typeof requestPermission === 'function'
+      ? requestPermission()
+      : requestPermission;
+    if (!pendingPrompt && !promptCompletedSinceRead && !isPushGranted(permission)
+      && mayRequestPermission && permission.canAskAgain !== false) {
+      const prompt = Notifications.requestPermissionsAsync();
+      permissionPromptInFlight = prompt;
+      try {
+        permission = await prompt;
+        lastPermissionPromptResult = permission;
+        permissionPromptRevision += 1;
+      } finally {
+        if (permissionPromptInFlight === prompt) permissionPromptInFlight = null;
+      }
+    }
+    if (!isCurrent()) return;
+    if (!isPushGranted(permission)) {
+      await revokePushInstallation(appIdentity, userId, accessToken);
       return;
     }
+
+    const issuedToken = await getExpoPushTokenWithRetry(projectId, devicePushToken, isCurrent);
+    const token = issuedToken?.data ?? '';
+    if (!isCurrent() || !/^Expo(nent)?PushToken\[[A-Za-z0-9_-]+\]$/.test(token) || token.length > 512) return;
+    const installationId = await getPushInstallationId(appIdentity.bundleIdentifier);
+    await serializePushMutation(async () => {
+      if (!isCurrent()) return;
+      const client = createSessionBoundDataClient(accessToken);
+      const { error } = await client.rpc('upsert_push_token_v2', {
+        p_user_id: userId,
+        p_token: token,
+        p_platform: Platform.OS,
+        p_device_id: installationId,
+        p_app_version: Constants.nativeAppVersion || null,
+        p_app_environment: appIdentity.variant,
+        p_application_id: appIdentity.bundleIdentifier,
+        p_expo_project_id: projectId,
+        p_installation_id: installationId,
+      });
+      if (!isCurrent()) return;
+      if (error) {
+        logOnce('upsert_error', { platform: Platform.OS });
+        return;
+      }
+      logOnce('registered', { platform: Platform.OS });
+      notifyPushRegistration(userId, installationId);
+    });
   } catch {
-    // best-effort only
+    if (isCurrent()) logOnce('registration_unavailable', { platform: Platform.OS });
   }
+};
 
-  const { error } = appIdentity.variant === 'staging'
-    ? await upsertPushTokenV2('upsert_push_token_v2', {
-      p_user_id: userId,
-      p_token: token,
-      p_platform: Platform.OS,
-      p_device_id: installationId,
-      p_app_version: appVersion,
-      p_app_environment: appIdentity.variant,
-      p_application_id: appIdentity.bundleIdentifier,
-      p_expo_project_id: projectId,
-      p_installation_id: installationId,
-    })
-    : await supabase.rpc('upsert_push_token', {
-      p_user_id: userId,
-      p_token: token,
-      p_platform: Platform.OS,
-      p_device_id: installationId,
-      p_app_version: appVersion,
-    });
+export const registerPushToken = (userId: string) => register(userId, true, () => true);
 
-  if (error) {
-    console.log('[push] token upsert error', error);
-    logOnce('upsert_error', {
-      status: (error as any)?.status ?? null,
-      code: (error as any)?.code ?? null,
-      message: String((error as any)?.message || error),
-      platform: Platform.OS,
-      hasInstallationId: Boolean(installationId),
-      hasAppVersion: Boolean(appVersion),
-    });
-  } else {
-    logOnce('registered', { platform: Platform.OS });
-    notifyPushRegistration(userId, installationId);
-  }
+export const startPushRegistration = (userId: string) => {
+  if (!Device.isDevice || !getPushAppIdentity()) return;
+  let active = true;
+  let initialPermissionCheckPending = true;
+  const owner = getApplicationChatSession().owner;
+  const takeInitialPermissionCheck = () => {
+    if (!initialPermissionCheckPending) return false;
+    initialPermissionCheckPending = false;
+    return true;
+  };
+  const refresh = (token?: Notifications.DevicePushToken) =>
+    void register(userId, takeInitialPermissionCheck, () => active, token);
+  const unsubscribe = owner.subscribe(() => refresh());
+  const appState = AppState.addEventListener('change', state => {
+    if (state === 'active') refresh();
+  });
+  // The callback supplies the rotated native token. Re-fetching that native token here can recurse.
+  const tokens = Notifications.addPushTokenListener(token => refresh(token));
+  refresh();
+  return () => {
+    active = false;
+    unsubscribe();
+    appState.remove();
+    tokens.remove();
+  };
 };

@@ -2,6 +2,15 @@ import { addEventListener, fetch as fetchNetInfo } from '@react-native-community
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { ChatRepository, type ChatMessageRow, type ChatPendingOutboxRow } from '@/lib/chat/local/chat-db';
+import { createChatClientMessageId } from '@/lib/chat/messages/chat-message-identity';
+import { beginChatOutboxDispatch } from '@/lib/chat/outbox/chat-outbox-dispatch';
+import {
+  CHAT_MAINTENANCE_RETRY_MS,
+  hasStagingChatMaintenance,
+  isChatMaintenanceError,
+  isStagingChatWriteHeld,
+} from '@/lib/chat/chat-maintenance';
+import { getChatGenerationAdmission } from '@/lib/chat/sync/chat-generation-admission';
 import { createProfileBoostV2, type BoostAudienceMode, type BoostFocusMode, type BoostType } from '@/lib/boosts';
 import {
   createCirclePulseComment,
@@ -736,21 +745,8 @@ const buildSwipeDedupeKey = (payload: SwipeSyncPayload) =>
 const buildProfileImageReactionDedupeKey = (payload: ProfileImageReactionSyncPayload) =>
   `profile_image_reaction_sync:${payload.profileId}:${payload.imageUrl}:${payload.reactorUserId}`;
 
-const buildChatTextSendDedupeKey = (payload: ChatTextSendPayload) => {
-  const stablePart =
-    payload.clientMessageId ??
-    `${payload.text.trim().toLowerCase()}:${payload.replyToMessageId ?? 'root'}:${Date.now()}`;
-  return `chat_text_send:${payload.senderId}:${payload.receiverId}:${stablePart}`;
-};
-
 const buildChatReactionDedupeKey = (payload: ChatReactionSyncPayload) =>
   `chat_reaction_sync:${payload.messageId}:${payload.userId}`;
-
-const buildChatMediaSendDedupeKey = (payload: ChatMediaSendPayload) =>
-  `chat_media_send:${payload.senderId}:${payload.receiverId}:${payload.clientMessageId ?? `${payload.localUri}:${Date.now()}`}`;
-
-const buildChatVoiceSendDedupeKey = (payload: ChatVoiceSendPayload) =>
-  `chat_voice_send:${payload.senderId}:${payload.receiverId}:${payload.clientMessageId ?? `${payload.localUri}:${Date.now()}`}`;
 
 const buildIntentRequestCreateDedupeKey = (payload: IntentRequestCreatePayload) =>
   `intent_request_create:${payload.recipientId}:${payload.type}:${String(payload.message ?? '').trim().toLowerCase()}:${Date.now()}`;
@@ -1063,7 +1059,7 @@ async function getLegacyQueueOwnerUserId(
   activeOwnerUserId: string,
   records: (OfflineMutation | FailedOfflineMutation)[],
 ) {
-  if (!records.some((item) => !item.ownerUserId)) return null;
+  if (!records.some((item) => !item.ownerUserId && !isLegacyChatSendMutation(item))) return null;
   const stored = await readOfflineData<string>(OFFLINE_MUTATION_LEGACY_OWNER_KEY);
   if (stored) return stored;
   await writeOfflineEnvelopeStrict(
@@ -1074,18 +1070,21 @@ async function getLegacyQueueOwnerUserId(
   return activeOwnerUserId;
 }
 
+const getStoredMutationOwner = (
+  item: OfflineMutation | FailedOfflineMutation,
+  legacyOwnerUserId: string | null,
+) => item.ownerUserId ?? (
+  isLegacyChatSendMutation(item) ? item.payload.senderId : legacyOwnerUserId
+);
+
 async function scopeQueueToOwner<T extends OfflineMutation | FailedOfflineMutation>(
   records: T[],
   ownerUserId: string,
 ): Promise<T[]> {
   const legacyOwnerUserId = await getLegacyQueueOwnerUserId(ownerUserId, records);
-  return records.flatMap((item) => {
-    if (item.ownerUserId === ownerUserId) return [item];
-    if (!item.ownerUserId && legacyOwnerUserId === ownerUserId) {
-      return [{ ...item, ownerUserId } as T];
-    }
-    return [];
-  });
+  return records
+    .filter((item) => getStoredMutationOwner(item, legacyOwnerUserId) === ownerUserId)
+    .map((item) => item.ownerUserId ? item : { ...item, ownerUserId } as T);
 }
 
 async function readMutationQueue(): Promise<OfflineMutation[]> {
@@ -1106,26 +1105,28 @@ async function mergeQueueForOwner<T extends OfflineMutation | FailedOfflineMutat
   ownerRecords: T[],
 ) {
   const legacyOwnerUserId = await getLegacyQueueOwnerUserId(ownerUserId, allRecords);
-  const otherOwners = allRecords.filter((item) => {
-    if (item.ownerUserId) return item.ownerUserId !== ownerUserId;
-    return legacyOwnerUserId !== ownerUserId;
-  });
+  const otherOwners = allRecords.filter((item) =>
+    getStoredMutationOwner(item, legacyOwnerUserId) !== ownerUserId);
   return [
     ...otherOwners,
     ...ownerRecords.map((item) => ({ ...item, ownerUserId }) as T),
   ];
 }
 
-async function writeMutationQueue(queue: OfflineMutation[]) {
+async function writeMutationQueue(queue: OfflineMutation[], expectedOwnerUserId?: string) {
   const ownerUserId = await getActiveQueueOwnerUserId();
+  if (expectedOwnerUserId && ownerUserId !== expectedOwnerUserId) return false;
   if (!ownerUserId) throw new Error('offline_queue_owner_unavailable');
   const merged = await mergeQueueForOwner(await readAllMutationQueue(), ownerUserId, queue);
+  if (expectedOwnerUserId && await getActiveQueueOwnerUserId() !== expectedOwnerUserId) return false;
   await writeOfflineEnvelopeStrict(OFFLINE_MUTATION_QUEUE_KEY, merged, { kind: 'mutation-queue' });
   emitQueueSize(queue.length);
+  return true;
 }
 
-async function writeFailedMutationQueue(queue: FailedOfflineMutation[]) {
+async function writeFailedMutationQueue(queue: FailedOfflineMutation[], expectedOwnerUserId?: string) {
   const ownerUserId = await getActiveQueueOwnerUserId();
+  if (expectedOwnerUserId && ownerUserId !== expectedOwnerUserId) return false;
   if (!ownerUserId) throw new Error('offline_queue_owner_unavailable');
   const cappedOwnerQueue = queue.slice(-100);
   const merged = await mergeQueueForOwner(
@@ -1133,10 +1134,15 @@ async function writeFailedMutationQueue(queue: FailedOfflineMutation[]) {
     ownerUserId,
     cappedOwnerQueue,
   );
+  if (expectedOwnerUserId && await getActiveQueueOwnerUserId() !== expectedOwnerUserId) return false;
   await writeOfflineEnvelopeStrict(OFFLINE_MUTATION_FAILED_KEY, merged, { kind: 'mutation-failed' });
+  return true;
 }
 
-export async function clearOfflineMutationQueuesForOwner(ownerUserId: string) {
+export async function clearOfflineMutationQueuesForOwner(
+  ownerUserId: string,
+  { preserveChatSends = false } = {},
+) {
   if (!ownerUserId) return;
   await withQueueStateLock(async () => {
     const [pending, failed, legacyOwnerUserId] = await Promise.all([
@@ -1144,19 +1150,18 @@ export async function clearOfflineMutationQueuesForOwner(ownerUserId: string) {
       readAllFailedMutationQueue(),
       readOfflineData<string>(OFFLINE_MUTATION_LEGACY_OWNER_KEY),
     ]);
-    const keepOtherOwner = (item: OfflineMutation | FailedOfflineMutation) =>
-      item.ownerUserId
-        ? item.ownerUserId !== ownerUserId
-        : legacyOwnerUserId !== ownerUserId;
+    const keepRecord = (item: OfflineMutation | FailedOfflineMutation) =>
+      (preserveChatSends && isLegacyChatSendMutation(item)) ||
+      getStoredMutationOwner(item, legacyOwnerUserId) !== ownerUserId;
     await Promise.all([
       writeOfflineEnvelopeStrict(
         OFFLINE_MUTATION_QUEUE_KEY,
-        pending.filter(keepOtherOwner),
+        pending.filter(keepRecord),
         { kind: 'mutation-queue' },
       ),
       writeOfflineEnvelopeStrict(
         OFFLINE_MUTATION_FAILED_KEY,
-        failed.filter(keepOtherOwner),
+        failed.filter(keepRecord),
         { kind: 'mutation-failed' },
       ),
     ]);
@@ -1173,16 +1178,25 @@ async function replaceQueuePair(
     failed: FailedOfflineMutation[];
   },
 ) {
+  const ownerUserId = await getActiveQueueOwnerUserId();
+  if (!ownerUserId) throw new Error('offline_queue_owner_unavailable');
   return withQueueStateLock(async () => {
+    if (await getActiveQueueOwnerUserId() !== ownerUserId) throw new Error('offline_queue_owner_changed');
+    const [pendingRecords, failedRecords] = await Promise.all([
+      readAllMutationQueue(),
+      readAllFailedMutationQueue(),
+    ]);
     const [pending, failed] = await Promise.all([
-      readMutationQueue(),
-      readFailedMutationQueue(),
+      scopeQueueToOwner(pendingRecords, ownerUserId),
+      scopeQueueToOwner(failedRecords, ownerUserId),
     ]);
+    if (await getActiveQueueOwnerUserId() !== ownerUserId) throw new Error('offline_queue_owner_changed');
     const next = updater(pending, failed);
-    await Promise.all([
-      writeMutationQueue(next.pending),
-      writeFailedMutationQueue(next.failed),
+    const results = await Promise.all([
+      writeMutationQueue(next.pending, ownerUserId),
+      writeFailedMutationQueue(next.failed, ownerUserId),
     ]);
+    if (results.some((written) => !written)) throw new Error('offline_queue_owner_changed');
     return next;
   });
 }
@@ -1374,47 +1388,66 @@ const buildLegacyChatOutboxRow = (
 
 const persistLegacyChatSendMutationToSQLiteOutbox = async (
   mutation: LegacyChatSendQueueMutation,
-  options?: { failed?: boolean },
+  options?: { failed?: boolean; legacyEnvelope?: true },
 ) => {
+  const { senderId, receiverId } = mutation.payload;
+  if (!senderId || !receiverId || (mutation.ownerUserId && mutation.ownerUserId !== senderId)) {
+    throw new Error('chat_outbox_owner_mismatch');
+  }
   const failed = Boolean(options?.failed);
   const messageRow = buildLegacyChatMessageRow(mutation, failed);
   const outboxRow = buildLegacyChatOutboxRow(mutation, failed);
-  await ChatRepository.upsertMessages(mutation.payload.senderId, mutation.payload.receiverId, [messageRow]);
-  await ChatRepository.upsertPendingOutboxItem(mutation.payload.senderId, outboxRow);
+  // The stable local ID also makes replay after an envelope write failure safe.
+  await ChatRepository.enqueueMessageWithOutbox(senderId, receiverId, messageRow, outboxRow, {
+    legacyEnvelope: options?.legacyEnvelope,
+  });
 };
 
-export async function migrateLegacyChatSendMutationsToSQLiteOutbox() {
-  const [pendingQueue, failedQueue] = await Promise.all([
-    readMutationQueue(),
-    readFailedMutationQueue(),
-  ]);
+export async function migrateLegacyChatSendMutationsToSQLiteOutbox(expectedOwnerUserId?: string) {
+  const ownerUserId = expectedOwnerUserId ?? await getActiveQueueOwnerUserId();
+  if (!ownerUserId) return { migrated: 0, purged: 0 };
 
-  const pendingChatMutations = pendingQueue.filter(isLegacyChatSendMutation) as LegacyChatSendQueueMutation[];
-  const failedChatMutations = failedQueue.filter(isLegacyChatSendMutation) as LegacyChatSendQueueMutation[];
+  return withQueueStateLock(async () => {
+    const [pendingQueue, failedQueue] = await Promise.all([
+      readAllMutationQueue(),
+      readAllFailedMutationQueue(),
+    ]);
+    const isOwnedChatSend = (
+      item: OfflineMutation | FailedOfflineMutation,
+    ): item is LegacyChatSendQueueMutation =>
+      isLegacyChatSendMutation(item) &&
+      item.payload.senderId === ownerUserId &&
+      getStoredMutationOwner(item, null) === ownerUserId;
+    const pending = pendingQueue.filter(isOwnedChatSend);
+    const failed = failedQueue.filter((item): item is FailedOfflineMutation & LegacyChatSendQueueMutation =>
+      isOwnedChatSend(item));
+    const count = pending.length + failed.length;
+    if (!count) return { migrated: 0, purged: 0 };
 
-  if (pendingChatMutations.length === 0 && failedChatMutations.length === 0) {
-    return { migrated: 0, purged: 0 };
-  }
+    for (const mutation of pending) {
+      await persistLegacyChatSendMutationToSQLiteOutbox(mutation, { legacyEnvelope: true });
+    }
+    for (const mutation of failed) {
+      await persistLegacyChatSendMutationToSQLiteOutbox(mutation, { failed: true, legacyEnvelope: true });
+    }
 
-  let migrated = 0;
-  for (const mutation of pendingChatMutations) {
-    await persistLegacyChatSendMutationToSQLiteOutbox(mutation);
-    migrated += 1;
-  }
-  for (const mutation of failedChatMutations) {
-    await persistLegacyChatSendMutationToSQLiteOutbox(mutation, { failed: true });
-    migrated += 1;
-  }
-
-  await replaceQueuePair((pending, failed) => ({
-    pending: pending.filter((mutation) => !isLegacyChatSendMutation(mutation)),
-    failed: failed.filter((mutation) => !isLegacyChatSendMutation(mutation)),
-  }));
-
-  return {
-    migrated,
-    purged: pendingChatMutations.length + failedChatMutations.length,
-  };
+    await Promise.all([
+      writeOfflineEnvelopeStrict(
+        OFFLINE_MUTATION_QUEUE_KEY,
+        pendingQueue.filter((item) => !isOwnedChatSend(item)),
+        { kind: 'mutation-queue' },
+      ),
+      writeOfflineEnvelopeStrict(
+        OFFLINE_MUTATION_FAILED_KEY,
+        failedQueue.filter((item) => !isOwnedChatSend(item)),
+        { kind: 'mutation-failed' },
+      ),
+    ]);
+    if (await getActiveQueueOwnerUserId() === ownerUserId) {
+      emitQueueSize((await scopeQueueToOwner(pendingQueue, ownerUserId)).length - pending.length);
+    }
+    return { migrated: count, purged: count };
+  });
 }
 
 export async function clearMomentMutationArtifacts(momentId: string) {
@@ -1745,12 +1778,19 @@ async function remapCirclePulseCommentReferenceAcrossQueues(tempCommentId: strin
   }));
 }
 
-async function replaceQueue(updater: (current: OfflineMutation[]) => OfflineMutation[]) {
+async function replaceQueue(updater: (current: OfflineMutation[]) => OfflineMutation[], expectedOwnerUserId?: string) {
+  const ownerUserId = expectedOwnerUserId ?? await getActiveQueueOwnerUserId();
+  if (!ownerUserId) throw new Error('offline_queue_owner_unavailable');
+  const ownerChanged = () => {
+    if (expectedOwnerUserId) return [];
+    throw new Error('offline_queue_owner_changed');
+  };
   return withQueueStateLock(async () => {
-    const current = await readMutationQueue();
+    if (await getActiveQueueOwnerUserId() !== ownerUserId) return ownerChanged();
+    const current = await scopeQueueToOwner(await readAllMutationQueue(), ownerUserId);
+    if (await getActiveQueueOwnerUserId() !== ownerUserId) return ownerChanged();
     const next = updater(current);
-    await writeMutationQueue(next);
-    return next;
+    return await writeMutationQueue(next, ownerUserId) ? next : ownerChanged();
   });
 }
 
@@ -1791,24 +1831,28 @@ async function reconcileTerminalMutationFailure(mutation: FailedOfflineMutation)
   }
 }
 
-async function moveMutationToFailed(mutation: OfflineMutation, failureReason: string) {
+async function moveMutationToFailed(mutation: OfflineMutation, failureReason: string, expectedOwnerUserId: string) {
   const failedMutation: FailedOfflineMutation = {
     ...mutation,
     failedAt: Date.now(),
     failureReason,
   };
   const nextPending = await withQueueStateLock(async () => {
+    if (await getActiveQueueOwnerUserId() !== expectedOwnerUserId) return null;
     const [pending, failed] = await Promise.all([
       readMutationQueue(),
       readFailedMutationQueue(),
     ]);
     const next = pending.filter((item) => item.id !== mutation.id);
-    await Promise.all([
-      writeMutationQueue(next),
-      writeFailedMutationQueue([...failed, failedMutation]),
-    ]);
+    if (pending.some((item) => item.ownerUserId !== expectedOwnerUserId) ||
+      failed.some((item) => item.ownerUserId !== expectedOwnerUserId)) return null;
+    // Write the failed copy first: if ownership changes between these two
+    // non-transactional envelopes, the original stays queued for recovery.
+    if (!await writeFailedMutationQueue([...failed, failedMutation], expectedOwnerUserId)) return null;
+    if (!await writeMutationQueue(next, expectedOwnerUserId)) return null;
     return next;
   });
+  if (!nextPending || await getActiveQueueOwnerUserId() !== expectedOwnerUserId) return [];
   await reconcileTerminalMutationFailure(failedMutation);
   captureMessage('offline_mutation_terminal_failure', {
     mutationKind: mutation.kind,
@@ -1887,8 +1931,12 @@ async function processProfileImageReactionSync(payload: ProfileImageReactionSync
 }
 
 async function processChatReactionSync(payload: ChatReactionSyncPayload) {
+  const dispatch = getChatGenerationAdmission(payload.userId).phase === 'NORMAL'
+    ? beginChatOutboxDispatch(payload.userId)
+    : null;
+  if (!dispatch) throw new Error('chat_legacy_reaction_held');
   if (!payload.emoji) {
-    const { error } = await supabase
+    const { error } = await dispatch.client
       .from('message_reactions')
       .delete()
       .eq('message_id', payload.messageId)
@@ -1897,7 +1945,7 @@ async function processChatReactionSync(payload: ChatReactionSyncPayload) {
     return;
   }
 
-  const { error } = await supabase.from('message_reactions').upsert(
+  const { error } = await dispatch.client.from('message_reactions').upsert(
     {
       message_id: payload.messageId,
       user_id: payload.userId,
@@ -2398,16 +2446,16 @@ async function processMutation(mutation: OfflineMutation) {
       await processProfileImageReactionSync(mutation.payload);
       return;
     case 'chat_text_send':
-      await persistLegacyChatSendMutationToSQLiteOutbox(mutation);
+      await persistLegacyChatSendMutationToSQLiteOutbox(mutation, { legacyEnvelope: true });
       return;
     case 'chat_reaction_sync':
       await processChatReactionSync(mutation.payload);
       return;
     case 'chat_media_send':
-      await persistLegacyChatSendMutationToSQLiteOutbox(mutation);
+      await persistLegacyChatSendMutationToSQLiteOutbox(mutation, { legacyEnvelope: true });
       return;
     case 'chat_voice_send':
-      await persistLegacyChatSendMutationToSQLiteOutbox(mutation);
+      await persistLegacyChatSendMutationToSQLiteOutbox(mutation, { legacyEnvelope: true });
       return;
     case 'intent_request_create':
       await processIntentRequestCreate(mutation.payload);
@@ -2522,13 +2570,14 @@ export async function enqueueProfileImageReactionSyncMutation(payload: ProfileIm
 }
 
 export async function enqueueChatTextSendMutation(payload: ChatTextSendPayload) {
+  const clientMessageId = payload.clientMessageId || createChatClientMessageId('text');
   const mutation: OfflineMutation = {
-    id: buildOfflineMutationId(),
-    dedupeKey: buildChatTextSendDedupeKey(payload),
+    id: clientMessageId,
+    dedupeKey: `chat_text_send:${payload.senderId}:${payload.receiverId}:${clientMessageId}`,
     kind: 'chat_text_send',
     createdAt: Date.now(),
     attempts: 0,
-    payload,
+    payload: { ...payload, clientMessageId },
   };
 
   await persistLegacyChatSendMutationToSQLiteOutbox(mutation);
@@ -2551,26 +2600,28 @@ export async function enqueueChatReactionSyncMutation(payload: ChatReactionSyncP
 }
 
 export async function enqueueChatMediaSendMutation(payload: ChatMediaSendPayload) {
+  const clientMessageId = payload.clientMessageId || createChatClientMessageId(payload.mediaType);
   const mutation: OfflineMutation = {
-    id: buildOfflineMutationId(),
-    dedupeKey: buildChatMediaSendDedupeKey(payload),
+    id: clientMessageId,
+    dedupeKey: `chat_media_send:${payload.senderId}:${payload.receiverId}:${clientMessageId}`,
     kind: 'chat_media_send',
     createdAt: Date.now(),
     attempts: 0,
-    payload,
+    payload: { ...payload, clientMessageId },
   };
 
   await persistLegacyChatSendMutationToSQLiteOutbox(mutation);
 }
 
 export async function enqueueChatVoiceSendMutation(payload: ChatVoiceSendPayload) {
+  const clientMessageId = payload.clientMessageId || createChatClientMessageId('voice');
   const mutation: OfflineMutation = {
-    id: buildOfflineMutationId(),
-    dedupeKey: buildChatVoiceSendDedupeKey(payload),
+    id: clientMessageId,
+    dedupeKey: `chat_voice_send:${payload.senderId}:${payload.receiverId}:${clientMessageId}`,
     kind: 'chat_voice_send',
     createdAt: Date.now(),
     attempts: 0,
-    payload,
+    payload: { ...payload, clientMessageId },
   };
 
   await persistLegacyChatSendMutationToSQLiteOutbox(mutation);
@@ -3364,10 +3415,16 @@ export const selectNextReadyOfflineMutation = (
   queue: OfflineMutation[],
   now = Date.now(),
 ) =>
-  selectNextReadyQueueItem(queue, now, {
+  selectNextReadyQueueItem(queue.filter((item) => item.kind !== 'chat_reaction_sync' ||
+    getChatGenerationAdmission(item.payload.userId).phase === 'NORMAL'), now, {
     isExpired: isExpiredMomentCreateMutation,
     dependsOnEarlier: hasEarlierMutationDependency,
   });
+
+const deferChatReactionForMaintenance = (mutation: Extract<OfflineMutation, { kind: 'chat_reaction_sync' }>) =>
+  replaceQueue((queue) => queue.map((item) => item.id === mutation.id
+    ? { ...mutation, nextAttemptAt: Date.now() + CHAT_MAINTENANCE_RETRY_MS }
+    : item), mutation.ownerUserId ?? mutation.payload.userId);
 
 export async function drainOfflineMutationQueue() {
   if (drainInFlight) return drainInFlight;
@@ -3383,11 +3440,19 @@ export async function drainOfflineMutationQueue() {
       if (!current) break;
       const activeOwnerUserId = await getActiveQueueOwnerUserId();
       if (!activeOwnerUserId || current.ownerUserId !== activeOwnerUserId) break;
+      if (current.kind === 'chat_reaction_sync' && hasStagingChatMaintenance()) {
+        const dispatch = beginChatOutboxDispatch(current.payload.userId);
+        if (!dispatch || await isStagingChatWriteHeld(dispatch) || !dispatch.isCurrent()) {
+          queue = await deferChatReactionForMaintenance(current);
+          continue;
+        }
+      }
       if (isExpiredMomentCreateMutation(current)) {
         if (current.kind === 'moment_media_create') {
           await removeStagedOfflineMomentUpload(current.payload.localUri);
         }
-        queue = await replaceQueue((existing) => existing.filter((item) => item.id !== current.id));
+        if (await getActiveQueueOwnerUserId() !== activeOwnerUserId) break;
+        queue = await replaceQueue((existing) => existing.filter((item) => item.id !== current.id), activeOwnerUserId);
         continue;
       }
       const nextCurrent = {
@@ -3400,10 +3465,15 @@ export async function drainOfflineMutationQueue() {
 
       await replaceQueue((existing) => {
         return existing.map((item) => (item.id === current.id ? nextCurrent : item));
-      });
+      }, activeOwnerUserId);
+      if (await getActiveQueueOwnerUserId() !== activeOwnerUserId) break;
 
       try {
         await processMutation(nextCurrent);
+        // A response can arrive after another account has taken over this queue.
+        // Leave the old owner's item for its next session instead of settling it
+        // against the new owner's records.
+        if (await getActiveQueueOwnerUserId() !== activeOwnerUserId) break;
         if (nextCurrent.attempts > 1) {
           captureMessage('offline_mutation_recovered_after_retry', {
             mutationKind: nextCurrent.kind,
@@ -3411,10 +3481,20 @@ export async function drainOfflineMutationQueue() {
             queueAgeMs: Math.max(0, Date.now() - nextCurrent.createdAt),
           });
         }
+        queue = await replaceQueue((existing) => existing.filter((item) => item.id !== current.id), activeOwnerUserId);
+        if (await getActiveQueueOwnerUserId() !== activeOwnerUserId) break;
         emitMutationEvent({ type: 'completed', mutation: nextCurrent });
-        queue = await replaceQueue((existing) => existing.filter((item) => item.id !== current.id));
       } catch (error) {
+        if (await getActiveQueueOwnerUserId() !== activeOwnerUserId) break;
+        if (current.kind === 'chat_reaction_sync' && isChatMaintenanceError(error)) {
+          queue = await deferChatReactionForMaintenance(current);
+          continue;
+        }
         const failureReason = stringifyMutationError(error);
+        if (current.kind === 'chat_reaction_sync' && getChatGenerationAdmission(current.payload.userId).phase !== 'NORMAL') {
+          queue = await replaceQueue((existing) => existing.map((item) => item.id === current.id ? current : item), activeOwnerUserId);
+          continue;
+        }
         const failedCurrent = {
           ...nextCurrent,
           lastError: failureReason,
@@ -3430,18 +3510,19 @@ export async function drainOfflineMutationQueue() {
                     nextAttemptAt,
                   } as OfflineMutation
                 : item,
-            ),
+            ), activeOwnerUserId,
           );
+          if (await getActiveQueueOwnerUserId() !== activeOwnerUserId) break;
           queue = await readMutationQueue();
           continue;
         }
 
         if (nextCurrent.attempts >= MAX_MUTATION_ATTEMPTS) {
-          queue = await moveMutationToFailed(failedCurrent, failureReason);
+          queue = await moveMutationToFailed(failedCurrent, failureReason, activeOwnerUserId);
           continue;
         }
 
-        queue = await moveMutationToFailed(failedCurrent, failureReason);
+        queue = await moveMutationToFailed(failedCurrent, failureReason, activeOwnerUserId);
       }
     }
   })().catch((error) => {

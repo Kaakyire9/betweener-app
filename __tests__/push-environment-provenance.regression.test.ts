@@ -10,7 +10,7 @@ import {
 const expected = {
   appEnvironment: 'staging',
   applicationId: 'com.aduboffour.betweener.staging',
-  expoProjectId: '7de6cdc4-8616-446f-99de-82764af3a7e6',
+  expoProjectId: '7f38a835-2da7-419b-a20b-e1a12e021547',
 };
 const validToken = {
   app_environment: expected.appEnvironment,
@@ -78,13 +78,13 @@ test('registration binds the Expo token to native application and installation i
   assert.match(registration, /Application\.applicationId/);
   assert.match(registration, /SecureStore\.WHEN_UNLOCKED_THIS_DEVICE_ONLY/);
   assert.match(registration, /Crypto\.randomUUID\(\)/);
-  assert.match(registration, /upsertPushTokenV2\('upsert_push_token_v2'/);
+  assert.match(registration, /client\.rpc\('upsert_push_token_v2'/);
   assert.match(registration, /p_app_environment: appIdentity\.variant/);
   assert.match(registration, /p_application_id: appIdentity\.bundleIdentifier/);
   assert.match(registration, /p_expo_project_id: projectId/);
   assert.match(registration, /p_installation_id: installationId/);
-  assert.match(registration, /appIdentity\.variant === 'staging'[\s\S]*upsertPushTokenV2/);
-  assert.match(registration, /: await supabase\.rpc\('upsert_push_token'/);
+  assert.match(registration, /createSessionBoundDataClient\(accessToken\)/);
+  assert.doesNotMatch(registration, /\.rpc\('upsert_push_token'/);
   assert.match(registration, /xsgzxadwuxuziubglvps/);
   assert.match(registration, /jbyblhithbqwojhwlenv/);
   assert.doesNotMatch(registration, /Device\.osBuildId/);

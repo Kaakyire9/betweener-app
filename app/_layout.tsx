@@ -33,6 +33,8 @@ import {
   startOfflineMutationQueueAutoDrain,
 } from "@/lib/offline/mutation-queue";
 import { ChatOutboxService } from "@/lib/chat/outbox/chat-outbox-service";
+import { getChatGenerationAdmission, subscribeChatGenerationAdmission } from '@/lib/chat/sync/chat-generation-admission';
+import { getApplicationChatSession } from "@/lib/auth/application-chat-owner";
 import { emitNetworkRestored } from "@/lib/network-recovery";
 import { isNetworkConnectionAvailable } from "@/lib/network-state";
 import { startVibesTelemetryAutoDrain } from '@/lib/vibes/telemetry-queue';
@@ -225,17 +227,23 @@ function VibesTelemetryQueueHydrator() {
 function ChatOutboxHydrator() {
   const { user } = useAuth();
   const { canAccessApp, isLoading } = useAuthGuard();
-  const flushInFlightRef = useRef<Promise<void> | null>(null);
-  const lastReachableRef = useRef<boolean | null>(null);
 
   useEffect(() => {
     if (isLoading || !canAccessApp || !user?.id) return;
+    const sessionOwner = getApplicationChatSession().owner;
+    let stopped = false;
+    let lastReachable: boolean | null = null;
 
     const flush = (reason: string) => {
-      if (flushInFlightRef.current) return flushInFlightRef.current;
-      const promise = (async () => {
+      const session = sessionOwner.snapshot();
+      if (stopped || session?.userId !== user.id) return;
+      return (async () => {
+        await migrateLegacyChatSendMutationsToSQLiteOutbox(user.id).catch((error) => {
+          captureException(error, { where: 'ChatOutboxHydrator.migrateLegacyChatSends' });
+        });
         const state = await fetchNetInfo();
-        if (!isNetworkConnectionAvailable(state)) return;
+        if (stopped || sessionOwner.snapshot()?.generation !== session.generation ||
+          !isNetworkConnectionAvailable(state)) return;
         const result = await ChatOutboxService.flushPending(user.id);
         if (typeof __DEV__ !== "undefined" && __DEV__ && result.attemptedCount > 0) {
           console.log("[chat-outbox]", {
@@ -250,20 +258,23 @@ function ChatOutboxHydrator() {
           if (typeof __DEV__ !== "undefined" && __DEV__) {
             console.log("[chat-outbox] flush error", error);
           }
-        })
-        .finally(() => {
-          flushInFlightRef.current = null;
         });
-      flushInFlightRef.current = promise;
-      return promise;
     };
 
+    const unsubscribeGeneration = subscribeChatGenerationAdmission(() => {
+      if (AppState.currentState === 'active' && getChatGenerationAdmission(user.id).permitted) {
+        void flush('generation_verified');
+      }
+    });
     void flush("mount");
+    const unsubscribeSession = sessionOwner.subscribe(() => {
+      if (AppState.currentState === "active") void flush("session_available");
+    });
 
     const netInfoSubscription = addNetInfoListener((state) => {
       const reachable = isNetworkConnectionAvailable(state);
-      const previous = lastReachableRef.current;
-      lastReachableRef.current = reachable;
+      const previous = lastReachable;
+      lastReachable = reachable;
       if (previous === false && reachable) {
         setTimeout(() => {
           void flush("network_restored");
@@ -271,7 +282,7 @@ function ChatOutboxHydrator() {
       }
     });
     fetchNetInfo().then((state) => {
-      lastReachableRef.current = isNetworkConnectionAvailable(state);
+      lastReachable = isNetworkConnectionAvailable(state);
     }).catch(() => undefined);
 
     const appStateSubscription = AppState.addEventListener("change", (state) => {
@@ -283,6 +294,9 @@ function ChatOutboxHydrator() {
     });
 
     return () => {
+      stopped = true;
+      unsubscribeGeneration();
+      unsubscribeSession();
       netInfoSubscription();
       appStateSubscription.remove();
     };

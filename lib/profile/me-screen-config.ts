@@ -105,6 +105,12 @@ export const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
     color: Colors.light.tint,
   },
   {
+    id: 'chat-privacy',
+    title: 'Chat privacy',
+    icon: 'message-lock-outline',
+    color: Colors.light.tint,
+  },
+  {
     id: 'preferences',
     title: 'Relationship Compass',
     icon: 'compass-outline',

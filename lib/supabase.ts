@@ -690,6 +690,21 @@ const supabaseFacade = new Proxy({}, {
 // generics collapsing into `never` under moduleResolution=bundler.
 export const supabase = supabaseFacade as unknown as SupabaseClient<any>;
 
+export const createSessionBoundDataClient = (accessToken: () => string): SupabaseClient<any> =>
+  createClient(SUPABASE_URL_FOR_CLIENT, SUPABASE_ANON_KEY_FOR_CLIENT, {
+    accessToken: async () => accessToken(),
+    global: {
+      fetch: async (input, init) => {
+        // Check again at the transport boundary, after the SDK's async token lookup.
+        const headers = new Headers(init?.headers);
+        headers.set('Authorization', `Bearer ${accessToken()}`);
+        const response = await fetchWithTimeout(input, { ...init, headers });
+        accessToken();
+        return response;
+      },
+    },
+  });
+
 // -----------------------------
 // Auth lifecycle (RN background)
 // -----------------------------

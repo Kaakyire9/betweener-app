@@ -8,6 +8,21 @@ import { peekCacheEnvelope, removeCache } from '@/lib/persisted-cache';
 const CIRCLES_HUB_SNAPSHOT_VERSION = 1;
 const CIRCLES_HUB_STALE_AFTER_MS = 15 * 60 * 1000;
 
+// Serialize this store's operations for each snapshot key. This prevents an
+// older native write or legacy migration from finishing after a later write in
+// the same JS process. It is not an account-retirement or cross-process fence.
+const snapshotQueues = new Map<string, Promise<void>>();
+const serializeSnapshot = <T>(key: string, work: () => Promise<T>): Promise<T> => {
+  const previous = snapshotQueues.get(key) ?? Promise.resolve();
+  const operation = previous.then(work, work);
+  const settled = operation.then(() => undefined, () => undefined);
+  snapshotQueues.set(key, settled);
+  void settled.then(() => {
+    if (snapshotQueues.get(key) === settled) snapshotQueues.delete(key);
+  });
+  return operation;
+};
+
 export type CircleHubCircleSnapshot = {
   id: string;
   name: string;
@@ -155,42 +170,54 @@ export async function readCirclesHubSnapshotState(
   profileId: string,
   scope: string,
 ): Promise<OfflineReadState<CirclesHubSnapshot>> {
-  return readOfflineState<CirclesHubSnapshot>(buildCirclesHubSnapshotStoreKey(profileId, scope));
+  const key = buildCirclesHubSnapshotStoreKey(profileId, scope);
+  return serializeSnapshot(key, () => readOfflineState<CirclesHubSnapshot>(key));
 }
 
 export async function writeCirclesHubSnapshot(
   profileId: string,
   scope: string,
   snapshot: CirclesHubSnapshot,
-  options?: { staleAfterMs?: number },
+  options?: { staleAfterMs?: number; isCurrent?: () => boolean },
 ): Promise<void> {
-  await writeOfflineEnvelope(buildCirclesHubSnapshotStoreKey(profileId, scope), snapshot, {
-    kind: 'circles-hub-snapshot',
-    staleAfterMs: options?.staleAfterMs ?? CIRCLES_HUB_STALE_AFTER_MS,
+  const key = buildCirclesHubSnapshotStoreKey(profileId, scope);
+  await serializeSnapshot(key, async () => {
+    if (options?.isCurrent && !options.isCurrent()) return;
+    await writeOfflineEnvelope(key, snapshot, {
+      kind: 'circles-hub-snapshot',
+      staleAfterMs: options?.staleAfterMs ?? CIRCLES_HUB_STALE_AFTER_MS,
+    });
   });
 }
 
 export async function migrateLegacyCirclesHubSnapshot(
   profileId: string,
   scope: string,
+  isCurrent?: () => boolean,
 ): Promise<OfflineReadState<CirclesHubSnapshot> | null> {
   const nextKey = buildCirclesHubSnapshotStoreKey(profileId, scope);
-  const existing = await readOfflineState<CirclesHubSnapshot>(nextKey);
-  if (existing.data) return existing;
+  return serializeSnapshot(nextKey, async () => {
+    if (isCurrent && !isCurrent()) return null;
+    const existing = await readOfflineState<CirclesHubSnapshot>(nextKey);
+    if (isCurrent && !isCurrent()) return null;
+    if (existing.data) return existing;
 
-  const legacyKey = buildLegacyCirclesHubCacheKey(profileId, scope);
-  const legacy = await peekCacheEnvelope<CirclesHubSnapshot>(legacyKey);
-  if (!legacy?.data) return null;
+    const legacyKey = buildLegacyCirclesHubCacheKey(profileId, scope);
+    const legacy = await peekCacheEnvelope<CirclesHubSnapshot>(legacyKey);
+    if (isCurrent && !isCurrent()) return null;
+    if (!legacy?.data) return null;
 
-  const staleAfterMs =
-    typeof legacy.staleAt === 'number'
-      ? Math.max(1, legacy.staleAt - Date.now())
-      : CIRCLES_HUB_STALE_AFTER_MS;
+    const staleAfterMs =
+      typeof legacy.staleAt === 'number'
+        ? Math.max(1, legacy.staleAt - Date.now())
+        : CIRCLES_HUB_STALE_AFTER_MS;
 
-  await writeOfflineEnvelope(nextKey, legacy.data, {
-    kind: 'circles-hub-snapshot',
-    staleAfterMs,
+    await writeOfflineEnvelope(nextKey, legacy.data, {
+      kind: 'circles-hub-snapshot',
+      staleAfterMs,
+    });
+    if (isCurrent && !isCurrent()) return null;
+    await removeCache(legacyKey);
+    return readOfflineState<CirclesHubSnapshot>(nextKey);
   });
-  await removeCache(legacyKey);
-  return readOfflineState<CirclesHubSnapshot>(nextKey);
 }
