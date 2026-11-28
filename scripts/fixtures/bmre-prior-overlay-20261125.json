@@ -1,0 +1,1227 @@
+{
+  "schema": "bmre-prior-overlay-review-v1",
+  "baseline": "efc49b4d058de10e49955975fb8dfa9b871858a3",
+  "sourceManifestSha256": "0c56a929e5647af2cb10480970f21635a2f4b0d1347550bbd22be79abdfee628",
+  "warning": "Historical path/hash selection for draft heuristics only; not candidate approval.",
+  "overlay": [
+    {
+      "path": ".easignore",
+      "sha256": "eacd7ab0a28f8409e23d343a2249dc71019b8a4eeaae8a1f4d89d3bc0c43fd7e"
+    },
+    {
+      "path": "__tests__/ChatFailedMessageBubble.interaction.test.tsx",
+      "sha256": "78c0e2230a74cdc0b96929f0f17784ac66014401bd78895a69908ef035fc1cf5"
+    },
+    {
+      "path": "__tests__/account-deletion-guard.regression.test.cjs",
+      "sha256": "c94f2a6f8ce3e158ef24121caf61537520395dc7849f07357bec76ac122b1cef"
+    },
+    {
+      "path": "__tests__/chat-attachment-error.regression.test.ts",
+      "sha256": "1f11dfddade7da40b665bef2af4c303bb6fb16dd75c2bd5bf18f498a95e97d7a"
+    },
+    {
+      "path": "__tests__/chat-attachment-production-hardening.regression.test.ts",
+      "sha256": "dc87fce6d064f56bb215cff8797df611af4379e00ba15354392e1277053e3cb5"
+    },
+    {
+      "path": "__tests__/chat-attachment-queue.regression.test.ts",
+      "sha256": "35accccf4028fb7f586399fcd68a4284e7fe9fa840a998485a6287c530966c8f"
+    },
+    {
+      "path": "__tests__/chat-expressions.regression.test.ts",
+      "sha256": "2acad9aef57a66e39b2a2586ba8f56b152be3b41b049d21dd3f350345652611e"
+    },
+    {
+      "path": "__tests__/chat-media-access.regression.test.ts",
+      "sha256": "74e0e345925baabca5d8caabf067aa6523c1e6d1517c5b37792c434a6a6e5915"
+    },
+    {
+      "path": "__tests__/chat-media-rejection-notice.regression.test.ts",
+      "sha256": "be4806a66e9de099df4b6334d14e02e646e9f45f9fe8e43164b6dc5b610d7689"
+    },
+    {
+      "path": "__tests__/chat-message-state.regression.test.ts",
+      "sha256": "b678e73fd61567bfd931a9168321fb01ecc2fc38b4927b6a6084915ff3050fe5"
+    },
+    {
+      "path": "__tests__/connect-journal-preview.interaction.test.tsx",
+      "sha256": "a7ac235594816e83fb0f7747ecff9db28c4fb59d859b7b3be8da4de8bd9f6ad5"
+    },
+    {
+      "path": "__tests__/fixtures/account-deletion-edge-fixture.cjs",
+      "sha256": "6b35c70af14374c74b575e2607b257a079394340d83423dd1d32480bfbfad026"
+    },
+    {
+      "path": "__tests__/push-environment-provenance.regression.test.ts",
+      "sha256": "124ac5d628726eed50c95bd0ea720cd22a058b6ec0642e13ef63e4c7a63d05ea"
+    },
+    {
+      "path": "__tests__/supabase-public-headers.regression.test.ts",
+      "sha256": "293859ef82434692a3dc20da9e9da00befc421799d3298df0b0e7cbdd2d01ede"
+    },
+    {
+      "path": "__tests__/thread-message-state-merge.regression.test.ts",
+      "sha256": "06d1a4a50d7aae3497e439a28080f31d1006bba309f3821d5a6636b6069376f1"
+    },
+    {
+      "path": "__tests__/trust-safety-media-behavior.test.ts",
+      "sha256": "c83ba49e73170c2e2b7480f00522cc1ec279643096d68e337ed58bc282e54507"
+    },
+    {
+      "path": "__tests__/view-once-attachment.regression.test.ts",
+      "sha256": "2b4ca21b544f1f1e1baa88c8e70333c3c3a1c2c9bb5d2c370cc9a888733e8e78"
+    },
+    {
+      "path": "__tests__/view-once-send-service.regression.test.ts",
+      "sha256": "1515b904378ac7b3fb789e9783723d5ac919d6b5dc30dc3581811ba7f4ec57fc"
+    },
+    {
+      "path": "app.config.js",
+      "sha256": "d9ec00e83cb83df9789094b8f2fdf8a2bc160d5eddc277d3a4652f453dadb0bc"
+    },
+    {
+      "path": "app/(tabs)/chat.tsx",
+      "sha256": "3a0f0481967735a6c6708afafe6bcfe243c9079c45c19bc4ec4e14f4140e0b32"
+    },
+    {
+      "path": "app/_layout.tsx",
+      "sha256": "6c4f3682089fa1954ce9f265b34f5fb4123fcee130e7da6ef221f29eb55a587e"
+    },
+    {
+      "path": "app/connect/_layout.tsx",
+      "sha256": "73eec9061b0d6e21cc7e792cee74a9fe3f14a83f70f9f82419c3adb07caffe73"
+    },
+    {
+      "path": "components/ChatDeliveryReceiptAcknowledger.tsx"
+    },
+    {
+      "path": "components/ChatRealtimeHydrator.tsx",
+      "sha256": "34f39f560d651b4df768edfc71af4f546f069998ce77b51db7bb21127453cede"
+    },
+    {
+      "path": "components/InAppToasts.tsx",
+      "sha256": "bf7b9448b9c423518ad75c980cfabb66b406b71281ee65603d356d7616a142c9"
+    },
+    {
+      "path": "components/chat/ChatFailedRetryHint.tsx",
+      "sha256": "9100fded3b5c1162882aaa06e5103458fd4b34ffc1fe59daa22763efd8a7e2fa"
+    },
+    {
+      "path": "components/chat/ChatScreen.tsx",
+      "sha256": "dbd5078d552bf1fa916493c270a62502319642d6d5ce779696d49f6b74909fea"
+    },
+    {
+      "path": "components/chat/MessageRowItem.tsx",
+      "sha256": "4066823aac5b2904519824ab6a3df1b1397b2082d3e21ec14a7ab3e02dd3a8e4"
+    },
+    {
+      "path": "components/chat/media/ChatDocumentViewer.tsx",
+      "sha256": "a1dc62d2ece4a125122689fd2d1defb05c0a8efb0d1fdaddf531d6d643d60ea5"
+    },
+    {
+      "path": "components/chat/media/ChatImageViewer.tsx",
+      "sha256": "5883466884bd5140b6096e09587fc9c2c72970701b3f4bca284876607853983b"
+    },
+    {
+      "path": "components/chat/media/ChatVideoViewer.tsx",
+      "sha256": "e35b646b5006e8a06411bf7ca15ed038f2437e0be07363e101b4c8d04ea29889"
+    },
+    {
+      "path": "components/chat/message-row-contract.ts",
+      "sha256": "4eb5421b69109671c7eaba9d3618af22772c95f3ee69662293d8f7ffacb6a508"
+    },
+    {
+      "path": "components/chat/message-variants/MediaMessageContent.tsx",
+      "sha256": "0bede82a498514ba9a8b435859c2bb248d95a911ad8bdcf5655cc1c1b5a96edd"
+    },
+    {
+      "path": "components/chat/message-variants/VideoPreview.tsx",
+      "sha256": "9f5e837bf74a6e3fbd18273f893a49cbef4c772fe2658bff67f1c6c1bc3de61d"
+    },
+    {
+      "path": "components/chat/types.ts",
+      "sha256": "e5955fff084b3aef81ce691bf1454389f36cdc471fd83ad8cbf6556a81c21f83"
+    },
+    {
+      "path": "eas.json",
+      "sha256": "e1820194bf96600ae1518a78d6846d8903749299486fc44e0452645836f0345f"
+    },
+    {
+      "path": "features/connect/config/connect-runtime-policy.ts",
+      "sha256": "43ab61d595e7f46e991b0b04fba35b5b946e67d615cec1c4a9df11fa22519406"
+    },
+    {
+      "path": "features/connect/journal/ConnectionJournalProvider.tsx",
+      "sha256": "26f59e84bfd0d4272ff480cec090b210b96d15386f793eac0618fd811cb90158"
+    },
+    {
+      "path": "features/live/hooks/use-live-sessions.ts",
+      "sha256": "a2135e394d447cb5617bac81e67f4b7261dfa809ceca1a52bfe39b81e39e65de"
+    },
+    {
+      "path": "index.js",
+      "sha256": "11e0ce6765cb77b0127f2a5f6a599d7b3fc80b3d8261d7c69bd6583d77de37a9"
+    },
+    {
+      "path": "lib/auth-context.tsx",
+      "sha256": "573a5f17abcffd028088ba8fffd493b8eec380655ccc3396d037864d9f2ee8f2"
+    },
+    {
+      "path": "lib/auth/native-session-owner.ts",
+      "sha256": "4c9ceb2adb13ea38cd6d15c75cf2b1ece72d387291cd8dfcec484bf6604dda18"
+    },
+    {
+      "path": "lib/auth/sign-out-session.ts",
+      "sha256": "811345639697a454eea6ac66ef98565767f801c4e2e40366e4637b5c8bf54d1d"
+    },
+    {
+      "path": "lib/chat/attachment-lifecycle.ts",
+      "sha256": "4bb9b11702dbd334d34a861ee68b8c11b03196024e0cb1fc72f77aef004c87d8"
+    },
+    {
+      "path": "lib/chat/attachments/chat-attachment-error.ts",
+      "sha256": "a2f89503af9f0962565ed5bf01957aaded73955d9e5bcc3ad0f70d1f76ff2f7b"
+    },
+    {
+      "path": "lib/chat/attachments/chat-attachment-preview.ts",
+      "sha256": "c65fecec7067f7d05a5819b3682b984e43974e45052881ba0951331b9cd46d62"
+    },
+    {
+      "path": "lib/chat/attachments/chat-attachment-queue.ts",
+      "sha256": "739639fd6adfe69c2b06035dc0b8b8702d8b727c892f74e8a926ebf0360351eb"
+    },
+    {
+      "path": "lib/chat/attachments/view-once-attachment.ts",
+      "sha256": "2187e4bb0d55af07e4d3f4ddc8b90c51445b575d3c2b86ee39801ae61d6772c3"
+    },
+    {
+      "path": "lib/chat/attachments/view-once-pre-encryption-service.ts",
+      "sha256": "1916a517584a3232b244290fa561261a7ef274625351bacca2adf95a1d510613"
+    },
+    {
+      "path": "lib/chat/attachments/view-once-send-service.ts",
+      "sha256": "a1334942a1ba0e0cd00c933dac47e926b87f32218fbd2535418b032040adba86"
+    },
+    {
+      "path": "lib/chat/chat-list-actions-service.ts",
+      "sha256": "022d67c82942000b7f3117ab4909c07b2d5d71d621b8354545303b0d40a6bdcf"
+    },
+    {
+      "path": "lib/chat/chat-thread-remote-service.ts",
+      "sha256": "c45a92aafe1b5eb7a899b71685260b7ffbf362fdc638b1060c984fd72003bac4"
+    },
+    {
+      "path": "lib/chat/delivery-receipts.ts",
+      "sha256": "c27653e67d697c3cedd0e8a4952140107ccad4d8125ee44e436c5577475ed64e"
+    },
+    {
+      "path": "lib/chat/hooks/use-chat-list-local-state.ts",
+      "sha256": "66912f2283dca3d35396820c97848f2da0cca581a4b1536faa18b7283298ecda"
+    },
+    {
+      "path": "lib/chat/hooks/use-chat-list-row-presentation.ts",
+      "sha256": "57f9039a825608397a06299e3c3220652ac7c70e93eea3a2697229dc9f2181c9"
+    },
+    {
+      "path": "lib/chat/hooks/use-chat-list-sync.ts",
+      "sha256": "561f95747c16531271ddd8a35e4d42e8ecfe696e9df84b592931d9dcb3acbe05"
+    },
+    {
+      "path": "lib/chat/hooks/use-chat-media-access.ts",
+      "sha256": "2f7283e0479e3e68dfa50f002aa4f3cd84de6e97cf5693707bce723c0ddbf617"
+    },
+    {
+      "path": "lib/chat/hooks/use-chat-messages.ts",
+      "sha256": "5dee6d33c79096af2b6efc7525a35fc50573495f77a42c33b988f43c8c172ef7"
+    },
+    {
+      "path": "lib/chat/hooks/use-chat-thread-local-state.ts",
+      "sha256": "4520b70a51fb01e4b2c2e067783a583543b141d98ed8d18a72719bef1103a08c"
+    },
+    {
+      "path": "lib/chat/hooks/use-chat-thread-message-ui.ts",
+      "sha256": "6097c7e693b07c81386ce429943aec6eda5a63a236d08793fb61627b36862a96"
+    },
+    {
+      "path": "lib/chat/hooks/use-chat-thread-state-sync.ts",
+      "sha256": "ec3b9d439b2bef9e34d9726fbbeb1cc64b7a5332818ede50eb852794c76e20dc"
+    },
+    {
+      "path": "lib/chat/list/chat-list-model.ts",
+      "sha256": "275c8c421b039c067e84aedb8a45d091be6a4eaa65401702c10c931754123866"
+    },
+    {
+      "path": "lib/chat/loading/chat-thread-local-merge.ts",
+      "sha256": "2ec0099973d3d8549a9a0b2fbe79026f05e1eaf4461e7ed21459e79aad172978"
+    },
+    {
+      "path": "lib/chat/loading/thread-message-state-merge.ts",
+      "sha256": "1e793e67064a19f0e27edc717f72613c4b77152d82369e075bfd445ac3631d37"
+    },
+    {
+      "path": "lib/chat/local/chat-db.ts",
+      "sha256": "2d5acd27935a520c93458aae5cca4829b8cf507ebced44e7d1c20f5fc031d30d"
+    },
+    {
+      "path": "lib/chat/local/chat-message-write-batch.ts",
+      "sha256": "fb4432b77a4deac521b8cb5fe65e2bc3fabdda1b114e513d1fd9fbf60ecb3d81"
+    },
+    {
+      "path": "lib/chat/local/chat-migrations.ts",
+      "sha256": "1472968f1b01265e208a50dd7b428d58bb797f86af62c480b95022471208916a"
+    },
+    {
+      "path": "lib/chat/local/chat-outbox-query.ts",
+      "sha256": "7cba65832dbc9d6e780986e2d4eec19eed7d78e58f648526bfaa6e83f4d2416b"
+    },
+    {
+      "path": "lib/chat/local/chat-repository-mappers.ts",
+      "sha256": "840e29b28ab05bf44e3440c742cfe20b5193e61d6cfbc82b01fbefcd66438621"
+    },
+    {
+      "path": "lib/chat/local/chat-repository.ts",
+      "sha256": "8fba2a8c2b6232beddc754e033bb2ee8fb4372b6a17a146243904f2a5ed4897b"
+    },
+    {
+      "path": "lib/chat/local/chat-schema.ts",
+      "sha256": "1070a1fa7c83a16b762f5451f3b1efc12b86205092d212e65647c4e2ceaa0d41"
+    },
+    {
+      "path": "lib/chat/local/chat-snapshot-migration.ts",
+      "sha256": "3a7c9aab2d2f363477ceae4413f70367d1e4c56b9ca37b0b3be6cb3597ebc77f"
+    },
+    {
+      "path": "lib/chat/local/chat-thread-local-revision.ts",
+      "sha256": "0bf30f95effad7f78f1ced133e67bb662caca4aef3d9119252392540cb5e0992"
+    },
+    {
+      "path": "lib/chat/local/chat-thread-summary-repository.ts",
+      "sha256": "25de03c4c053df5c9e9b39a1a20619bc0090d4c9e64ca665df80f8647a0239be"
+    },
+    {
+      "path": "lib/chat/media-uri.ts",
+      "sha256": "8f0610d5d57ecfea996b15e85c7d6397b4e65ea232242875f1ba134b791526d5"
+    },
+    {
+      "path": "lib/chat/media/chat-document-preview.ts",
+      "sha256": "22476c67573e0d31cdcfe466af5f8b1378d8f18c6a4814e8afee11fe6ecd7276"
+    },
+    {
+      "path": "lib/chat/media/chat-media-paths.ts",
+      "sha256": "ffbdc9e9f48c760624887e0ab9839e7a9577f79c7f4a39c46629b6a23f20ca63"
+    },
+    {
+      "path": "lib/chat/message-list-reconciliation.ts",
+      "sha256": "748f3e80365cf40fb6f778d29708f7141e4cc71be13fd959312d46c3f7fbefdc"
+    },
+    {
+      "path": "lib/chat/message-mappers.ts",
+      "sha256": "e002ebf4df3a85d7cc9f42d139c98960c0457969b1bcb6cd3f2adafd924aad16"
+    },
+    {
+      "path": "lib/chat/message-state.ts",
+      "sha256": "483ef8b3b11c4f3c7c4d26b8d8ee40f81758d20c3e04aa6e9d764595f7bca14a"
+    },
+    {
+      "path": "lib/chat/messages/chat-message-service.ts",
+      "sha256": "aa10914862d02ff851776e148f7318422a0374dc39598efadf5217e974c58904"
+    },
+    {
+      "path": "lib/chat/moderation/chat-guard-error-presentation.ts",
+      "sha256": "c9265d44b3c66c22c927d0bac38171baaa6da57dd8f047d3c372254e93a0e3e2"
+    },
+    {
+      "path": "lib/chat/outbox/chat-outbox-drafts.ts",
+      "sha256": "fe13e71327c13a1c28c07cdd5343ef3f8c74bd2605756040c80344398d837e6e"
+    },
+    {
+      "path": "lib/chat/outbox/chat-outbox-model.ts",
+      "sha256": "131b0f9d7f229d2bf61709fed2a135ab67d7969fae710b732ff35f30d3bfd037"
+    },
+    {
+      "path": "lib/chat/outbox/chat-outbox-service.ts",
+      "sha256": "77c5af348c603a74388f7a36307065a6f75bcbe1c8ed9bd48da22fc583c15519"
+    },
+    {
+      "path": "lib/chat/sync/chat-list-sync-service.ts",
+      "sha256": "b1353b39f0154a4b305ceb4cf3d00d63c674a2b4afeb38975e83dc5dcf768de2"
+    },
+    {
+      "path": "lib/chat/sync/chat-realtime-service.ts",
+      "sha256": "5a6179c6caa265fff58a213e332d8e1328af09c9fbaf9c1339e1f3672c8e8f2a"
+    },
+    {
+      "path": "lib/chat/sync/chat-sync-service.ts",
+      "sha256": "d4ed382e9133d1aa49e534c96eacb4223f30d2c124cadca8781040a53c37fefd"
+    },
+    {
+      "path": "lib/chat/sync/chat-sync-types.ts",
+      "sha256": "1ab804f35e027db9b4c4b7d426e2bd9c604fbde95301ab7f741bdc1e904a4efc"
+    },
+    {
+      "path": "lib/chat/thread-behavior.ts",
+      "sha256": "ee4f6d68820f541e8c08c3d58c538dbdcec2bcf009971febcc881c4dabfd11ba"
+    },
+    {
+      "path": "lib/chat/transfer/chat-upload-transport.ts",
+      "sha256": "cdc154e27b7457592db326aa58e4ccefda03758f0f6aa0e6df8413436f7450e6"
+    },
+    {
+      "path": "lib/e2ee.ts",
+      "sha256": "38d3dc9476d8ff630d904c34eec4e08ae13c12e1ef91bcfc7d366bcc2b92d4ca"
+    },
+    {
+      "path": "lib/notifications/push.ts",
+      "sha256": "98341f75137651ccea454dc38a9445027aa5ec183bfb1a66aab72ababbc0ebba"
+    },
+    {
+      "path": "lib/offline/attachment-file-store.ts",
+      "sha256": "1fcaa592565733817c273a0c454ba5381744c44b9490f4212b3c0213d7ddc59a"
+    },
+    {
+      "path": "lib/offline/chat-store.ts",
+      "sha256": "c8e9b0c42e36bd8f6db0ea2f1f407e8c75b235270f49eebec33981fadee820b7"
+    },
+    {
+      "path": "lib/offline/core.ts",
+      "sha256": "7fbb543e99b1a28c424f0ee6dde0c9ebf0ed413808a3389ae4c857c610739669"
+    },
+    {
+      "path": "lib/offline/image-store.ts",
+      "sha256": "f0f5c8df89803daf7b97a190ac6dc9648a85cae0496e30860116b06bd494a561"
+    },
+    {
+      "path": "lib/offline/mutation-queue.ts",
+      "sha256": "520250cc95d24f455fe69d8218dbb267eb61d4daddb303ae701808edc9f7b7db"
+    },
+    {
+      "path": "lib/offline/video-store.ts",
+      "sha256": "fed9956438cdf3ce127dea5e48d0a91e1de060721a0e0cb2f5a78481f6ca225e"
+    },
+    {
+      "path": "lib/storage/sqlite.ts",
+      "sha256": "367f657f8b475ace84dec3be5adec34416edbba109f3b6b01882d2f70b3c254c"
+    },
+    {
+      "path": "lib/supabase.ts",
+      "sha256": "01f4ea0b4aa89886362154b4f3b5598c97f63cce25698e7434363b22e81f772c"
+    },
+    {
+      "path": "supabase/functions/_shared/immutable-media-publication.ts",
+      "sha256": "beb3c428a2e395aa044a7a3893031f1c1a280b04b5c1c579cc1a5dce4427ebf7"
+    },
+    {
+      "path": "supabase/functions/chat-attachment-consume/index.ts",
+      "sha256": "b1a4c74cad3b51a9060fcac69794aee6f8ad45ec55e15b0500f9d2b38802d769"
+    },
+    {
+      "path": "supabase/functions/chat-attachment-finalize/index.ts",
+      "sha256": "8cef1b8d67c536a21e5487c94da63d504dbb8716686cecfd4cb77b8ee3a3bdad"
+    },
+    {
+      "path": "supabase/functions/chat-attachment-retention/index.ts",
+      "sha256": "2068992160a5423a706279a29d3de0623cfee5553b19ba3444905ea7ad20c961"
+    },
+    {
+      "path": "supabase/functions/content-moderation-evidence/index.ts",
+      "sha256": "1618c39ec047d92ba7e5ac136e864882aa33e7a8389caf45715919280bf0a582"
+    },
+    {
+      "path": "supabase/functions/delete-account/index.ts",
+      "sha256": "b38cb3b7adade9d3beacd45b2705186a3dd91dd9c26d9f345a4e3718064c9edb"
+    },
+    {
+      "path": "supabase/functions/get_signed_viewonce_url/index.ts",
+      "sha256": "036341b819bb6dac835878924af41da1b920e8a44785e4c17d3f425e01446a7b"
+    },
+    {
+      "path": "supabase/functions/mark_viewonce_viewed/index.ts",
+      "sha256": "d3055e81707f24006a490de5e8e6d08b1724b69412d9ddf23e2ee585a4dd616e"
+    },
+    {
+      "path": "supabase/functions/moderation-evidence-retention/index.ts",
+      "sha256": "db3624645357c5b925df86db0a0aaabf690234453b1289b24b8c771591830a71"
+    },
+    {
+      "path": "supabase/functions/private-message-guard-send/index.ts",
+      "sha256": "3f1e84df83e238782c393dbece1def74a1d2b83f7c1d17af691f2ce203426246"
+    },
+    {
+      "path": "supabase/functions/push-notifications/index.ts",
+      "sha256": "19d59ba759f39e998a6d889615b16c27ff0110cd50bbfefc889ae758a4d6f658"
+    },
+    {
+      "path": "__tests__/ChatPrivateMediaAccess.interaction.test.tsx",
+      "sha256": "eb63696306f11a8e56a01e3c05428a75917b0d0ddfbe8b2b3d1cad119ec396c9"
+    },
+    {
+      "path": "__tests__/ChatRecoveryAdmission.interaction.test.tsx",
+      "sha256": "3a5590249a81a2666e229500f72904486a9190827b5c5f1b8ed87606d297842e"
+    },
+    {
+      "path": "__tests__/chat-atomic-send-ui.regression.test.cjs",
+      "sha256": "6d34caf33c505315de394b22e69f3222b1d3dce4be52c3e6870f520c7f3d1c4d"
+    },
+    {
+      "path": "__tests__/chat-attachment-outcome.regression.test.cjs",
+      "sha256": "3f833806a2794495ee988813ab24cc7c747d76bff66a39a6916ae75339cd0e70"
+    },
+    {
+      "path": "__tests__/chat-attachment-retention-fenced.test.cjs",
+      "sha256": "b7a81df4f5d7a50d7b3d4d1f0796cc8644626bcbd43393703a40d4712939af4c"
+    },
+    {
+      "path": "__tests__/chat-document-preview-isolation.regression.test.cjs",
+      "sha256": "ef5e33f241b665e024e314ed579dc1437124571f7a761d9bda7506a4591a03ed"
+    },
+    {
+      "path": "__tests__/chat-dr1-recovered-media.regression.test.ts",
+      "sha256": "c632e4db9586e207bb0c85e447b701c05fab486401278a8163a6fc1c848e13d4"
+    },
+    {
+      "path": "__tests__/chat-dr1-recovered-projection.interaction.test.tsx",
+      "sha256": "e63ac9973e13c0c789b5845118a02f55e86a0b7242ed38d36dcef858cb380a2d"
+    },
+    {
+      "path": "__tests__/chat-dr2-edge-route-enforcement.regression.test.cjs",
+      "sha256": "51203a640abc8c3b34cae03e745360eeb8ba3e522364bf7f6c9fdead0e8354d3"
+    },
+    {
+      "path": "__tests__/chat-dr2a-push-preview.regression.test.cjs",
+      "sha256": "325300c344ae55a35901b0c8e0fc70f15a3043e8439df15b787f575c469be87c"
+    },
+    {
+      "path": "__tests__/chat-dr2a-worker-containment.regression.test.cjs",
+      "sha256": "0ac0ebc955b0920c8ad288487e7b5fc2b10a30ab4ba0f118934a53388d40e272"
+    },
+    {
+      "path": "__tests__/chat-generation-admission.regression.test.cjs",
+      "sha256": "eccb643f085e79163956d503180a5a6801a110ac989fef3b401f406c9f89c897"
+    },
+    {
+      "path": "__tests__/chat-guarded-outbox-repository.regression.test.cjs",
+      "sha256": "401c9c318b93f7d0ab452955b3afc0e97a642dea39a4bfd19682202b74b64902"
+    },
+    {
+      "path": "__tests__/chat-local-mutation-repository.regression.test.cjs",
+      "sha256": "5cb1facae5d112f8516c08f56ed8a7b660cca0dde878328b1deb5d800ffa244f"
+    },
+    {
+      "path": "__tests__/chat-m1-6-hydration.certification.cjs",
+      "sha256": "0b9578f22460acb96d8c8ccb5468c9495118ce7d085e375c4954ed96c6611085"
+    },
+    {
+      "path": "__tests__/chat-m1-6-read-ui.certification.cjs",
+      "sha256": "2b3f543fc98ddc4cc3a11dd811cd052d8cc5e785c6d8e69f5fed96140b9a8afa"
+    },
+    {
+      "path": "__tests__/chat-maintenance-bootstrap-edge.regression.test.cjs",
+      "sha256": "30c3f69a80cb9292ed9d747e795d1a0499aebee543908953abd460fd719d1fd8"
+    },
+    {
+      "path": "__tests__/chat-maintenance-mutation-queue.regression.test.cjs",
+      "sha256": "934cf15146bee723e395adf705c1e39a1ea04bc44069e816f6e524c6ac890721"
+    },
+    {
+      "path": "__tests__/chat-message-integrity.regression.test.cjs",
+      "sha256": "61344d034cee08bb2fa237d26bc54823e5134891f8d741498d976f08539f82ad"
+    },
+    {
+      "path": "__tests__/chat-moderation-notice-identity.certification.cjs",
+      "sha256": "d993cb7ad39c15ebb6bd8bfc75ca862930c5c3823a2c0542846c4fad58b49b97"
+    },
+    {
+      "path": "__tests__/chat-mutation-recovery.regression.test.ts",
+      "sha256": "d4e9f2da5aa050cd25ba180827fe50b9f7168e3866da4b75c2b64f233c63c1cc"
+    },
+    {
+      "path": "__tests__/chat-outbox-auth-retention.regression.test.cjs",
+      "sha256": "2d58ee050b963d01a57b4c32265d6a6d0d219291b6feedb409792b65a23b0d03"
+    },
+    {
+      "path": "__tests__/chat-outbox-cancellation.regression.test.cjs",
+      "sha256": "430316f9f0bd06860b95c6c70e595d2d7c4d3ee0809bc0094ea1b71efeb99ce0"
+    },
+    {
+      "path": "__tests__/chat-owner-mutation-sync.regression.test.cjs",
+      "sha256": "20f2c6f134ec2a69a93a718198e3d8e254d487bf1faae306904a5cc8b5da795f"
+    },
+    {
+      "path": "__tests__/chat-photo-finalizer-compatibility.regression.test.cjs",
+      "sha256": "7a45898d85b3210b05fc627cdaad9bec389d2b1dd984c0acefbf9e11bc31b9a1"
+    },
+    {
+      "path": "__tests__/chat-private-cache-isolation.regression.test.cjs",
+      "sha256": "ccd34434ff941643391c6788daaba9c27e831e1d0a42a8521be7834a4676e2ab"
+    },
+    {
+      "path": "__tests__/chat-push-receipt-separation.regression.test.cjs",
+      "sha256": "7bd703c406a05fab2dcd6c906abdebf8e8d892e8ef9ff337e610035fc6ab69f3"
+    },
+    {
+      "path": "__tests__/chat-recipient-receipts.regression.test.ts",
+      "sha256": "71ab258c385a1497cb15415d09bb61a707fba17f920f3c94dfa0b9d005bd0997"
+    },
+    {
+      "path": "__tests__/chat-upload-transport-m14.regression.test.cjs",
+      "sha256": "501f144a48a4c0f761e7a1e5a20bab29f03794235e5087f0710d7f5c16e1f749"
+    },
+    {
+      "path": "__tests__/chat-view-once-cache-isolation.regression.test.cjs",
+      "sha256": "acf298230fdae67f2822341fa0daf2e9612469b948f2f9d8a2fecb0e40d79a25"
+    },
+    {
+      "path": "__tests__/connect-release-layout.interaction.test.tsx",
+      "sha256": "c6954b34bbee86e4d7ad5742e4b9b94517774ad911b47a83085a1acd96b9ad13"
+    },
+    {
+      "path": "__tests__/opaque-media-capture.test.cjs",
+      "sha256": "95f74743626c94a9f13f6db7a56f6e398163d4b4871191d2a8a8d721308a60ec"
+    },
+    {
+      "path": "__tests__/production-provider-startup.regression.test.cjs",
+      "sha256": "c546e749a4225b61db16b2d62dc9ddefd74249e45b300b9b00727609b1e2239a"
+    },
+    {
+      "path": "__tests__/push-registration-lifecycle.regression.test.cjs",
+      "sha256": "f9035b5958596500b1578b3ed9f26879a25b9c409c8c92943a681a83b9dd0235"
+    },
+    {
+      "path": "__tests__/push-staging-pilot-worker.regression.test.cjs",
+      "sha256": "5f21314268f9fd32e4921e9db5968fa5a31e7a1de705c87f92055c7c76db5d12"
+    },
+    {
+      "path": "__tests__/staging-120-development-profile.test.cjs",
+      "sha256": "cce97bdc4b2c275242d27c05293a9024b65f250ff0fa2a0b8000d34111b06c41"
+    },
+    {
+      "path": "__tests__/staging-dev-product-gates.regression.test.cjs",
+      "sha256": "f1c6c7453c636f8c6feeae4a74a6c5828f82eac070e4100f203b3fe1d2d0d9a4"
+    },
+    {
+      "path": "__tests__/use-live-sessions-gate.interaction.test.tsx",
+      "sha256": "ea0eadb2d24972d4f6c0d464aa255fd556655c02234820e5be65c83e6fb24fcd"
+    },
+    {
+      "path": "__tests__/view-once-image-envelope.test.cjs",
+      "sha256": "e2011b235b465f1f009a87d9ad1942846e64dfb546aaa3f6bfab042781870ad7"
+    },
+    {
+      "path": "__tests__/view-once-phone-encryption.regression.test.cjs",
+      "sha256": "80fff2ba7d7a3b122642366de69ff882a71e06dc55b5b329fb4bd07c95eee41a"
+    },
+    {
+      "path": "components/chat/ChatRecoveredMediaRejection.tsx",
+      "sha256": "c97d56af59bc602dade2c33594791826fd72945053f28348affe07560cfe6473"
+    },
+    {
+      "path": "components/chat/ChatRecoveryStatus.tsx",
+      "sha256": "ea407bd963f2aae766afeb793164e001a3993eea17110d611f1ba48f9849b3c4"
+    },
+    {
+      "path": "components/chat/RecoveredChatMedia.tsx",
+      "sha256": "bb33accbe7b2f33d835e53fc0983619a93ea62c5411ef0f2c0f41b9e4d4b8adb"
+    },
+    {
+      "path": "components/chat/RecoveredChatProjection.tsx",
+      "sha256": "a48cca588e4dd15bdeff7a3242f70bae002572956a88af392696d632b0350f8e"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-candidate-manifest.json",
+      "sha256": "635988cf9152c235efbac72fb128f80ae5bf2beca0a4d63022888d5bf01b5d4c"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-finalizer-release-receipt.md",
+      "sha256": "4886ef64e5ea493de96e606218568cfe6cb5efd4746cb17e2030c74dda6913fe"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-maintenance-candidate-delta.json",
+      "sha256": "17b3794816acd3a98cde7ce5d38b70abf7eb0d1a15c5e821294da0a9420e5d71"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-package-a-execution-proposal.md",
+      "sha256": "0df0a0e079e89264cdea3dd3fd83af78ece9ac7a695710d44101077238484ce5"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-package-a-no-send-enrollment.md",
+      "sha256": "5ed9f085fee6c3fb3e98244dcb41f2c0b3e4ecf5c0fd586dff23e9d958db481a"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-push-candidate-delta.json",
+      "sha256": "a4980e9530e09d7ba64af0b0d1813e92e8b36273afaf1032596095501a867de4"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-push-provenance-authority.md",
+      "sha256": "1f544eed74050c338fe56eacf69b9b2c17f5ea6c9177e5224a19b9a47a7984cb"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-release-blocker-closure.md",
+      "sha256": "aa1f06dbcef3c41a8849d85f1b18b69c60294af04d12f334c01342caa13a1f4a"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-release-plan.md",
+      "sha256": "e6c05adef9b50d906e08f0be2a3f3820d293c53d05ba1cdd3e41b724b762db55"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-six-edge-artifact-manifest.json",
+      "sha256": "1cd4fcf33871aec1fa15032b82026ac7a764ce138cc7de302fa8e6e9faa0b65b"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-staging-deployment-authorization.md",
+      "sha256": "5059b041090f2df982edae1e946e1b4e27e026747ab001c046083481ae424266"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-staging-final-evidence.md",
+      "sha256": "06c5576b460000be0ea62091242aaf3566b035ee46a5b1bc1221f561db877c19"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-chat-staging-push-safety.md",
+      "sha256": "3de228d2d9c8171d97738e88c70ac395c2677c4bdde832da4a02c3f123e607b4"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-fix-and-dependency-inventory.md",
+      "sha256": "26c5ae7c0b7794ce26c00d4856f578b401ad6cf094b8ffcf41f94f949b214692"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-fix-inventory-ids.json",
+      "sha256": "e4fef91547e4233f012813889c73aa655780adad212c4b23bfce80b3e842797a"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-mixed-push-transition-rehearsal.md",
+      "sha256": "8ebc90f5fc1f0ff0b8d1fbe7f58d24d336d14307bff84e6d64bcf7dbc7c061a1"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-mixed-version-rehearsal.md",
+      "sha256": "e72cd0bad1f2a2a679b84aca71f65c8c420ad97d41d1c305a1c2ea1d6fbadfc4"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-push-binding-investigation.md",
+      "sha256": "0558e47bc7a6cc530ec2912bcaec7c0fcf4fc5e29abde5b9492cea391adb4f25"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-release-path-comparison.md",
+      "sha256": "57adfd4be0976ecda0973434652c71c1affba3c281592e4d45c16ce1fa8405e5"
+    },
+    {
+      "path": "docs/releases/betweener-1-2-0-without-connect-live.md",
+      "sha256": "903ccd99531ef254591085aa4bfaf196095aceb30c320fe9958474cbe31adf88"
+    },
+    {
+      "path": "docs/releases/chat-dr1-disaster-recovery.md",
+      "sha256": "c08419a44350e646bec671e77969da6f810eac58e43e5a4571142a55388b23d9"
+    },
+    {
+      "path": "docs/releases/chat-dr2-recovery-activation-enforcement.md",
+      "sha256": "0a5fe2f61540f74a8900822747f5c9f12576f1e88427e0def24cacd432b5e39c"
+    },
+    {
+      "path": "docs/releases/chat-dr2a-recovery-containment.md",
+      "sha256": "272d7125f17347548a0aa152e1d2d6d7af85ab7a47f6934944f47c0da25b49ba"
+    },
+    {
+      "path": "docs/releases/chat-dr3-integrated-recovery-certification.md",
+      "sha256": "ca52f7a4579393b9c57518f0911365962c2d6252cae92e5c20db73eb37f2f0db"
+    },
+    {
+      "path": "docs/releases/chat-dr4a-operational-recovery-readiness.md",
+      "sha256": "33010f389c06bf48e46dc9890c724e0b57d4dca12cdb3fd2728b8ed07c2eb597"
+    },
+    {
+      "path": "docs/releases/chat-dr4b-staging-recovery-evidence.md",
+      "sha256": "544284cd9d2b6aef3196b4c5ff0b99145f8d098f0aa2e7ceebf04ac934922baf"
+    },
+    {
+      "path": "docs/releases/chat-m1-1-message-integrity.md",
+      "sha256": "cd7982ef944d9cdad43ad139e86862d913501f98b6c208f29318bccaa512ce5e"
+    },
+    {
+      "path": "docs/releases/chat-m1-10-staging-evidence-closure.md",
+      "sha256": "6d38075a99962ca3c4eac36556cc6cec190ef0ec93c3e549fea228e6acfa2625"
+    },
+    {
+      "path": "docs/releases/chat-m1-10a-terminal-decision-retention.md",
+      "sha256": "56920f0c40d34446e5b67ce0dd6786a1380dabb1900a93c7d7e022de07b43cc6"
+    },
+    {
+      "path": "docs/releases/chat-m1-11-staging-operational-readiness.md",
+      "sha256": "8048f4e443406111c6262195d830c040ae812c68669a18dfce7c497f08e2fefb"
+    },
+    {
+      "path": "docs/releases/chat-m1-11a-package-a-inspection.md",
+      "sha256": "d1ad7fd9a8c1a1d26f17972e3db590b4956526ab1080dad557910ed3149f2a5e"
+    },
+    {
+      "path": "docs/releases/chat-m1-12-mutation-feed-restore-safety.md",
+      "sha256": "e985a1ae5c1f39e17a828cbae92cb94a637224773fb6d725ed4f65a065c1347e"
+    },
+    {
+      "path": "docs/releases/chat-m1-12a-restore-generation-design.md",
+      "sha256": "2a94c942c85d53e36387dc3e675b0144a2c5a056b4bc3f3fd199425fab4b2a54"
+    },
+    {
+      "path": "docs/releases/chat-m1-12b-server-recovery-generation.md",
+      "sha256": "b110acb2981527c66a44996dd9881bd261d038b2acd2f58fd1dc089c63e8b2cb"
+    },
+    {
+      "path": "docs/releases/chat-m1-12c-generation-aware-client.md",
+      "sha256": "22001ab0c37489f26d783e7593b23b1edfbbe6a2087da24357e126b41a40b557"
+    },
+    {
+      "path": "docs/releases/chat-m1-12d-authorized-recovery-contract.md",
+      "sha256": "7678be1638ede197221d7a2670258b91ff72dfa55934149ce64ca8c1915672c2"
+    },
+    {
+      "path": "docs/releases/chat-m1-12e-safe-recovery-completion.md",
+      "sha256": "9c2fb2d3a975edd7954da00b7efd9d0c0f41c3c05e6a4ac0d67f0ea82149be25"
+    },
+    {
+      "path": "docs/releases/chat-m1-13-staging-continuity-preflight.md",
+      "sha256": "ab46803871daa6da757ce441e694642da9d1c9392a4bcfc6969b05091c0b37a6"
+    },
+    {
+      "path": "docs/releases/chat-m1-13a-evidence-reconciliation.md",
+      "sha256": "4ff3af2b8b7f975b52cf8c74cd02271c392e0d2bbc12b39ca6c99c1f90796342"
+    },
+    {
+      "path": "docs/releases/chat-m1-2-authorization-privacy.md",
+      "sha256": "350fe13f7c96e9a12817cd3fb70ac1e3a45647b0dae5b55c3b9f1bf753f33bf4"
+    },
+    {
+      "path": "docs/releases/chat-m1-3-canonical-message-receipts.md",
+      "sha256": "dffe572920e2b6343f1cb8dad3d544736a74ebd7747087838d69a0fea0c143a0"
+    },
+    {
+      "path": "docs/releases/chat-m1-4-photo-media-compatibility.md",
+      "sha256": "17eec4cedc4c6f398f9624215d4ed1400a758329323279e4eea1614955a6e5ac"
+    },
+    {
+      "path": "docs/releases/chat-m1-5-offline-sync-recovery.md",
+      "sha256": "b3873ec3dd8cb0926bc993b298092f141805a83dc778f289576bbaa6c9b5d2d5"
+    },
+    {
+      "path": "docs/releases/chat-m1-6-integrated-certification.md",
+      "sha256": "931f695329c84c72c34c357dd6bd0090e2a3948c28411b11b599edb46ebb8b35"
+    },
+    {
+      "path": "docs/releases/chat-m1-6a-integrated-defect-remediation.md",
+      "sha256": "8079d6b23e76903eeca9ca545a33868f601f89569b486d06176035867041684f"
+    },
+    {
+      "path": "docs/releases/chat-m1-6b-private-media-cache-isolation.md",
+      "sha256": "3c2c0d9eacce8611d853a791a2c6afe31f98f84adf3b47769c6945b1637f4160"
+    },
+    {
+      "path": "docs/releases/chat-m1-6c-moderation-identity-isolation.md",
+      "sha256": "415c416229fb53e9766127c57d1edef2c64e44288195dc05f7d1244468315eaa"
+    },
+    {
+      "path": "docs/releases/chat-m1-6d-terminal-outcome-recovery.md",
+      "sha256": "4cc77c3853d5f2d47326e3df535bd66030a48489cb585e9c1b0f59e5b29728ae"
+    },
+    {
+      "path": "docs/releases/chat-m1-6r-integrated-recertification.md",
+      "sha256": "407d34ea5c1dee4e756c2dd557a038670a27d47b0bf82689816ac72d3a07808b"
+    },
+    {
+      "path": "docs/releases/chat-m1-6r2-final-local-recertification.md",
+      "sha256": "6ce930ae3159abbe07132fbaf7b0bdfdcf3b79b324241dd077eac2c1ecf35b28"
+    },
+    {
+      "path": "docs/releases/chat-m1-7-foundation-acceptance.md",
+      "sha256": "1fa7a7a6032bb08d7f4491fb6c5f9ab82620455ff848e1835ab0a8c70ea90f09"
+    },
+    {
+      "path": "docs/releases/chat-m1-8-staging-readonly-preflight.md",
+      "sha256": "2c1ff6608d4d2aba520939d7b602e3dd45e5d1410e3210e31b1ebba905f46842"
+    },
+    {
+      "path": "docs/releases/chat-m1-9-staging-deployment-safety.md",
+      "sha256": "aa46bf8260045176ae2c8c9a58cd7b2427318bc2d81a84c4d9959cbc9bd6e441"
+    },
+    {
+      "path": "docs/releases/chat-package-b-docker-harness-diagnosis.md",
+      "sha256": "436158f6fcde3606d51881b74dfba719d47e86f85c7702c9b1c2faaf2fdb488d"
+    },
+    {
+      "path": "docs/releases/chat-package-b-local-recovery-rehearsal.md",
+      "sha256": "efac1bbf52898ec25ac33966ce320ed37cab0ece24ae255ac240c553f6ceda49"
+    },
+    {
+      "path": "docs/releases/chat-package-b-recovery-evidence-addendum.md",
+      "sha256": "603ba7333704d097cf0cdb7b76261510e9e48c04ec5230ce21972fb69ccd0720"
+    },
+    {
+      "path": "docs/releases/chat-package-b-recovery-readiness.md",
+      "sha256": "dcece99dd755d6a67a6852326ca7fab58a06219f7036cb556c738a894f07be7f"
+    },
+    {
+      "path": "docs/releases/chat-package-b-role-dependency-recovery.md",
+      "sha256": "5d853b3613b7298125bbd444384177353759500f0769beaa3ec459c6df7c9d89"
+    },
+    {
+      "path": "docs/releases/chat-recovery-boundary-staging-feasibility.md",
+      "sha256": "e723c6bd49d0497d696cb960c88d2fb5c38647dca2d231c0e8667c12335c5c28"
+    },
+    {
+      "path": "lib/auth/application-chat-owner.ts",
+      "sha256": "00d2c90fea97704b9d5c79ee6689520f5a4a8a2ccf2eca4a85b3f739e737ca48"
+    },
+    {
+      "path": "lib/chat/attachments/view-once-playback-files.ts",
+      "sha256": "964efe8f862049bbebab8888a5fc025df77c80c3baaf1cf24ca37fd8e82e2989"
+    },
+    {
+      "path": "lib/chat/canonical-receipts.ts",
+      "sha256": "4bb87fca5b3084fa549b466fcbb5b4642a1f9730e8181363a4ec3cbcd4128fd8"
+    },
+    {
+      "path": "lib/chat/chat-maintenance.ts",
+      "sha256": "f93e77e4b22fe149952447a8a7e68841a65592682e7858c8a5893b0d94321630"
+    },
+    {
+      "path": "lib/chat/chat-push-preview.ts",
+      "sha256": "4384433145152741441fded05004443a5b8ec3a98db966e261e2d0e757e3aeba"
+    },
+    {
+      "path": "lib/chat/hooks/use-chat-recovery-admission.ts",
+      "sha256": "a23d58f00a52aca63809aad1b17c8ad568486b46188458930e7622fa7ed5725a"
+    },
+    {
+      "path": "lib/chat/local/chat-mutation-write.ts",
+      "sha256": "bffe414faa9b597dafad188a3e1209b4da1b551f588898fd5bdeb5902b27b064"
+    },
+    {
+      "path": "lib/chat/local/chat-outbox-recovery.ts",
+      "sha256": "45dd886093fda8e4d97d05ce82ba48fee4f42a01dbffb991e4911c2930e2a239"
+    },
+    {
+      "path": "lib/chat/local/chat-recovered-projection.ts",
+      "sha256": "c56423c38cea8b03e076317a40fd7a176d452018a655cf844ce2e21b796e14e8"
+    },
+    {
+      "path": "lib/chat/media/chat-recovered-media.ts",
+      "sha256": "6b1c912dcfe185a78c72a17d4a2e2f0abf620429ff810a39e70aed4ae64e1cb1"
+    },
+    {
+      "path": "lib/chat/messages/chat-message-identity.ts",
+      "sha256": "543abf7aa5bef1838750562abc1759dc3f898cbccb3755cbfb4444040fcc1437"
+    },
+    {
+      "path": "lib/chat/outbox/chat-outbox-dispatch.ts",
+      "sha256": "ba1df8a76915ec2296ab823cd94472c44cde58784cb7b09995d979c1b5f9b19f"
+    },
+    {
+      "path": "lib/chat/sync/chat-canonical-message.ts",
+      "sha256": "df0854aabdff471b1210c07a8a83a624d26ed4c6c683bf7c77f562b9817bedfb"
+    },
+    {
+      "path": "lib/chat/sync/chat-generation-admission.ts",
+      "sha256": "152291b123a84e27817d5db0a3a2f88e567fd003de034a0893aa54ec88d79f0e"
+    },
+    {
+      "path": "lib/chat/sync/chat-historical-recovery.ts",
+      "sha256": "d5e240311b43d4eaca2277f24adbbe3ada211948179c8253b862e5a23d270a7e"
+    },
+    {
+      "path": "lib/chat/sync/chat-history-cursor.ts",
+      "sha256": "86cbcb6cc6c2227db5dc2a5f1ce87175c22850cbab1534fa790550b682a99d94"
+    },
+    {
+      "path": "lib/chat/sync/chat-mutation-recovery.ts",
+      "sha256": "930c06d718f65ec536ec349cd18cdecb4f010772303121b21c8aec81f675cd88"
+    },
+    {
+      "path": "lib/chat/sync/chat-owner-mutation-sync.ts",
+      "sha256": "4b810a6cae8bef65a40ba2e95e5cc88bf2f29b52cdd09446338b3592c918c6bb"
+    },
+    {
+      "path": "lib/chat/sync/chat-realtime-admission.ts",
+      "sha256": "ac93be99c27bacb6a9c6109e4ccf8b66097874672ffd2471b2ae72fe21c3ad88"
+    },
+    {
+      "path": "lib/offline/private-media-cache.ts",
+      "sha256": "f0143d7712ea9c6b64c1ebb1c3c340a327d00aba6b1d29c6abf87ef4f45fdccf"
+    },
+    {
+      "path": "lib/offline/visual-cache-store.ts",
+      "sha256": "fcaf03fc0c6652ddb68539e720e5a076bac0242591bef42b4d009ff5e0bdde1b"
+    },
+    {
+      "path": "scripts/chat-staging-db-operator.ps1",
+      "sha256": "305c00bf6b371572fa2a0e758bf612e1aadebdc9e7350b417bf81871f676a3c0"
+    },
+    {
+      "path": "scripts/lib/chat-dr1-media-fixture.cjs",
+      "sha256": "b097690571ac8a076dece932e57559dead251b9a3d9cea85d6379a2018ce2e7d"
+    },
+    {
+      "path": "scripts/lib/chat-dr2-renewal-fixture.cjs",
+      "sha256": "ada25796e60703562e3aab8417b87659c5e1f5c84b30a81785a88239237c6ad0"
+    },
+    {
+      "path": "scripts/lib/chat-dr2-transport-fixture.cjs",
+      "sha256": "efae5f76d85032807217a8c7afb06df9725a1aace1a5eb1fc2e20722db61701c"
+    },
+    {
+      "path": "scripts/lib/chat-dr2a-privileged-fixture.cjs",
+      "sha256": "8159fb094d3258231d1cfeea9a553923d1866bc519c69b5413abb8e09980d2aa"
+    },
+    {
+      "path": "scripts/prepare-chat-staging-bootstrap.cjs",
+      "sha256": "de46c71aace13b38b2436f28a0b8736a6e8f173f323a600c64b640ed3789a96e"
+    },
+    {
+      "path": "scripts/start-staging-120.cjs",
+      "sha256": "ad3d5a7c30fd6a1c2299a6cc32fcf7057a307e90a543522a2aa2404c5ff05cfc"
+    },
+    {
+      "path": "scripts/test-chat-authorization-local.cjs",
+      "sha256": "64ae6bbc3bd5d0c504f98c76f68e199cfcf770146101d6da453f7832648dab39"
+    },
+    {
+      "path": "scripts/test-chat-authorized-recovery-local.cjs",
+      "sha256": "ff36545e012ee5385250e5867e6177cc9e00adbe5fb75c63271f4f3a2ea8f330"
+    },
+    {
+      "path": "scripts/test-chat-dr1-server-local.cjs",
+      "sha256": "1201d557340dc2ae594b00cf3cc5370983cce6ef4aaa8bf5096cb54d8c1a2055"
+    },
+    {
+      "path": "scripts/test-chat-dr2-activation-local.cjs",
+      "sha256": "81741fd11e6dfe6910ee1a72cd960ceb622218ef4b72c2791331a1963b105322"
+    },
+    {
+      "path": "scripts/test-chat-maintenance-hold-local.cjs",
+      "sha256": "bc86c254357fa59aca3690b55ecba4e287c53cdbb31922228d3be68689f1fae4"
+    },
+    {
+      "path": "scripts/test-chat-mobile-live-recovery-local.cjs",
+      "sha256": "de8d0efbde4c692f70f9cee1e21491a1a0cd0bbb6ebb8713276fc869dfb2f005"
+    },
+    {
+      "path": "scripts/test-chat-mutation-restore-local.cjs",
+      "sha256": "5875fd49efc466ee8aa37338be3f62b0134387468d025541d13c9291cef7086c"
+    },
+    {
+      "path": "scripts/test-push-coexistence-local.cjs",
+      "sha256": "2ca9c92477a54a95c31385ac0ef187e2b2b80424634d3de2a6bb0244348ffffb"
+    },
+    {
+      "path": "scripts/test-push-delivery-retirement-local.cjs",
+      "sha256": "52adc475a831d1ec6166bc49e2a35394c38475a3c626daab22931cd1802d5e67"
+    },
+    {
+      "path": "supabase/functions/_shared/chat-maintenance-route-gate.ts",
+      "sha256": "e9865553c9588b6dbb50934c43064dfaeb4abe05a9c7eb11e91b9f100f690ddb"
+    },
+    {
+      "path": "supabase/functions/_shared/chat-recovered-media-handler.ts",
+      "sha256": "4ce637c0e82d432f13a5a94abd48fb74732aaf5337532159225bd2afe7aa42d2"
+    },
+    {
+      "path": "supabase/functions/_shared/chat-recovery-route-gate.ts",
+      "sha256": "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d"
+    },
+    {
+      "path": "supabase/functions/_shared/opaque-media-capture.ts",
+      "sha256": "ac00cec3865c788784298203cf324214a47573210e11764d3f399ce1a913a9e9"
+    },
+    {
+      "path": "supabase/functions/_shared/view-once-image-envelope.ts",
+      "sha256": "8ab2c11e965c4f389558a7ff55b70e11d04f8985533bc376f463c891b3b9d59e"
+    },
+    {
+      "path": "supabase/functions/push-notifications/deno.lock",
+      "sha256": "086e18f0988150fc23d1cb273584b4dd842e7433e58d1304b9443562a4f22590"
+    },
+    {
+      "path": "supabase/migrations/20261119120000_chat_conversation_authority.sql",
+      "sha256": "cf60791b2b0c9a398d20aa27bf380e0a94922a40eee70b64977534ddf6215612"
+    },
+    {
+      "path": "supabase/migrations/20261119121000_chat_attachment_authority.sql",
+      "sha256": "0444793dc1a6594eab79217db062f1789bbb2df1d55023be7aac6275824aad69"
+    },
+    {
+      "path": "supabase/migrations/20261119122000_chat_relationship_authority.sql",
+      "sha256": "e237cfec4892da20be961c09f2e05f8e8373bb6e45477dce0213c25a43e90b42"
+    },
+    {
+      "path": "supabase/migrations/20261119123000_chat_message_write_authority.sql",
+      "sha256": "6683bd14a72f2eb74137294a3e023bf8c6ce177593bbce040412a2e2f62712fa"
+    },
+    {
+      "path": "supabase/migrations/20261119124000_chat_canonical_receipts.sql",
+      "sha256": "6c3fa2abb77ae57474a1f4607879569ffeba45239d3ae9fead3421f9f66b7adb"
+    },
+    {
+      "path": "supabase/migrations/20261119125000_chat_media_publication_recovery.sql",
+      "sha256": "51c8adb3b78dfd503f11610651a81c4320dbfacb406799578a6940d0e7b676c3"
+    },
+    {
+      "path": "supabase/migrations/20261119126000_chat_mutation_feed.sql",
+      "sha256": "db34eab8c0badde4ead7f7d8cb81bccc602ba5f01a9b45a6728a6dd60f791392"
+    },
+    {
+      "path": "supabase/migrations/20261119130000_chat_media_terminal_outcome_authority.sql",
+      "sha256": "b359a3f4828312dae4ac9234340467cec74a1779d2bcd5df383896d7d9b37186"
+    },
+    {
+      "path": "supabase/migrations/20261119131000_chat_terminal_decision_retention.sql",
+      "sha256": "eecc0ae9a0cc7fe533eae23f9d844539260d59ba343dabf7e1a5281a84614d95"
+    },
+    {
+      "path": "supabase/migrations/20261120215258_chat_recovery_generation.sql",
+      "sha256": "5e152841b007ef031f3e6fc2692b3980c6b561834441f55230602bbd38ff9f7e"
+    },
+    {
+      "path": "supabase/migrations/20261120232814_chat_authorized_recovery_contract.sql",
+      "sha256": "c29e355bf6fc114f827a1ecc6ee417c4cce801de6f2c07c6b2b221c545f1bedf"
+    },
+    {
+      "path": "supabase/migrations/20261120235124_chat_recovery_mobile_live.sql",
+      "sha256": "fdc7fdf468bddc3c4fd7dbc3a89992068a7047f1acea073094c3d985c5b90a89"
+    },
+    {
+      "path": "supabase/migrations/20261121090000_chat_dr1_recovered_projection.sql",
+      "sha256": "cdc3f3525b8bbf691bbf1f19d9a94ada7744a2e0cd140e021a647a2749897760"
+    },
+    {
+      "path": "supabase/migrations/20261121091000_chat_dr1_recovered_media_authority.sql",
+      "sha256": "fc06574da9be64d48200fec33637ab09a4113aaed316f8346f0feb53a3acbeeb"
+    },
+    {
+      "path": "supabase/migrations/20261121100000_chat_dr2_controlled_activation.sql",
+      "sha256": "be4771125d4684ff1c8474658f287ae9ade3578f7494f30eda8c386a606fecb8"
+    },
+    {
+      "path": "supabase/migrations/20261121101000_chat_dr2_permit_renewal.sql",
+      "sha256": "277ef0afe12239092535d6a12788be2563b0b4ed9898c934e76ede59b3d49e16"
+    },
+    {
+      "path": "supabase/migrations/20261121102000_chat_dr2_transport_enforcement.sql",
+      "sha256": "fa455fa65682d4c9ec5b6b5884074034bb0b1b6f8bdcd80880162f9f0d6ecdda"
+    },
+    {
+      "path": "supabase/migrations/20261121103000_chat_dr2a_privileged_containment.sql",
+      "sha256": "ae5562c38cc5e6372b74b1fd89076b26c4651127901c5547b35c84cae9572dd6"
+    },
+    {
+      "path": "supabase/migrations/20261121225121_chat_push_provenance_authority.sql",
+      "sha256": "9a96b021b12cd5881bd32ef38e27425829633531accdce50224533e47d4aef61"
+    },
+    {
+      "path": "supabase/migrations/20261121231746_chat_staging_push_pilot.sql",
+      "sha256": "9a22041400a5369266c8962334b0d585c8144407cd9035b697bb241e56906cf2"
+    },
+    {
+      "path": "supabase/migrations/20261125125521_chat_attachment_cleanup_claim_fencing.sql",
+      "sha256": "a77c8353656f0cee02e4f40b8d35be2a9f7b5b5e5236e9f1c4a676b66b101cbf"
+    },
+    {
+      "path": "supabase/operations/chat-maintenance-bootstrap.sql",
+      "sha256": "7a1e5d907f74790a158c1b2240fe9aa38cd9f447473b956daecbbc9a56b34317"
+    },
+    {
+      "path": "supabase/operations/chat-maintenance-edge-hold/index.ts",
+      "sha256": "53d909afc5bcbab1f3e7dd9c7ebb3f9fbe698c10bf96854ed59e6495aa3eb19c"
+    },
+    {
+      "path": "supabase/operations/chat-maintenance-observer-readonly.sql",
+      "sha256": "0b3965e3b732e8fb02159cf85a2029a3b94f124d9ee47271d21c20311fc10ad5"
+    },
+    {
+      "path": "supabase/operations/chat-maintenance-runner-readonly.sql",
+      "sha256": "c7379788d9e647b43882edcaffc1556c8af5d2b0e02e01df6d502e5f6b55283e"
+    },
+    {
+      "path": "supabase/tests/chat_attachment_authority_m12.sql",
+      "sha256": "4838a79fb8790a7b058158f0207e7029f17bc76f068bf38115df329becb0468a"
+    },
+    {
+      "path": "supabase/tests/chat_attachment_cleanup_claim_fencing.sql",
+      "sha256": "ac86de3fd5d7107b04a2432df1105412e6d2943a7e132f46ec9ea555c7d5308e"
+    },
+    {
+      "path": "supabase/tests/chat_canonical_receipts_m13.sql",
+      "sha256": "ef63880985d07b5678e4bd0eefd26f68771b95837c44a8cc41c722ed83f39589"
+    },
+    {
+      "path": "supabase/tests/chat_conversation_authority_m12.sql",
+      "sha256": "b6a11ef08e40b6862041e930ceef0684678717213b9f0ae3936fdeedb8635f77"
+    },
+    {
+      "path": "supabase/tests/chat_integrated_foundation_m16.sql",
+      "sha256": "f0bca2698ee754f2c001e78bff5178eb8e36cac85fafc11205f99931747d7ea6"
+    },
+    {
+      "path": "supabase/tests/chat_media_publication_m14.sql",
+      "sha256": "aad754627b106e176092bccae845ce942575768d0a560e9b06d6127464294651"
+    },
+    {
+      "path": "supabase/tests/chat_message_write_authority_m12.sql",
+      "sha256": "4066e4e003651b16bfd8c822c7b58d1119c2ff5c055c7311d3166c99d04f608c"
+    },
+    {
+      "path": "supabase/tests/chat_mutation_feed_m15.sql",
+      "sha256": "29c6bdf5a0eca2606ef4e2153442c71a00a359bcf7cb81837aac376314831524"
+    },
+    {
+      "path": "supabase/tests/chat_relationship_authority_m12.sql",
+      "sha256": "363c0addcb6a66385d709d196773644833609822d886626a9fd76133311d2d92"
+    },
+    {
+      "path": "supabase/tests/chat_staging_push_pilot.sql",
+      "sha256": "213ccd862d53b82989851619ad8753ee42ebd6eebf3206a503c05fb70d83f9c7"
+    },
+    {
+      "path": "supabase/tests/chat_staging_push_pilot_baseline.sql",
+      "sha256": "182621423b78aff3fede7da8257ef557784bf7cd1058b7f3d8d93e5009f65f01"
+    },
+    {
+      "path": "supabase/tests/chat_terminal_decision_retention_m110a.sql",
+      "sha256": "8e8316f670e98ce872c57eb049644bdf4878f443508a10fe28611d336f8f1635"
+    },
+    {
+      "path": "supabase/tests/chat_terminal_outcome_authority_m16d.sql",
+      "sha256": "11473f86a42b7cdd35cdb5d0423c135e54e86a3e34e95a9296fdab6b10604561"
+    },
+    {
+      "path": "supabase/tests/fixtures/chat_certification_legacy_m16.sql",
+      "sha256": "ef47a7776ae49b86d250d45361425085f112168b1bc44e563a2ee3fba4dc3019"
+    },
+    {
+      "path": "supabase/tests/fixtures/chat_staging_push_pilot_seed.sql",
+      "sha256": "1c3185ad596a85e0db7ceb098762122d6d064c80a71b8e9104bda2b0e369ab5e"
+    },
+    {
+      "path": "supabase/tests/fixtures/chat_terminal_decision_legacy_m110a.sql",
+      "sha256": "af4cc95bbc6513639a846587c4f925bccb0b1da0873a1017cb054f591202e53b"
+    },
+    {
+      "path": "supabase/tests/fixtures/push_provenance_preexisting_seed.sql",
+      "sha256": "a65adfca94223d2b8dd8b8aad8744b95db5050e2a5a786e1d44118954246c55b"
+    },
+    {
+      "path": "supabase/tests/push_coexistence_writer_experiment.sql",
+      "sha256": "dc903e73393b34a748a1c24c09beaf4e81569799c001ce5c5364941d588d63cd"
+    },
+    {
+      "path": "supabase/tests/push_legacy_guard_experiment.sql",
+      "sha256": "9405ea4b6fac33eae84574e31c5fe8dc3cc73a7eaed46004f14c9688a8f6e469"
+    },
+    {
+      "path": "supabase/tests/push_mixed_version_local_fixture.sql",
+      "sha256": "77050ca2ef349d22fdd10efaa92afcb0c5c10859c7d2b3db438438e58fa8243e"
+    },
+    {
+      "path": "supabase/tests/push_provenance_authority.sql",
+      "sha256": "5ad2012a84b021bf6468fc011aaa7480946c6d5929ee02d0d7b74d114e926c0d"
+    },
+    {
+      "path": "supabase/tests/push_provenance_authority_baseline.sql",
+      "sha256": "8a4a29258fdcf97e412f2aeb955e1cf47d2b648a49a89f86b8133df833fabf55"
+    }
+  ]
+}

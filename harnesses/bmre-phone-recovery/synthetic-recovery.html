@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Synthetic recovery experiment</title>
+  <style>body{font:16px system-ui;max-width:42rem;margin:2rem auto;padding:0 1rem;line-height:1.4}textarea,input{width:100%;box-sizing:border-box}textarea{height:11rem}button{padding:.7rem;margin:.4rem 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+</head>
+<body>
+  <h1>Synthetic recovery experiment</h1>
+  <p>Experimental, synthetic data only. The temporary private key stays in this page and is lost when it closes or reloads. This is not a durable backup key.</p>
+  <button id="generate" disabled>Generate test key</button>
+  <label for="public">Public key (safe to share)</label>
+  <textarea id="public" readonly></textarea>
+  <p id="fingerprint"></p>
+  <label for="archive">Select the synthetic archive JSON</label>
+  <input id="archive" type="file" accept=".json,application/json">
+  <label for="digest">Expected archive SHA-256</label>
+  <input id="digest" autocomplete="off" spellcheck="false" maxlength="64">
+  <button id="verify" disabled>Check recovery</button>
+  <pre id="result" role="status"></pre>
+  <script>
+'use strict';
+// This intentionally supports exactly one fixed, public synthetic fixture.
+// It is not a real archive reader, a key backup tool, or a media capture tool.
+const syntheticPhoneRecovery = (() => {
+  const format = 'betweener-protected-media-synthetic-v1';
+  const fixture = 'Betweener protected media recovery — synthetic fixture v1\n';
+  const archiveFormat = 'betweener-synthetic-recovery-drill-v1';
+  const packageFormat = 'betweener-synthetic-portable-package-v1';
+  const objectId = 'd0bc73f8-7cca-49c8-86e0-4fcfbaa0b204';
+  const objectText = 'Betweener staging storage restore drill: synthetic data only.\n';
+  const objectHash = '65a54ea39d195a55c7521c7ab452b91747921307cb5383d4ae7db7c4d288d0e8';
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const hex = bytes => Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, '0')).join('');
+  const b64 = bytes => btoa(Array.from(new Uint8Array(bytes), x => String.fromCharCode(x)).join(''));
+  const unb64 = value => {
+    if (typeof value !== 'string' || value.length > 4096 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw Error('Invalid base64');
+    const raw = atob(value);
+    const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
+    if (b64(bytes) !== value) throw Error('Non-canonical base64');
+    return bytes;
+  };
+  const hash = async bytes => hex(await crypto.subtle.digest('SHA-256', bytes));
+  async function create() {
+    if (!globalThis.isSecureContext || !globalThis.crypto || !crypto.subtle) throw Error('Secure context required');
+    const pair = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, false, ['encrypt', 'decrypt']);
+    if (pair.privateKey.extractable) throw Error('Private key must not be extractable');
+    const publicDer = await crypto.subtle.exportKey('spki', pair.publicKey);
+    const publicBody = b64(publicDer).match(/.{1,64}/g).join('\n');
+    return { privateKey: pair.privateKey, fingerprint: await hash(publicDer), publicPem: `-----BEGIN PUBLIC KEY-----\n${publicBody}\n-----END PUBLIC KEY-----\n` };
+  }
+  async function verify(key, input, expectedDigest) {
+    if (!globalThis.isSecureContext || !globalThis.crypto || !crypto.subtle) throw Error('Secure context required');
+    if (!key || !key.privateKey || key.privateKey.extractable) throw Error('Generate a temporary test key first');
+    if (!(input instanceof Uint8Array) || input.byteLength === 0 || input.byteLength > 8192) throw Error('Invalid challenge size');
+    if (!/^[a-f0-9]{64}$/.test(expectedDigest)) throw Error('Enter a lowercase 64-character SHA-256');
+    const archiveHash = await hash(input);
+    if (archiveHash !== expectedDigest) throw Error('Challenge checksum does not match');
+    const record = JSON.parse(decoder.decode(input));
+    if (!record || Array.isArray(record) || Object.keys(record).sort().join(',') !== 'encrypted,format,recipient,wrappedKey' || record.format !== format || record.recipient !== key.fingerprint) throw Error('Unexpected challenge or recipient');
+    const wrapped = unb64(record.wrappedKey);
+    const encrypted = unb64(record.encrypted);
+    if (wrapped.byteLength !== 256 || encrypted.byteLength < 28) throw Error('Invalid encrypted payload');
+    const rawKey = new Uint8Array(await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, key.privateKey, wrapped));
+    if (rawKey.byteLength !== 32) { rawKey.fill(0); throw Error('Invalid envelope key'); }
+    try {
+      const aes = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
+      const recovered = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: encrypted.subarray(0, 12), additionalData: encoder.encode(format), tagLength: 128 }, aes, encrypted.subarray(12)));
+      try {
+        if (decoder.decode(recovered) !== fixture) throw Error('Unexpected fixture');
+        return { archiveSha256: archiveHash, syntheticSha256: await hash(recovered), recipient: key.fingerprint };
+      } finally { recovered.fill(0); }
+    } finally { rawKey.fill(0); }
+  }
+  async function verifyArchive(key, input, expectedDigest) {
+    if (!globalThis.isSecureContext || !globalThis.crypto || !crypto.subtle) throw Error('Secure context required');
+    if (!key || !key.privateKey || key.privateKey.extractable) throw Error('Generate a temporary test key first');
+    if (!(input instanceof Uint8Array) || !input.byteLength || input.byteLength > 16384) throw Error('Invalid archive size');
+    if (!/^[a-f0-9]{64}$/.test(expectedDigest)) throw Error('Enter a lowercase 64-character SHA-256');
+    const archiveHash = await hash(input);
+    if (archiveHash !== expectedDigest) throw Error('Archive checksum does not match');
+    const record = JSON.parse(decoder.decode(input));
+    if (!record || Array.isArray(record) || Object.keys(record).sort().join(',') !== 'encryptedManifest,encryptedObject,format,objectId,packageFormat,recipient,wrappedKey' || record.packageFormat !== packageFormat || record.format !== archiveFormat || record.objectId !== objectId || record.recipient !== key.fingerprint) throw Error('Unexpected archive or recipient');
+    const wrapped = unb64(record.wrappedKey);
+    const manifestBytes = unb64(record.encryptedManifest);
+    const objectBytes = unb64(record.encryptedObject);
+    if (wrapped.byteLength !== 256 || manifestBytes.byteLength < 28 || objectBytes.byteLength < 28) throw Error('Invalid encrypted archive');
+    const rawKey = new Uint8Array(await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, key.privateKey, wrapped));
+    if (rawKey.byteLength !== 32) { rawKey.fill(0); throw Error('Invalid envelope key'); }
+    try {
+      const aes = await crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt']);
+      const decrypt = (bytes, part) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, 12), additionalData: encoder.encode(`${archiveFormat}:${objectId}:${part}`), tagLength: 128 }, aes, bytes.subarray(12));
+      const manifestRaw = new Uint8Array(await decrypt(manifestBytes, 'manifest'));
+      try {
+        const manifest = JSON.parse(decoder.decode(manifestRaw));
+        const expected = { format: archiveFormat, project: 'xsgzxadwuxuziubglvps', bucket: 'bmre-storage-drill-d0bc73f8', objectPath: 'synthetic.txt', objectId, synthetic: true, sourceSize: 62, sourceSha256: objectHash, cipherFile: 'object.bin' };
+        if (!manifest || Array.isArray(manifest) || Object.keys(manifest).sort().join(',') !== Object.keys(expected).sort().join(',') || Object.keys(expected).some(name => manifest[name] !== expected[name])) throw Error('Unexpected synthetic manifest');
+      } finally { manifestRaw.fill(0); }
+      const recovered = new Uint8Array(await decrypt(objectBytes, 'object'));
+      try {
+        if (recovered.byteLength !== 62 || decoder.decode(recovered) !== objectText || await hash(recovered) !== objectHash) throw Error('Unexpected synthetic object');
+        return { archiveSha256: archiveHash, syntheticSha256: objectHash, recipient: key.fingerprint, bytes: 62 };
+      } finally { recovered.fill(0); }
+    } finally { rawKey.fill(0); }
+  }
+  return Object.freeze({ create, verify, verifyArchive });
+})();
+
+if (typeof document !== 'undefined') {
+  const get = id => document.getElementById(id);
+  let key = null;
+  const result = get('result');
+  if (!globalThis.isSecureContext || !globalThis.crypto || !crypto.subtle) {
+    result.textContent = 'Unavailable: this page requires a secure browser context and WebCrypto.';
+  } else {
+    get('generate').disabled = false;
+    get('generate').addEventListener('click', async () => {
+      get('generate').disabled = true;
+      try {
+        key = await syntheticPhoneRecovery.create();
+        get('public').value = key.publicPem;
+        get('fingerprint').textContent = `Public key fingerprint: ${key.fingerprint}`;
+        get('verify').disabled = false;
+        result.textContent = 'Test key ready. Keep this page open.';
+      } catch { result.textContent = 'Could not create test key.'; get('generate').disabled = false; }
+    });
+    get('verify').addEventListener('click', async () => {
+      const file = get('archive').files[0];
+      if (!file || file.size > 16384) { result.textContent = 'Choose the synthetic archive file (16 KB maximum).'; return; }
+      get('verify').disabled = true;
+      try {
+        const proof = await syntheticPhoneRecovery.verifyArchive(key, new Uint8Array(await file.arrayBuffer()), get('digest').value.trim());
+        result.textContent = `Synthetic recovery passed (${proof.bytes} bytes).\nArchive SHA-256: ${proof.archiveSha256}\nSynthetic SHA-256: ${proof.syntheticSha256}\nRecipient: ${proof.recipient}`;
+      } catch { result.textContent = 'Recovery failed; check the file, checksum and test key.'; }
+      finally { get('verify').disabled = false; }
+    });
+  }
+}
+  </script>
+</body>
+</html>
