@@ -85,4 +85,24 @@ module.exports = defineConfig([
       '@typescript-eslint/no-require-imports': 'off',
     },
   },
+  {
+    files: ['**/*.cjs'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: {
+        Buffer: 'readonly',
+        __dirname: 'readonly',
+      },
+      parserOptions: {
+        ecmaFeatures: {
+          globalReturn: true,
+        },
+      },
+    },
+    rules: {
+      // Existing CommonJS fixtures declare Node globals explicitly for portability.
+      // The declarations and the CommonJS environment describe the same bindings.
+      'no-redeclare': 'off',
+    },
+  },
 ]);
