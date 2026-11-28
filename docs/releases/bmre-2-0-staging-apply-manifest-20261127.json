@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "name": "BMRE 2.0 staging database apply manifest",
+  "targetProjectRef": "xsgzxadwuxuziubglvps",
+  "forbiddenProductionProjectRef": "jbyblhithbqwojhwlenv",
+  "environment": "staging",
+  "status": "authorized_staging_cutover_in_progress",
+  "hostedExecutionAuthorized": true,
+  "edgeDeploymentAuthorized": true,
+  "productionChangesAuthorized": false,
+  "supabaseDbPushAllowed": false,
+  "executionMode": "explicit_reviewed_transactional_sequence",
+  "authorization": {
+    "source": "product_owner_instruction_in_current_session",
+    "authorizedAtUtc": "2026-11-28T10:12:20.221Z",
+    "scope": "staging_no_enquiry_cutover_sequence_only"
+  },
+  "maintenanceBootstrap": {
+    "path": "supabase/operations/chat-maintenance-supported-bootstrap.sql",
+    "sha256": "009455315732a73c049da21ccf90ed05094feed2b47c789d0a0f0dac108a3b22",
+    "bytes": 21886,
+    "usesManagedStorageTriggers": false,
+    "clientWriteBoundary": "restrictive_storage_objects_rls",
+    "serviceWriteBoundary": "durable_edge_operation_ledger",
+    "legacyStorageIngressDrainHours": 24,
+    "serviceLedgerAuthorization": "explicit_execute_acl_service_role_only"
+  },
+  "credentialCutover": {
+    "scope": "staging_only",
+    "requiredSecretKeyName": "bmre_staging_cutover_20261128",
+    "frontendKeyClass": "publishable",
+    "inventoryAllDeployedEdgeFunctions": true,
+    "deleteAllPreCutoverSecretKeys": true,
+    "deactivateLegacyKeys": true,
+    "readbackMayExposeKeyValues": false,
+    "drainStartsAfter": "hold_entry_and_credential_revocation"
+  },
+  "migrationPostcondition": "In each migration transaction, call private.chat_maintenance_attach_candidate_tables with the held revision before commit.",
+  "requiredRemoteBaselineMigrations": [
+    "20261125183007",
+    "20261125185553"
+  ],
+  "migrations": [
+    {
+      "order": 1,
+      "id": "20261121090000",
+      "path": "supabase/migrations/20261121090000_chat_dr1_recovered_projection.sql",
+      "sha256": "cdc3f3525b8bbf691bbf1f19d9a94ada7744a2e0cd140e021a647a2749897760",
+      "bytes": 20833
+    },
+    {
+      "order": 2,
+      "id": "20261121091000",
+      "path": "supabase/migrations/20261121091000_chat_dr1_recovered_media_authority.sql",
+      "sha256": "fc06574da9be64d48200fec33637ab09a4113aaed316f8346f0feb53a3acbeeb",
+      "bytes": 3830
+    },
+    {
+      "order": 3,
+      "id": "20261121100000",
+      "path": "supabase/migrations/20261121100000_chat_dr2_controlled_activation.sql",
+      "sha256": "be4771125d4684ff1c8474658f287ae9ade3578f7494f30eda8c386a606fecb8",
+      "bytes": 31989
+    },
+    {
+      "order": 4,
+      "id": "20261121101000",
+      "path": "supabase/migrations/20261121101000_chat_dr2_permit_renewal.sql",
+      "sha256": "277ef0afe12239092535d6a12788be2563b0b4ed9898c934e76ede59b3d49e16",
+      "bytes": 4405
+    },
+    {
+      "order": 5,
+      "id": "20261121102000",
+      "path": "supabase/migrations/20261121102000_chat_dr2_transport_enforcement.sql",
+      "sha256": "fa3fe4f02ee27a9c76f921bec8986bd0ece08a47425577f39593669d279643cc",
+      "bytes": 24509
+    },
+    {
+      "order": 6,
+      "id": "20261121103000",
+      "path": "supabase/migrations/20261121103000_chat_dr2a_privileged_containment.sql",
+      "sha256": "9faea7d73961912f30b7106627f84d453d3e25870bfbea5c062c85b82a03805b",
+      "bytes": 21957
+    },
+    {
+      "order": 7,
+      "id": "20261125234928",
+      "path": "supabase/migrations/20261125234928_chat_read_preference_revision.sql",
+      "sha256": "ebd1324acdbc946b68451879a25760365aeaf436af2c708730d9d4caa1bb6caa",
+      "bytes": 28661
+    },
+    {
+      "order": 8,
+      "id": "20261126072200",
+      "path": "supabase/migrations/20261126072200_chat_private_unread_revision.sql",
+      "sha256": "60387835e2f61d8aed706fa48a9d0e456e5f57971c8b4cb56ceedcd958ae6963",
+      "bytes": 7624
+    },
+    {
+      "order": 9,
+      "id": "20261126080022",
+      "path": "supabase/migrations/20261126080022_chat_summary_writer_execution.sql",
+      "sha256": "045a2b91d4b7dbcb844b584944668f0ed79e132b60c8073bd7e21b9ee6a3a8dd",
+      "bytes": 512
+    },
+    {
+      "order": 10,
+      "id": "20261126084908",
+      "path": "supabase/migrations/20261126084908_chat_legacy_read_privacy_containment.sql",
+      "sha256": "de21ad23c248a8f84d45d93e8aba96470e12fbe2f1dd390d48f5147c05c9d73c",
+      "bytes": 16204
+    },
+    {
+      "order": 11,
+      "id": "20261126094724",
+      "path": "supabase/migrations/20261126094724_chat_legacy_summary_private_unread.sql",
+      "sha256": "c2d874e2e161166404c23c83e0b623dbe769f68e480f232eba79985e5140eac0",
+      "bytes": 2631
+    },
+    {
+      "order": 12,
+      "id": "20261126095449",
+      "path": "supabase/migrations/20261126095449_chat_legacy_canonical_delivery_bridge.sql",
+      "sha256": "7ec6d49a758b71f6c7608e4613d0ca12906760fceef02f55556e047e49385413",
+      "bytes": 1038
+    }
+  ],
+  "blockingPreconditions": [
+    "The exact supported-boundary maintenance bootstrap is installed and verified.",
+    "Every repo-controlled privileged Chat Storage route is deployed with the durable operation ledger wrapper.",
+    "The hold has remained active through the 24-hour legacy upload-capability drain and reports ready with zero active, uncertain or unexpired-grant operations.",
+    "Every deployed staging Edge function has been retrieved and scanned; any protected-Storage writer is wrapped, disabled or replaced before credential rotation.",
+    "The maintenance fence covers the existing private.chat_private_message_seen table without an attachment gap.",
+    "Managed Storage writes and replica-mode behavior are fenced or independently drained with hosted evidence.",
+    "All fourteen candidate Edge routes are rebuilt, reviewed and deployed in the approved cutover order; the three ingress routes use the held source before candidate replacement.",
+    "Incumbent scheduled workers are quiesced; the staging app uses a publishable key; legacy keys are inactive; every pre-cutover secret key is deleted; key IDs and names are read back without values.",
+    "The exact remote migration ledger and target executor preflight match this manifest immediately before execution."
+  ]
+}

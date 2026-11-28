@@ -1,0 +1,69 @@
+# Betweener 1.2.0 — fix and dependency inventory
+
+**25 November 2026 — decision: continue preparing the full non-Connect/Live scope; not ready for staging or production release.**
+
+Connect and Live must remain unavailable and unable to contact their providers; source and native SDKs may remain. No other feature is excluded by this decision. A smaller release remains an alternative only after its actual included and deferred fixes are identified and reviewed.
+
+## Comparison boundary
+
+The owner reports App Store 1.1.1 build 46 and Google Play 1.1.1 version code 12. Exact source commits, build artifacts and later production OTA updates are not verified. We use the recorded reference `ac672bd796c5e42f174e5be5a736af5eee85c66f` for comparison, not as proof of store contents. The provisional candidate is based on `efc49b4d058de10e49955975fb8dfa9b871858a3` plus the [recorded local overlay](../../.tmp/release-120-isolated-2026-11-25T08-31-04-231Z-b5b18338/candidate-manifest.json).
+
+The branches diverged at `c1d9c79`: four commits exist only on the recorded 1.1.1 branch and 163 only on the candidate branch, including merges and Connect/Live work. Their committed trees differ in 2,175 paths; generated artifacts and unrelated work are included. None of these figures is a count of fixes. This inventory groups material changes and their dependencies; it is not a promise that every line or individual fix has been separately certified.
+
+## Changes and what each needs
+
+| Area and intended change | Dependencies and current decision |
+| --- | --- |
+| **Messages, drafts and account isolation** — retain drafts on failure, write the message and outbox consistently, and prevent stale work crossing account/session switches. | Shared Auth, SQLite and outbox work; the selected candidate also uses newer Chat admission and mutation APIs. Keep in full scope; verify mixed-version send/retry and switch behavior. [Message integrity](chat-m1-1-message-integrity.md) |
+| **Chat privacy and authorization** — strengthen participant, relationship, consent, attachment and write controls. | The integrated Chat sequence includes authority migrations 1–4 and inherited relationship/Storage policies, with later ordinary-admission and service gates. Test old and new clients against the same rules. [Authorization](chat-m1-2-authorization-privacy.md) |
+| **Delivery and read receipts** — use recipient acknowledgements and canonical server receipts; do not treat push acceptance as message delivery. | Chat migration 5, client acknowledgements and compatible worker/receipt behavior. Test two users, reconnects and old clients. [Receipts](chat-m1-3-canonical-message-receipts.md) |
+| **Chat photos, albums and view-once** — safer publication, batch finalization, retries and consumption. | Selected candidate's `moderate_image_batch` and batch contracts need a compatible finalizer, Storage/moderation policies and the related Chat migrations/consumer. Retained production finalizer v35 did not accept the tested new request shape. Test actual photo, album and view-once flows on both platforms. [Media compatibility](chat-m1-4-photo-media-compatibility.md) |
+| **Offline Chat and history** — drain queues, recover missed edits and same-timestamp history, and handle interrupted work. | Mutation feed and generation/admission migrations, client local database, recovery gates and compatible Edge workers. The selected 18-migration plan includes ordinary-traffic gates as well as dormant recovery. Do not activate disaster recovery as a release shortcut. [Offline recovery](chat-m1-5-offline-sync-recovery.md) |
+| **Private media and moderation outcomes** — isolate cached media across accounts, cancel late viewer work, and retain decisive moderation/retry outcomes. | Auth/cache/viewer code plus authoritative media publication, finalizer and terminal-outcome migrations. Verify sign-out, account switch, retry, moderation and cleanup. [Cache isolation](chat-m1-6b-private-media-cache-isolation.md) · [Terminal outcomes](chat-m1-6d-terminal-outcome-recovery.md) |
+| **Push notifications** — environment-aware registration, token rotation, session and installation lifecycle. | Candidate uses `upsert_push_token_v2`; current production catalog has only the five-argument legacy function. The inherited v2 migration revokes legacy access and quarantines old rows, so old/new registration and delivery require a safe coexistence or explicitly decided cutover. The issuer of an opaque Expo token is not independently proven by the current code. The candidate worker's retirement/rotation handoff also needs repair. Do not silently disable existing notifications. [Push investigation](betweener-1-2-0-push-binding-investigation.md) |
+| **Shared offline actions** — retry and duplicate prevention across profile, Moments, Circles, Vibes, Intent and paid actions. | `20260918120000_idempotent_app_mutation_receipts.sql`, shared queue and existing client contracts. Production ledger lacks the selected ID; verify exact server state, retry, account switch and paid-action idempotency. [Rollout](v1.2.0-offline-mutation-rollout.md) |
+| **Onboarding and profile completion** — resumable drafts, atomic completion, validation and retry. | `20260916120000`, `20260917120000` and `profile-onboarding-submit-v2`; preserve the old onboarding path. Both IDs and the v2 function are observed in staging, not in the checked production ledger/function listing. Actual configuration and both-platform device tests remain open. [Onboarding](v1.2.0-onboarding-v2-rollout.md) |
+| **Profile media and safety** — guarded avatar/gallery publication, moderation evidence and safer public writes. | Profile media/guard SQL and matching Edge functions, Storage and moderation/provider configuration. Production ledger lacks the ten selected profile-media IDs and the selected v2 media function; staging lists them. A retained rollout notes legacy 1.1.1 users may be unable to add or replace media after some guard changes, so old-client effects need explicit resolution. [Profile media](v1.2.0-profile-media-guard-rollout.md) |
+| **Sign-in/session recovery** — preserve valid sessions through transient network or storage problems, prevent stale results after sign-out/switch, and improve returning-user guidance. | Auth transport, secure storage and SDK versions differ between reference and candidate. Adapt to the verified release base and validate real sign-in, background/resume, expiry and account switch on devices. [Auth recovery](../auth-session-recovery-implementation.md) |
+| **Phone verification and account deletion** — bind phone challenges to the account and protect deletion/profile cleanup. | `20261105054114`, `20261106055934`, `20261106062850`, matching Auth/deletion functions and the candidate's separate Chat route fence. The three IDs are in staging, not the production ledger check. Do not deploy the fenced candidate delete handler before its route authority; test session retirement and in-flight push handling. |
+| **Vibes, Intent and dating eligibility** — age/activity filters, account access states and eligibility-aware discovery. | The dating eligibility migration `20260917150000` is recorded in both ledgers; this does not prove each client's behavior. Filter commit `f21cec0` needs manual hook integration on the reference and profile/relationship checks; access-state commit `788e290` is a possible separate client test, not yet backported. |
+| **Recommendations, handles and discovery** — rotation/freshness and optional member handles. | Eight checked recommendation IDs and handle lifecycle `20260906143000` are present in both ledgers. Verify effective functions, security, UI contracts and actual app compatibility; ledger presence alone is not proof of release readiness. |
+| **Circles discovery, reach and media** — member audience/discovery controls, engagement, moderated media and Love Seat improvements. | Eight checked reach migrations, five media migrations, Storage, moderation/lifecycle functions and scheduler/notification controls. The selected IDs are in staging and absent from the production ledger. Live-specific entry points remain held. [Circle media authority](../../supabase/migrations/20261105231527_circle_media_asset_authority_v1.sql) |
+| **Relationship Gist** — reader experience and offline reading, editorial publishing and AI-assisted workflows. | Editorial/reader-state migrations and, for AI, provider and Edge functions. Twelve selected IDs are in staging, none in the production ledger; `20261008090000_relationship_gist_staging_fixtures.sql` is stage-specific and must not be blindly promoted. A reader-only slice is not yet proven independent. |
+| **Membership, Sparks and purchases** — membership synchronization, wallet/store and RevenueCat webhook hardening. | Selected membership foundation and inbox migrations, webhooks/public config, environment-specific RevenueCat products, entitlements and store credentials. Both selected IDs are in staging and absent from production's ledger. Financial flows need explicit purchase/restore/idempotency verification. |
+| **Native, configuration and release holds** — iOS lifecycle/notification extension and dependency updates; Connect/Live access and provider hold. | Package/lockfile/native config, actual signing and store build identities, production-mode clean installs/upgrades, direct links, background launch and network-egress checks on both platforms. JS exports and local mocks are not signed-device proof. |
+
+The four 1.1.1-only commits cover dating retry eligibility, two offline recovery/UI changes and liveness camera options. The selected candidate passed six local comparisons for selected liveness/eligibility/offline surfaces, but the exact installed build/OTA and complete behavior equivalence remain unverified. Preserve or reconcile these changes rather than silently dropping them.
+
+## Read-only environment evidence
+
+On 25 November, metadata-only queries to the two named projects returned:
+
+| Selected migration group | Production ledger | Staging ledger |
+| --- | ---: | ---: |
+| November Chat/push candidates | 0/20 | 0/20 |
+| Onboarding v2 | 0/2 | 2/2 |
+| Profile-media/guard sample | 0/10 | 10/10 |
+| Shared offline receipts | 0/1 | 1/1 |
+| Dating eligibility | 1/1 | 1/1 |
+| Album cancellation | 0/1 | 1/1 |
+| Expression delivery | 0/3 | 3/3 |
+| Phone verification/deletion | 0/3 | 3/3 |
+| Circle reach | 0/8 | 8/8 |
+| Circle media | 0/5 | 5/5 |
+| Gist sample | 0/12 | 12/12 |
+| Membership/webhook sample | 0/2 | 2/2 |
+| Recommendation rotation | 8/8 | 8/8 |
+| Handle lifecycle | 1/1 | 1/1 |
+
+These are **selected IDs**, not an exhaustive dependency list. The Gist count includes one explicitly staging-only fixture, so absence in production is expected. A ledger entry does not prove effective schema, function body or current behavior; a missing entry does not rule out manual application. Reconcile schema, grants, configuration and exact artifact digests before any change. The IDs behind each group are recorded in the linked rollout documents or source commit and listed in the [supplemental ID manifest](betweener-1-2-0-fix-inventory-ids.json).
+
+Production exposed the legacy push RPC but not the v2, Chat generation, mutation-page or service route-state functions in this named-function check. Staging exposed both push function signatures but not the selected Chat functions. Effective grants and execution behavior were not tested by this signature check. Current Edge metadata lists production `push-notifications` v76, `chat-attachment-finalize` v35, `chat-attachment-consume` v21 and `private-message-guard-send` v10; staging lists v30, v63, v39 and v43 respectively. Staging metadata differs from older retained v29/v62/v38/v42 records: refresh the exact artifact/version evidence rather than infer when or why it changed. Gateway JWT settings are not a delivery-mode test. No application records, provider requests or hosted changes were made.
+
+## Decision and next step
+
+**Decision:** prepare the full requested non-Connect/Live release, starting with compatibility and safety work; do not release the present candidate, select a smaller package, merge environments or disable normal push based on this inventory. Preserve 1.1.1 compatibility throughout. The smaller option is a fallback only if a reviewed fix-by-fix comparison and an explicit product decision justify it.
+
+**Next step:** build a fresh, production-shaped local rehearsal for the 18-file Chat chain and its named inherited prerequisites, using PostgreSQL 17 if available. Exercise the recorded 1.1.1 contracts and the 1.2.0 candidate together: login, send, photo/album/view-once, receipts, account deletion and existing push registration/delivery. Develop and test a versioned push coexistence design and the stale-worker-handoff repair without treating unverified legacy destinations as verified. Identify each exact missing migration and Edge artifact, compatibility failure, staged hold, forward-repair control and unresolved issuer/device proof. If PostgreSQL 17 or real provider/device evidence is unavailable, state the exact limitation and continue independent local work. No staging or production writes, OTA, build publication or provider sends are included.
+
+Local evidence already obtained includes 235 candidate Chat checks, 39 notification/push checks, 510/510 React Native tests and 3,024/3,044 Node tests; the latter **failed 20 Connect-related checks**, so the full Node suite did not pass. These numbers do not establish hosted compatibility, signed-binary behavior or device delivery. A local PostgreSQL 16 guarded-writer experiment preserved ownership in selected concurrent cases but kept old tokens quarantined; a mocked worker test exposed stale handoff. No release gate is inferred from them.

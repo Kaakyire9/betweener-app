@@ -1,0 +1,432 @@
+{
+  "document": "Betweener Chat 1.2.0 staging maintenance candidate delta",
+  "target": "xsgzxadwuxuziubglvps",
+  "scope": "Local implementation and verification only; all hosted approvals remain separate",
+  "baselineGitHead": "efc49b4d058de10e49955975fb8dfa9b871858a3",
+  "retainedBaseManifest": {
+    "path": "docs/releases/betweener-1-2-0-chat-six-edge-artifact-manifest.json",
+    "sha256": "1cd4fcf33871aec1fa15032b82026ac7a764ce138cc7de302fa8e6e9faa0b65b",
+    "bytes": 118490
+  },
+  "retainedExecutionManifest": {
+    "path": ".tmp/chat-120-staging-approval-preparation/execution-manifest.json",
+    "sha256": "1a4ed763e193201edf7bf3ec0e50cd30e1cea9c5514f43d7d560ace33b7ea026",
+    "bytes": 28157
+  },
+  "frozenMigrationsVerified": 20,
+  "retainedOriginalEszipsVerified": 6,
+  "retainedDrEvidenceVerified": 859,
+  "sqlBootstrap": {
+    "path": "supabase/operations/chat-maintenance-bootstrap.sql",
+    "sha256": "7a1e5d907f74790a158c1b2240fe9aa38cd9f447473b956daecbbc9a56b34317",
+    "bytes": 11309
+  },
+  "nativeBootstrap": {
+    "source": {
+      "path": "supabase/operations/chat-maintenance-edge-hold/index.ts",
+      "sha256": "53d909afc5bcbab1f3e7dd9c7ebb3f9fbe698c10bf96854ed59e6495aa3eb19c",
+      "bytes": 1633
+    },
+    "artifact": {
+      "path": ".tmp/chat-120-maintenance-bootstrap-edge/release/chat-maintenance-edge-hold-a1625b24ba226e6d6d46bcb5d5ae83bb7c94c7ae50f511b672b617764784e7e9.eszip",
+      "sha256": "a1625b24ba226e6d6d46bcb5d5ae83bb7c94c7ae50f511b672b617764784e7e9",
+      "bytes": 4661
+    },
+    "receipt": {
+      "path": ".tmp/chat-120-maintenance-bootstrap-edge/artifact-verification.json",
+      "sha256": "85bf5e5160a4e33392f73645a328a61210dff16e903381a667f1becf6230f66c",
+      "bytes": 1480
+    },
+    "exactSlugs": [
+      "private-message-guard-send",
+      "chat-attachment-finalize",
+      "chat-attachment-consume"
+    ],
+    "intendedVerifyJwt": true,
+    "ordering": "Separately approved before Phase A; replace with the specialized candidate bundles under Phase B only",
+    "rollback": "Verified compatible incumbent bytes or retain held and complete compatible forward repair; no immutable fallback yet"
+  },
+  "wrappedFrozenMigrationOrdinals": [
+    1,
+    7
+  ],
+  "wrappedMigrationContract": "Preserve exact M1/M7 body bytes, bind special commands and ledger to one transaction for each",
+  "phaseBEffectiveArtifacts": [
+    {
+      "order": 1,
+      "slug": "private-message-guard-send",
+      "intendedVerifyJwt": true,
+      "requiredCandidateMigrationIds": [
+        "20261119122000",
+        "20261119123000",
+        "20261121100000",
+        "20261121102000",
+        "20261121103000"
+      ],
+      "retainedBaselineBundle": {
+        "path": ".tmp/chat-120-edge-artifacts/release/private-message-guard-send-dbfe01f0bb7c4790fdf3572f890225588063ac280db169be003d2de6528243af.eszip",
+        "sha256": "dbfe01f0bb7c4790fdf3572f890225588063ac280db169be003d2de6528243af",
+        "bytes": 489626
+      },
+      "artifact": {
+        "path": ".tmp/chat-120-maintenance-edge/release/private-message-guard-send-6a901af8ea0d6abf74125666ee1bc8a6abad5f71f7391f47b30064a7b7424181.eszip",
+        "sha256": "6a901af8ea0d6abf74125666ee1bc8a6abad5f71f7391f47b30064a7b7424181",
+        "bytes": 496813
+      },
+      "sourceGraphSha256": "a2cf5b7dd94e90f2ba0f1ac170ceb14817566302a27b83f4b71cc7e6865ad863",
+      "resolvedFiles": [
+        {
+          "path": "supabase/functions/_shared/chat-maintenance-route-gate.ts",
+          "sha256": "e9865553c9588b6dbb50934c43064dfaeb4abe05a9c7eb11e91b9f100f690ddb",
+          "bytes": 2515
+        },
+        {
+          "path": "supabase/functions/_shared/chat-recovery-route-gate.ts",
+          "sha256": "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d",
+          "bytes": 3742
+        },
+        {
+          "path": "supabase/functions/_shared/content-safety.ts",
+          "sha256": "78d510e584c4c9cd5579925d4b5b4a82f95da1f87498323e5712756dd50e61ed",
+          "bytes": 21873
+        },
+        {
+          "path": "supabase/functions/_shared/cors.ts",
+          "sha256": "2b7f755ddc2f0e3a17f70694541f1760b43513f133a0bef2cbc9db6938e2bc2b",
+          "bytes": 298
+        },
+        {
+          "path": "supabase/functions/_shared/profile-guard-policy.ts",
+          "sha256": "1e103fb973d9c514cf5db00d62754149727adac13c95d467e544ebfaace09bf2",
+          "bytes": 9137
+        },
+        {
+          "path": "supabase/functions/_shared/supabase-admin-key.ts",
+          "sha256": "326dfe3df009483cc38828b48902fe4fc074262760a68d813c60b49edeaebacc",
+          "bytes": 2463
+        },
+        {
+          "path": "supabase/functions/_shared/supabase-public-key.ts",
+          "sha256": "9ce797d773cc4a552679ab1201de67ea1a1f8ada8079a0c143c406b939048b85",
+          "bytes": 1704
+        },
+        {
+          "path": "supabase/functions/private-message-guard-send/index.ts",
+          "sha256": "3f1e84df83e238782c393dbece1def74a1d2b83f7c1d17af691f2ce203426246",
+          "bytes": 11866
+        }
+      ],
+      "cacheLockSha256": "42c168007fe89baf3b299e3669fd8acd3ce385f39aaf18cb92b0ac8a3eb8b0ca",
+      "packagerImage": "sha256:ad45164b7548bf5820ed7be714789c17ac2865edce79a09cfb4c3756c3d365a8",
+      "packageOverlaySha256": "7d9769c40a5fa631d708a859328695885f16e79e6a7c78d41ef8127073d8affa",
+      "reproducibility": "two identical byte hashes"
+    },
+    {
+      "order": 2,
+      "slug": "chat-attachment-finalize",
+      "intendedVerifyJwt": true,
+      "requiredCandidateMigrationIds": [
+        "20261119121000",
+        "20261119122000",
+        "20261119125000",
+        "20261119130000",
+        "20261119131000",
+        "20261121100000",
+        "20261121102000",
+        "20261121103000"
+      ],
+      "retainedBaselineBundle": {
+        "path": ".tmp/chat-120-edge-artifacts/release/chat-attachment-finalize-6d051d8653b8efa9e4b9088d53c367124f33a1c9f6b1700bedc6e3667a1fffb9.eszip",
+        "sha256": "6d051d8653b8efa9e4b9088d53c367124f33a1c9f6b1700bedc6e3667a1fffb9",
+        "bytes": 935590
+      },
+      "artifact": {
+        "path": ".tmp/chat-120-maintenance-edge/release/chat-attachment-finalize-2d47d435ee0aebf397cc459bc1d09baa637358e3c1bcac94fc96fe377a4f7a9f.eszip",
+        "sha256": "2d47d435ee0aebf397cc459bc1d09baa637358e3c1bcac94fc96fe377a4f7a9f",
+        "bytes": 943100
+      },
+      "sourceGraphSha256": "ec222d9a7ebb4bb92cf7ae0ca4c486ea973bba1ce2c2e2aea7708dfabc0292b7",
+      "resolvedFiles": [
+        {
+          "path": "supabase/functions/_shared/chat-maintenance-route-gate.ts",
+          "sha256": "e9865553c9588b6dbb50934c43064dfaeb4abe05a9c7eb11e91b9f100f690ddb",
+          "bytes": 2515
+        },
+        {
+          "path": "supabase/functions/_shared/chat-recovery-route-gate.ts",
+          "sha256": "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d",
+          "bytes": 3742
+        },
+        {
+          "path": "supabase/functions/_shared/content-safety-retry.ts",
+          "sha256": "efb714892fd172f20384b9dbf9dfce89137ed4155b91d9e50bf1b7669c1310e4",
+          "bytes": 2120
+        },
+        {
+          "path": "supabase/functions/_shared/content-safety.ts",
+          "sha256": "78d510e584c4c9cd5579925d4b5b4a82f95da1f87498323e5712756dd50e61ed",
+          "bytes": 21873
+        },
+        {
+          "path": "supabase/functions/_shared/cors.ts",
+          "sha256": "2b7f755ddc2f0e3a17f70694541f1760b43513f133a0bef2cbc9db6938e2bc2b",
+          "bytes": 298
+        },
+        {
+          "path": "supabase/functions/_shared/immutable-media-publication.ts",
+          "sha256": "beb3c428a2e395aa044a7a3893031f1c1a280b04b5c1c579cc1a5dce4427ebf7",
+          "bytes": 1913
+        },
+        {
+          "path": "supabase/functions/_shared/media-extracted-text-policy.ts",
+          "sha256": "1322e29227040b7d20bda2ca0f698ff2ba1e0ff9670fdd1a17e687869922d66a",
+          "bytes": 3477
+        },
+        {
+          "path": "supabase/functions/_shared/profile-guard-policy.ts",
+          "sha256": "1e103fb973d9c514cf5db00d62754149727adac13c95d467e544ebfaace09bf2",
+          "bytes": 9137
+        },
+        {
+          "path": "supabase/functions/_shared/qr-decoder.ts",
+          "sha256": "6d375f1f54b7ad5604a019cd25705521ca363252c0eb3867df4a9871aeea9371",
+          "bytes": 4600
+        },
+        {
+          "path": "supabase/functions/_shared/supabase-admin-key.ts",
+          "sha256": "326dfe3df009483cc38828b48902fe4fc074262760a68d813c60b49edeaebacc",
+          "bytes": 2463
+        },
+        {
+          "path": "supabase/functions/_shared/supabase-public-key.ts",
+          "sha256": "9ce797d773cc4a552679ab1201de67ea1a1f8ada8079a0c143c406b939048b85",
+          "bytes": 1704
+        },
+        {
+          "path": "supabase/functions/chat-attachment-finalize/index.ts",
+          "sha256": "af709e64ec5924808beeef9c43717e197ce9bad8fd1e8149ddcacad91ffb8ce3",
+          "bytes": 155052
+        }
+      ],
+      "cacheLockSha256": "42c168007fe89baf3b299e3669fd8acd3ce385f39aaf18cb92b0ac8a3eb8b0ca",
+      "packagerImage": "sha256:ad45164b7548bf5820ed7be714789c17ac2865edce79a09cfb4c3756c3d365a8",
+      "packageOverlaySha256": "4a469dd64b79b1686dcc4e8d4dcf9137b2fecd9a87fad1825fc4f742ea24d031",
+      "reproducibility": "two identical byte hashes"
+    },
+    {
+      "order": 3,
+      "slug": "chat-attachment-consume",
+      "intendedVerifyJwt": true,
+      "requiredCandidateMigrationIds": [
+        "20261119121000",
+        "20261121091000",
+        "20261121100000",
+        "20261121101000",
+        "20261121102000",
+        "20261121103000"
+      ],
+      "retainedBaselineBundle": {
+        "path": ".tmp/chat-120-edge-artifacts/release/chat-attachment-consume-0138ea9cb4afc3cca4a4b5df52b6f381bb9bdad0b8bd526f6157ce244d582710.eszip",
+        "sha256": "0138ea9cb4afc3cca4a4b5df52b6f381bb9bdad0b8bd526f6157ce244d582710",
+        "bytes": 411082
+      },
+      "artifact": {
+        "path": ".tmp/chat-120-maintenance-edge/release/chat-attachment-consume-d20a9a5f0dec89a6c4e02ff51e48a4dc1a5ee477015c5d1bf76f8797088cb3f1.eszip",
+        "sha256": "d20a9a5f0dec89a6c4e02ff51e48a4dc1a5ee477015c5d1bf76f8797088cb3f1",
+        "bytes": 418706
+      },
+      "sourceGraphSha256": "2d58fb62248a393515587a4a4efad2df89701ea58011e7cbdfe82f1e931cab19",
+      "resolvedFiles": [
+        {
+          "path": "supabase/functions/_shared/chat-maintenance-route-gate.ts",
+          "sha256": "e9865553c9588b6dbb50934c43064dfaeb4abe05a9c7eb11e91b9f100f690ddb",
+          "bytes": 2515
+        },
+        {
+          "path": "supabase/functions/_shared/chat-recovered-media-handler.ts",
+          "sha256": "4ce637c0e82d432f13a5a94abd48fb74732aaf5337532159225bd2afe7aa42d2",
+          "bytes": 5437
+        },
+        {
+          "path": "supabase/functions/_shared/chat-recovery-route-gate.ts",
+          "sha256": "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d",
+          "bytes": 3742
+        },
+        {
+          "path": "supabase/functions/_shared/cors.ts",
+          "sha256": "2b7f755ddc2f0e3a17f70694541f1760b43513f133a0bef2cbc9db6938e2bc2b",
+          "bytes": 298
+        },
+        {
+          "path": "supabase/functions/_shared/supabase-admin-key.ts",
+          "sha256": "326dfe3df009483cc38828b48902fe4fc074262760a68d813c60b49edeaebacc",
+          "bytes": 2463
+        },
+        {
+          "path": "supabase/functions/_shared/supabase-public-key.ts",
+          "sha256": "9ce797d773cc4a552679ab1201de67ea1a1f8ada8079a0c143c406b939048b85",
+          "bytes": 1704
+        },
+        {
+          "path": "supabase/functions/chat-attachment-consume/index.ts",
+          "sha256": "b1a4c74cad3b51a9060fcac69794aee6f8ad45ec55e15b0500f9d2b38802d769",
+          "bytes": 6205
+        }
+      ],
+      "cacheLockSha256": "42c168007fe89baf3b299e3669fd8acd3ce385f39aaf18cb92b0ac8a3eb8b0ca",
+      "packagerImage": "sha256:ad45164b7548bf5820ed7be714789c17ac2865edce79a09cfb4c3756c3d365a8",
+      "packageOverlaySha256": "dbf810ca0224e013f7de7081deb1e7e9855cd69f6f38155d16be4d5b14c7727a",
+      "reproducibility": "two identical byte hashes"
+    },
+    {
+      "order": 4,
+      "slug": "moderation-evidence-retention",
+      "intendedVerifyJwt": false,
+      "requiredCandidateMigrationIds": [
+        "20261119130000",
+        "20261119131000",
+        "20261121100000",
+        "20261121102000",
+        "20261121103000"
+      ],
+      "retainedBaselineBundle": {
+        "path": ".tmp/chat-120-edge-artifacts/release/moderation-evidence-retention-38a4f5b4bb8cdf7b5c68040bec608eb730603613d5df519c074db3f6246270cc.eszip",
+        "sha256": "38a4f5b4bb8cdf7b5c68040bec608eb730603613d5df519c074db3f6246270cc",
+        "bytes": 397581
+      },
+      "artifact": {
+        "path": ".tmp/chat-120-edge-artifacts/release/moderation-evidence-retention-38a4f5b4bb8cdf7b5c68040bec608eb730603613d5df519c074db3f6246270cc.eszip",
+        "sha256": "38a4f5b4bb8cdf7b5c68040bec608eb730603613d5df519c074db3f6246270cc",
+        "bytes": 397581
+      },
+      "sourceGraphSha256": "ecb4f344f7da51051409459b89bbd75a89c84f111e8d1db20b8909fbdb92233c"
+    },
+    {
+      "order": 5,
+      "slug": "push-notifications",
+      "intendedVerifyJwt": false,
+      "requiredCandidateMigrationIds": [
+        "20261119124000",
+        "20261119126000",
+        "20261121100000",
+        "20261121102000",
+        "20261121103000",
+        "20261121225121",
+        "20261121231746"
+      ],
+      "retainedBaselineBundle": {
+        "path": ".tmp/chat-120-edge-artifacts/release/push-notifications-80272fb438d329a1aea0aaba8fde2edacf21ca299253012b7739fd8db866717a.eszip",
+        "sha256": "80272fb438d329a1aea0aaba8fde2edacf21ca299253012b7739fd8db866717a",
+        "bytes": 490139
+      },
+      "artifact": {
+        "path": ".tmp/chat-120-edge-artifacts/release/push-notifications-80272fb438d329a1aea0aaba8fde2edacf21ca299253012b7739fd8db866717a.eszip",
+        "sha256": "80272fb438d329a1aea0aaba8fde2edacf21ca299253012b7739fd8db866717a",
+        "bytes": 490139
+      },
+      "sourceGraphSha256": "7689efe98eb5ba9f9e98365512bd4e90890605c31e8155df47077bc3c59280c9"
+    },
+    {
+      "order": 6,
+      "slug": "chat-attachment-retention",
+      "intendedVerifyJwt": true,
+      "requiredCandidateMigrationIds": [
+        "20261119121000",
+        "20261119125000",
+        "20261119130000",
+        "20261119131000",
+        "20261121100000",
+        "20261121102000",
+        "20261121103000"
+      ],
+      "retainedBaselineBundle": {
+        "path": ".tmp/chat-120-edge-artifacts/release/chat-attachment-retention-0ab6ce00409644117e016327379dd8faccf0a7b22408dc5b3d83793282e5b2cd.eszip",
+        "sha256": "0ab6ce00409644117e016327379dd8faccf0a7b22408dc5b3d83793282e5b2cd",
+        "bytes": 393535
+      },
+      "artifact": {
+        "path": ".tmp/chat-120-edge-artifacts/release/chat-attachment-retention-0ab6ce00409644117e016327379dd8faccf0a7b22408dc5b3d83793282e5b2cd.eszip",
+        "sha256": "0ab6ce00409644117e016327379dd8faccf0a7b22408dc5b3d83793282e5b2cd",
+        "bytes": 393535
+      },
+      "sourceGraphSha256": "3dddd069fae81c2baebc9075a54bd2814579f26a2648cfcf0e092e383503471a"
+    }
+  ],
+  "resolvedGraphDigestMethod": "For rebuilt entries SHA-256 over JSON serialization of path-sorted file fingerprint records",
+  "edgePackagingReceipt": {
+    "path": ".tmp/chat-120-maintenance-edge/artifact-verification.json",
+    "sha256": "7adceac2f1fb010165ec75b1d50fb0e65124f475381383797f5a322ce8561b44",
+    "bytes": 3079
+  },
+  "changedClientInputs": [
+    {
+      "path": "lib/chat/chat-maintenance.ts",
+      "sha256": "f93e77e4b22fe149952447a8a7e68841a65592682e7858c8a5893b0d94321630",
+      "bytes": 2399
+    },
+    {
+      "path": "lib/chat/outbox/chat-outbox-service.ts",
+      "sha256": "02538f0f0462a65b736df8fa36e1d7352e275eedd0ea56e3bc0060f991d6cbe5",
+      "bytes": 118979
+    },
+    {
+      "path": "lib/chat/local/chat-repository.ts",
+      "sha256": "65d705de3b99144a3041bd3c4839f94bdfbb1c152c399a8f451018b7ec700f06",
+      "bytes": 141806
+    },
+    {
+      "path": "lib/chat/transfer/chat-upload-transport.ts",
+      "sha256": "cdc154e27b7457592db326aa58e4ccefda03758f0f6aa0e6df8413436f7450e6",
+      "bytes": 13622
+    },
+    {
+      "path": "lib/chat/attachments/view-once-pre-encryption-service.ts",
+      "sha256": "1916a517584a3232b244290fa561261a7ef274625351bacca2adf95a1d510613",
+      "bytes": 3973
+    },
+    {
+      "path": "lib/offline/mutation-queue.ts",
+      "sha256": "520250cc95d24f455fe69d8218dbb267eb61d4daddb303ae701808edc9f7b7db",
+      "bytes": 115007
+    }
+  ],
+  "relevantChangedFixtures": [
+    {
+      "path": "scripts/test-chat-maintenance-hold-local.cjs",
+      "sha256": "bc86c254357fa59aca3690b55ecba4e287c53cdbb31922228d3be68689f1fae4",
+      "bytes": 14826
+    },
+    {
+      "path": "__tests__/chat-message-integrity.regression.test.cjs",
+      "sha256": "130bfaa5692c4256c3745ca7d5cb705dcc7e3ef77137ea4789211bae7c314684",
+      "bytes": 132113
+    },
+    {
+      "path": "__tests__/chat-upload-transport-m14.regression.test.cjs",
+      "sha256": "501f144a48a4c0f761e7a1e5a20bab29f03794235e5087f0710d7f5c16e1f749",
+      "bytes": 11144
+    },
+    {
+      "path": "__tests__/chat-maintenance-mutation-queue.regression.test.cjs",
+      "sha256": "934cf15146bee723e395adf705c1e39a1ea04bc44069e816f6e524c6ac890721",
+      "bytes": 4829
+    },
+    {
+      "path": "__tests__/chat-dr2-edge-route-enforcement.regression.test.cjs",
+      "sha256": "b2b4a794c0a19f2618506bd398533427839316e360d998e74ec2ee59754cf010",
+      "bytes": 23390
+    },
+    {
+      "path": "__tests__/chat-photo-finalizer-compatibility.regression.test.cjs",
+      "sha256": "fbac6980a8edf099c137b21e95cf5d5ab58548dd10b3e61b80b79098c735c3c5",
+      "bytes": 31578
+    },
+    {
+      "path": "__tests__/chat-maintenance-bootstrap-edge.regression.test.cjs",
+      "sha256": "30c3f69a80cb9292ed9d747e795d1a0499aebee543908953abd460fd719d1fd8",
+      "bytes": 2873
+    }
+  ],
+  "uploadAttestation": "Record exact upload bytes/hash/size, deployment ID, stage target, slug and JWT mode; no upload occurred",
+  "hostedMaintenanceReady": false
+}

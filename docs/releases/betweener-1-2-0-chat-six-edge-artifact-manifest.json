@@ -1,0 +1,2493 @@
+{
+  "release": "Betweener Chat 1.2.0",
+  "stagingProjectRef": "xsgzxadwuxuziubglvps",
+  "createdUtc": "2026-11-22T01:30:22.451Z",
+  "readiness": "BLOCKED",
+  "branch": "feature/betweener-live",
+  "head": "efc49b4d058de10e49955975fb8dfa9b871858a3",
+  "frozenCandidateManifestSha256": "635988cf9152c235efbac72fb128f80ae5bf2beca0a4d63022888d5bf01b5d4c",
+  "frozenMigrations": [
+    {
+      "path": "supabase/migrations/20261119120000_chat_conversation_authority.sql",
+      "sha256": "cf60791b2b0c9a398d20aa27bf380e0a94922a40eee70b64977534ddf6215612"
+    },
+    {
+      "path": "supabase/migrations/20261119121000_chat_attachment_authority.sql",
+      "sha256": "0444793dc1a6594eab79217db062f1789bbb2df1d55023be7aac6275824aad69"
+    },
+    {
+      "path": "supabase/migrations/20261119122000_chat_relationship_authority.sql",
+      "sha256": "e237cfec4892da20be961c09f2e05f8e8373bb6e45477dce0213c25a43e90b42"
+    },
+    {
+      "path": "supabase/migrations/20261119123000_chat_message_write_authority.sql",
+      "sha256": "6683bd14a72f2eb74137294a3e023bf8c6ce177593bbce040412a2e2f62712fa"
+    },
+    {
+      "path": "supabase/migrations/20261119124000_chat_canonical_receipts.sql",
+      "sha256": "6c3fa2abb77ae57474a1f4607879569ffeba45239d3ae9fead3421f9f66b7adb"
+    },
+    {
+      "path": "supabase/migrations/20261119125000_chat_media_publication_recovery.sql",
+      "sha256": "51c8adb3b78dfd503f11610651a81c4320dbfacb406799578a6940d0e7b676c3"
+    },
+    {
+      "path": "supabase/migrations/20261119126000_chat_mutation_feed.sql",
+      "sha256": "db34eab8c0badde4ead7f7d8cb81bccc602ba5f01a9b45a6728a6dd60f791392"
+    },
+    {
+      "path": "supabase/migrations/20261119130000_chat_media_terminal_outcome_authority.sql",
+      "sha256": "b359a3f4828312dae4ac9234340467cec74a1779d2bcd5df383896d7d9b37186"
+    },
+    {
+      "path": "supabase/migrations/20261119131000_chat_terminal_decision_retention.sql",
+      "sha256": "eecc0ae9a0cc7fe533eae23f9d844539260d59ba343dabf7e1a5281a84614d95"
+    },
+    {
+      "path": "supabase/migrations/20261120215258_chat_recovery_generation.sql",
+      "sha256": "5e152841b007ef031f3e6fc2692b3980c6b561834441f55230602bbd38ff9f7e"
+    },
+    {
+      "path": "supabase/migrations/20261120232814_chat_authorized_recovery_contract.sql",
+      "sha256": "c29e355bf6fc114f827a1ecc6ee417c4cce801de6f2c07c6b2b221c545f1bedf"
+    },
+    {
+      "path": "supabase/migrations/20261120235124_chat_recovery_mobile_live.sql",
+      "sha256": "fdc7fdf468bddc3c4fd7dbc3a89992068a7047f1acea073094c3d985c5b90a89"
+    },
+    {
+      "path": "supabase/migrations/20261121090000_chat_dr1_recovered_projection.sql",
+      "sha256": "cdc3f3525b8bbf691bbf1f19d9a94ada7744a2e0cd140e021a647a2749897760"
+    },
+    {
+      "path": "supabase/migrations/20261121091000_chat_dr1_recovered_media_authority.sql",
+      "sha256": "fc06574da9be64d48200fec33637ab09a4113aaed316f8346f0feb53a3acbeeb"
+    },
+    {
+      "path": "supabase/migrations/20261121100000_chat_dr2_controlled_activation.sql",
+      "sha256": "be4771125d4684ff1c8474658f287ae9ade3578f7494f30eda8c386a606fecb8"
+    },
+    {
+      "path": "supabase/migrations/20261121101000_chat_dr2_permit_renewal.sql",
+      "sha256": "277ef0afe12239092535d6a12788be2563b0b4ed9898c934e76ede59b3d49e16"
+    },
+    {
+      "path": "supabase/migrations/20261121102000_chat_dr2_transport_enforcement.sql",
+      "sha256": "fa455fa65682d4c9ec5b6b5884074034bb0b1b6f8bdcd80880162f9f0d6ecdda"
+    },
+    {
+      "path": "supabase/migrations/20261121103000_chat_dr2a_privileged_containment.sql",
+      "sha256": "ae5562c38cc5e6372b74b1fd89076b26c4651127901c5547b35c84cae9572dd6"
+    },
+    {
+      "path": "supabase/migrations/20261121225121_chat_push_provenance_authority.sql",
+      "sha256": "9a96b021b12cd5881bd32ef38e27425829633531accdce50224533e47d4aef61"
+    },
+    {
+      "sha256": "9a22041400a5369266c8962334b0d585c8144407cd9035b697bb241e56906cf2",
+      "path": "supabase/migrations/20261121231746_chat_staging_push_pilot.sql"
+    }
+  ],
+  "preservedDrFilesVerified": 859,
+  "packager": {
+    "image": "public.ecr.aws/supabase/edge-runtime:v1.77.4",
+    "imageId": "sha256:ad45164b7548bf5820ed7be714789c17ac2865edce79a09cfb4c3756c3d365a8",
+    "embeddedDeno": "2.1.4",
+    "nativeCheckDeno": "2.5.4",
+    "network": "none",
+    "imagePull": "never",
+    "checksum": "sha256",
+    "configuration": "Verified captured response bytes through scratch deno.json resolution overlays, with original inputs frozen",
+    "releaseLockSha256": "42c168007fe89baf3b299e3669fd8acd3ce385f39aaf18cb92b0ac8a3eb8b0ca",
+    "captureUserAgent": "Deno/2.1.4 (variant; SupabaseEdgeRuntime/1.77.4)"
+  },
+  "dependencyResolutionNotes": {
+    "pinnedOfflineRedirects": {
+      "https://esm.sh/iceberg-js@%5E0.8.1?target=denonext": {
+        "to": "https://esm.sh/iceberg-js@0.8.1",
+        "parent": "https://esm.sh/@supabase/storage-js@2.110.7/denonext/storage-js.mjs",
+        "exactNpmVersion": "0.8.1",
+        "historicalNpmLockSha256": "78b4693cef8284730250f6eb496810103be44a9b44d3d274b1d41b91771977ee",
+        "npmIntegrity": "sha512-1dhVQZXhcHje7798IVM+xoo/1ZdVfzOMIc8/rgVSijRK38EDqOJoGula9N/8ZI5RD8QTxNQtK/Gozpr+qUqRRA==",
+        "scope": "Explicit packaging-only resolution from retained npm lock. Prior CDN redirect unverified."
+      }
+    },
+    "optionalRuntimeImports": [
+      {
+        "specifier": "https://esm.sh/@supabase/supabase-js@2.110.7/denonext/supabase-js.mjs",
+        "module": "@opentelemetry/api",
+        "disposition": "Upstream optional lazy import catches failure and returns null. No telemetry package added."
+      }
+    ],
+    "historicalCdnBundleParity": "NOT VERIFIED"
+  },
+  "verification": {
+    "handlerRegressionsPassed": 98,
+    "nativeDenoLintFindings": 14,
+    "offlineNodeEslint": "exit 0, eight warnings",
+    "checkEvidence": ".tmp/chat-120-edge-artifacts/edge-checks/deno-check-canonical-receipt.json",
+    "unbundleEvidence": ".tmp/chat-120-edge-artifacts/unbundle-disposable/receipt.json"
+  },
+  "stageUserJwtCompatibility": "NOT VERIFIED; preserve intended gateway modes and get redacted issuer and signing-key-class match",
+  "uploadAttestationRequired": "Hash actual upload bytes and record exact project, slug, runtime/dependency manifest, verified configuration and returned deployment ID. If a remote builder regenerates bytes, require an immutable digest for resulting bundle and identity mapping or keep held.",
+  "providerSpendUsd": 0,
+  "hostedSupabaseOperations": 0,
+  "functions": [
+    {
+      "slug": "private-message-guard-send",
+      "type": "core",
+      "retainedStage": "v42/JWT on",
+      "sourceGraphSha256": "35ae1a2b56eaa54aa9892517efa66087a839e34d84543650f53335a2f1b48e51",
+      "entry": "supabase/functions/private-message-guard-send/index.ts",
+      "files": {
+        "supabase/functions/_shared/chat-recovery-route-gate.ts": {
+          "sha256": "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d",
+          "imports": []
+        },
+        "supabase/functions/_shared/content-safety.ts": {
+          "sha256": "78d510e584c4c9cd5579925d4b5b4a82f95da1f87498323e5712756dd50e61ed",
+          "imports": [
+            "./profile-guard-policy.ts"
+          ]
+        },
+        "supabase/functions/_shared/cors.ts": {
+          "sha256": "2b7f755ddc2f0e3a17f70694541f1760b43513f133a0bef2cbc9db6938e2bc2b",
+          "imports": []
+        },
+        "supabase/functions/_shared/profile-guard-policy.ts": {
+          "sha256": "1e103fb973d9c514cf5db00d62754149727adac13c95d467e544ebfaace09bf2",
+          "imports": []
+        },
+        "supabase/functions/_shared/supabase-admin-key.ts": {
+          "sha256": "326dfe3df009483cc38828b48902fe4fc074262760a68d813c60b49edeaebacc",
+          "imports": []
+        },
+        "supabase/functions/_shared/supabase-public-key.ts": {
+          "sha256": "9ce797d773cc4a552679ab1201de67ea1a1f8ada8079a0c143c406b939048b85",
+          "imports": []
+        },
+        "supabase/functions/private-message-guard-send/index.ts": {
+          "sha256": "be432073909fffc2acb8bf7aea0c3847819560f89ff8b59a4bcaa40343ef83dd",
+          "imports": [
+            "../_shared/chat-recovery-route-gate.ts",
+            "../_shared/content-safety.ts",
+            "../_shared/cors.ts",
+            "../_shared/supabase-admin-key.ts",
+            "../_shared/supabase-public-key.ts",
+            "https://deno.land/std@0.168.0/http/server.ts",
+            "https://esm.sh/@supabase/supabase-js@2.110.7"
+          ]
+        }
+      },
+      "externalImports": [
+        "https://deno.land/std@0.168.0/http/server.ts",
+        "https://esm.sh/@supabase/supabase-js@2.110.7"
+      ],
+      "configuredAliases": {
+        "supabase/functions/deno.json": {},
+        "supabase/functions/import_map.json": {
+          "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2"
+        }
+      },
+      "configuration": {
+        "supabase/config.toml": "e113e1f673951f2d9786a263bfcd4822a92e05f6b615925fad3b077b20246e5d",
+        "supabase/functions/deno.json": "412650d5cb0f3ab7d1029603ea40fe1613ff465fc68ce1c3a46790252fa4b6b9",
+        "supabase/functions/import_map.json": "97d13c14af2ae4237aaf5e0aeb340abc0f8e1e78ee323ddc4c1a1b40473c0985"
+      },
+      "verifiedCapturedDependencies": {
+        "https": [
+          {
+            "url": "https://deno.land/std@0.168.0/async/abortable.ts",
+            "sha256": "80b2ac399f142cc528f95a037a7d0e653296352d95c681e284533765961de409"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deadline.ts",
+            "sha256": "2c2deb53c7c28ca1dda7a3ad81e70508b1ebc25db52559de6b8636c9278fd41f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/debounce.ts",
+            "sha256": "60301ffb37e730cd2d6f9dadfd0ecb2a38857681bd7aaf6b0a106b06e5210a98"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deferred.ts",
+            "sha256": "77d3f84255c3627f1cc88699d8472b664d7635990d5358c4351623e098e917d6"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/delay.ts",
+            "sha256": "5a9bfba8de38840308a7a33786a0155a7f6c1f7a859558ddcec5fe06e16daf57"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mod.ts",
+            "sha256": "7809ad4bb223e40f5fdc043e5c7ca04e0e25eed35c32c3c32e28697c553fa6d9"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mux_async_iterator.ts",
+            "sha256": "770a0ff26c59f8bbbda6b703a2235f04e379f73238e8d66a087edc68c2a2c35f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/pool.ts",
+            "sha256": "6854d8cd675a74c73391c82005cbbe4cc58183bddcd1fbbd7c2bcda42b61cf69"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/retry.ts",
+            "sha256": "e8e5173623915bbc0ddc537698fa418cf875456c347eda1ed453528645b42e67"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/tee.ts",
+            "sha256": "3a47cc4e9a940904fd4341f0224907e199121c80b831faa5ec2b054c6d2eff5e"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/http/server.ts",
+            "sha256": "e99c1bee8a3f6571ee4cdeb2966efad465b8f6fe62bec1bdb59c1f007cc4d155"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/denonext/auth-js.mjs",
+            "sha256": "675563b3b57eb40e72e96b6b646acf765e27e149c2f34f97a2db073b91cfd153"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthAdminApi.d.ts",
+            "sha256": "19a5d3f42489d005a53d67ae649f9fef9bf6dd651fc3de5095996df9cbebdca9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthClient.d.ts",
+            "sha256": "cf0e07748570a1c3b096171cbfbe0acc49b6135d7d618f1ebff4ddfcced1db11"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueAdminApi.d.ts",
+            "sha256": "b5fb62bf3f804ab8da486e83c2b31ea65b4959df9d8eaf0fb505973efc8c53ee"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueClient.d.ts",
+            "sha256": "4b20209ed56e990f723f5987d133163ee6aa4ef1a6d19f94ffbb58bef1f6c9d1"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "017098a784457600a525f787e6a85b574d04c345135af3d9836d99c45db849b9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/error-codes.d.ts",
+            "sha256": "641a3bbdd7fd417d55f0af9b3b9c3b274c0bd9113a2dccb647805a6e669cd5df"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/errors.d.ts",
+            "sha256": "1aed9c841d3573303c967b1dfeec1f0943b10155ccc3f8cbaf9e0f4ab5539171"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/fetch.d.ts",
+            "sha256": "36e5e3ad0f5589e05bb7290f6e4a1798dfc6e88159fd6429d7891064b6cf0532"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/helpers.d.ts",
+            "sha256": "db1a240df8b425ab63bef74951795f712036c33317fd1aac872c3d324dcc904d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/locks.d.ts",
+            "sha256": "5282cb7115fe0f98f37c4fb31654666616df77b1955d64da2055f77ce7dbbe0d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/types.d.ts",
+            "sha256": "beeab657cc7d25e22d44ecb555a4515de8036df2dbc211ae7255d9e6533e1a72"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/ethereum.d.ts",
+            "sha256": "e5018dc354343818c5728501f5f12831d529747d2e55572ad9032c101803186d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/solana.d.ts",
+            "sha256": "126fecd2009606a76835756b3a2e83b1bcbde622f1bda04ceacf4d2c33d4742e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.d.ts",
+            "sha256": "8f94ae13c85031f6babcb511f96f15b1a32bf3d8f1c8ff562887a8dc5770f392"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.dom.d.ts",
+            "sha256": "834ec2497427b8286fec4eb3061d521e2d6f30709d9be287083782143dee1713"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.errors.d.ts",
+            "sha256": "09e6dadfe0ef533f780ed655cd178b8aaaaab892e68b546f111b315535e0eb1b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/denonext/functions-js.mjs",
+            "sha256": "5cf2a59c4bf78328d5159cb6cf988e5b014f92f97838acc1907b8f6b1a156db3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/FunctionsClient.d.ts",
+            "sha256": "cd34c98ffae9c74e409ef37b5ffa3e01b9a7674a0c5128874ccad40d139603a4"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "48e129b111f5984ce0b9360f7e150a449c7e108f506266a76c66f60b9c10284c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/types.d.ts",
+            "sha256": "3dc7011192f8700b38942a73daab85665006a6df314bd0ccde139c96cfe12634"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/denonext/phoenix.mjs",
+            "sha256": "40bd2a70829cd847848baac58e635bacd83fd62188f6624b44e2c295341004eb"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/channel.d.ts",
+            "sha256": "91dd84153ab0cd56b37dbf1e11d1fc5d4b8eaf3e33c6e9c13305eaa8f0c62502"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/constants.d.ts",
+            "sha256": "9a593a3e78e440dc371e6af28ab546c0feece343df290f51104119ddf536f5d0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/index.d.ts",
+            "sha256": "d8c3e50a3eadfda6aaf7c1ac8649dc7e48e01a1fcf378b52c82de90c90cf114e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/longpoll.d.ts",
+            "sha256": "0b052701865060b099e36cfaaf24878b87523a06140f6178e775c2242f2e0672"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/presence.d.ts",
+            "sha256": "91b0f001b2ab459eacc6716f89f90fc7e7d30bf77b750aa458da64d622d5b89f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/push.d.ts",
+            "sha256": "7d9f2a60de24cf8cc64097e608d84a7cefb523223dc73d53132a145044991843"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/serializer.d.ts",
+            "sha256": "a561dfe7465d05d6acd1bd42b7d7feb4cec3a7969a1314a54330fdd8a043a261"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/socket.d.ts",
+            "sha256": "d7e595701d3bad0c568436b015e834d13cba312889a8bb8cbcd521290a60cfa0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/timer.d.ts",
+            "sha256": "44f84527d6b089382f8888ebe7fd05aa05b6c8810de44f661e08b2a27d66a687"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/types.d.ts",
+            "sha256": "d2414b3200520cd2bbdcae5a03d8efaa6053bdbedc7fac20b069d47e796de77c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/denonext/postgrest-js.mjs",
+            "sha256": "562929bdb0bd01441ab31b54211caeef324f8d8b0b2233e70edcb54dab96052d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/dist/index.d.mts",
+            "sha256": "f5538c9a0db6fa4c0b1c9d14fa7ca13db16d0d25056616cdbbc24c65747ae6a6"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/denonext/realtime-js.mjs",
+            "sha256": "e92fecef4aafa7d49738fa1c335c478193f92dcc28e68912c69a6e108b24ef21"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeChannel.d.ts",
+            "sha256": "376a517597f01c127e0e882ac0a314c6c9f759c4ffe639a55968fee2a88c20ef"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeClient.d.ts",
+            "sha256": "4bbb64ad181e0256f1a820066860a09e015139604f32cb769c738f8c15a0e45d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePostgresFilterBuilder.d.ts",
+            "sha256": "fd55880e5226e05ca2930ebe63939e22c096fa832167bf5cc380d0dd68ea145f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePresence.d.ts",
+            "sha256": "b840436e422af6e58ec348f3017b7334d4db5725dc2b237a4d50a3dcf2ccbf9f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "99e68da84ef35dc759daf8c733d6448e5e7069edb3c93161bad645a7ebd1b1d9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/constants.d.ts",
+            "sha256": "e9c0381ac3b5903e7f482c103e5ecd3434a1b6386fd147e3650611384a048cf8"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/serializer.d.ts",
+            "sha256": "0d205fcd3908e0f73b2f19c36ce88539482979f9d1f6434e1e9a29e35010fa00"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/websocket-factory.d.ts",
+            "sha256": "c1c3abe399fd21977b5edac770e4ce0d27d89c94775df424e811729e56d7c4b3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/phoenix/types.d.ts",
+            "sha256": "959cc64f7fb3df108b2b182a7f3652157318b0a0c09ed6adca66927e0f34d901"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/denonext/storage-js.mjs",
+            "sha256": "7ba5bbdb4ea3bcdcec649d76fcc4329522e3cd5bd2fa7881f85bdc9bcc84756f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/dist/index.d.mts",
+            "sha256": "34b25bd86d9418f643be16b6945bf0375edd070ac0874936cc803f741ed3e47b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7",
+            "sha256": "271bd1acce2a284be1c9539bc960a705314a71a322a88705f0ffce88f9e7b97c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/denonext/supabase-js.mjs",
+            "sha256": "79a96eb9841c9939e760e22ddbe3892825f98d1904a56ec971ab90ff4d287d64"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/dist/index.d.mts",
+            "sha256": "ee417b665690a720cb544cd3b5c3efe8a47e5f35eaf67448157568fe056c0959"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1",
+            "sha256": "58c849d7fe2bf4eca4a84eb501e83c161a7d8c34ca1bec15a962b3bec3062633"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/denonext/iceberg-js.mjs",
+            "sha256": "d839d81a2e3966500ca2cdd0c1cb458e9608bacfc91f7bb67a69b2e878dcdb4f"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/dist/index.d.ts",
+            "sha256": "447b6a80636a59c918ed18af1019de1efa94109a086e8fd8f3d20eb9b9a6937b"
+          },
+          {
+            "url": "https://esm.sh/tslib@2.8.1/denonext/tslib.mjs",
+            "sha256": "c38da5dd6da6281964435002ce204cd586634fe3bdfb24a0ee116f48cf3292e9"
+          }
+        ],
+        "npm": [],
+        "blockers": []
+      },
+      "intendedVerifyJwt": true,
+      "requiredCandidateMigrationOrdinals": [
+        3,
+        4,
+        15,
+        17,
+        18
+      ],
+      "requiredCandidateMigrationIds": [
+        "20261119122000",
+        "20261119123000",
+        "20261121100000",
+        "20261121102000",
+        "20261121103000"
+      ],
+      "directEdgeOrder": 1,
+      "operationalHold": "Ordinary Chat admission held",
+      "bundle": {
+        "file": ".tmp/chat-120-edge-artifacts/release/private-message-guard-send-dbfe01f0bb7c4790fdf3572f890225588063ac280db169be003d2de6528243af.eszip",
+        "sha256": "dbfe01f0bb7c4790fdf3572f890225588063ac280db169be003d2de6528243af",
+        "bytes": 489626,
+        "format": "ESZIP2.3",
+        "byteIdenticalOfflineRuns": [
+          "offline-vendor-2",
+          "offline-vendor-3"
+        ],
+        "offlineUnbundleExit": 0,
+        "packagingOverlay": {
+          "file": "private-message-guard-send.deno.json",
+          "sha256": "7d9769c40a5fa631d708a859328695885f16e79e6a7c78d41ef8127073d8affa",
+          "baseConfig": "supabase/functions/deno.json",
+          "baseConfigSha256": "412650d5cb0f3ab7d1029603ea40fe1613ff465fc68ce1c3a46790252fa4b6b9"
+        },
+        "entrypointUri": "file:///app/supabase/functions/private-message-guard-send/index.ts"
+      },
+      "actualUploadSha256": null,
+      "deploymentBundleMatch": "NOT VERIFIED",
+      "fallback": "No immutable compatible stage fallback verified; continue hold",
+      "nativeDenoCheckExit": 0,
+      "nativeDenoLockedCacheCheckExit": 0
+    },
+    {
+      "slug": "chat-attachment-finalize",
+      "type": "core",
+      "retainedStage": "v62/JWT on",
+      "sourceGraphSha256": "23eb54ef120c3c126c6f4290e2f656a8266903e9681e2ead9053b5f6dd83da6a",
+      "entry": "supabase/functions/chat-attachment-finalize/index.ts",
+      "files": {
+        "supabase/functions/_shared/chat-recovery-route-gate.ts": {
+          "sha256": "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d",
+          "imports": []
+        },
+        "supabase/functions/_shared/content-safety-retry.ts": {
+          "sha256": "efb714892fd172f20384b9dbf9dfce89137ed4155b91d9e50bf1b7669c1310e4",
+          "imports": []
+        },
+        "supabase/functions/_shared/content-safety.ts": {
+          "sha256": "78d510e584c4c9cd5579925d4b5b4a82f95da1f87498323e5712756dd50e61ed",
+          "imports": [
+            "./profile-guard-policy.ts"
+          ]
+        },
+        "supabase/functions/_shared/cors.ts": {
+          "sha256": "2b7f755ddc2f0e3a17f70694541f1760b43513f133a0bef2cbc9db6938e2bc2b",
+          "imports": []
+        },
+        "supabase/functions/_shared/immutable-media-publication.ts": {
+          "sha256": "beb3c428a2e395aa044a7a3893031f1c1a280b04b5c1c579cc1a5dce4427ebf7",
+          "imports": []
+        },
+        "supabase/functions/_shared/media-extracted-text-policy.ts": {
+          "sha256": "1322e29227040b7d20bda2ca0f698ff2ba1e0ff9670fdd1a17e687869922d66a",
+          "imports": [
+            "./content-safety.ts"
+          ]
+        },
+        "supabase/functions/_shared/profile-guard-policy.ts": {
+          "sha256": "1e103fb973d9c514cf5db00d62754149727adac13c95d467e544ebfaace09bf2",
+          "imports": []
+        },
+        "supabase/functions/_shared/qr-decoder.ts": {
+          "sha256": "6d375f1f54b7ad5604a019cd25705521ca363252c0eb3867df4a9871aeea9371",
+          "imports": [
+            "fast-png",
+            "jpeg-js",
+            "jsqr"
+          ]
+        },
+        "supabase/functions/_shared/supabase-admin-key.ts": {
+          "sha256": "326dfe3df009483cc38828b48902fe4fc074262760a68d813c60b49edeaebacc",
+          "imports": []
+        },
+        "supabase/functions/_shared/supabase-public-key.ts": {
+          "sha256": "9ce797d773cc4a552679ab1201de67ea1a1f8ada8079a0c143c406b939048b85",
+          "imports": []
+        },
+        "supabase/functions/chat-attachment-finalize/index.ts": {
+          "sha256": "3e209059edc59c53a119402e6d901bdab2d4ace10b1672c2286cdc2d527b1608",
+          "imports": [
+            "../_shared/chat-recovery-route-gate.ts",
+            "../_shared/content-safety-retry.ts",
+            "../_shared/content-safety.ts",
+            "../_shared/cors.ts",
+            "../_shared/immutable-media-publication.ts",
+            "../_shared/media-extracted-text-policy.ts",
+            "../_shared/qr-decoder.ts",
+            "../_shared/supabase-admin-key.ts",
+            "../_shared/supabase-public-key.ts",
+            "https://deno.land/std@0.168.0/http/server.ts",
+            "https://esm.sh/@supabase/supabase-js@2.110.7",
+            "https://esm.sh/tweetnacl-util@0.15.1",
+            "https://esm.sh/tweetnacl@1.0.3"
+          ]
+        }
+      },
+      "externalImports": [
+        "fast-png",
+        "https://deno.land/std@0.168.0/http/server.ts",
+        "https://esm.sh/@supabase/supabase-js@2.110.7",
+        "https://esm.sh/tweetnacl-util@0.15.1",
+        "https://esm.sh/tweetnacl@1.0.3",
+        "jpeg-js",
+        "jsqr"
+      ],
+      "configuredAliases": {
+        "supabase/functions/deno.json": {},
+        "supabase/functions/import_map.json": {
+          "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2"
+        },
+        "supabase/functions/chat-attachment-finalize/deno.json": {
+          "fast-png": "npm:fast-png@8.0.0",
+          "jpeg-js": "npm:jpeg-js@0.4.4",
+          "jsqr": "npm:jsqr@1.4.0"
+        }
+      },
+      "configuration": {
+        "supabase/config.toml": "e113e1f673951f2d9786a263bfcd4822a92e05f6b615925fad3b077b20246e5d",
+        "supabase/functions/deno.json": "412650d5cb0f3ab7d1029603ea40fe1613ff465fc68ce1c3a46790252fa4b6b9",
+        "supabase/functions/import_map.json": "97d13c14af2ae4237aaf5e0aeb340abc0f8e1e78ee323ddc4c1a1b40473c0985",
+        "supabase/functions/chat-attachment-finalize/deno.json": "cc1de5447554043b65c1bf38fb1835de28480d6370d59fb7ff6d527cfb3cbb07"
+      },
+      "verifiedCapturedDependencies": {
+        "https": [
+          {
+            "url": "https://deno.land/std@0.168.0/async/abortable.ts",
+            "sha256": "80b2ac399f142cc528f95a037a7d0e653296352d95c681e284533765961de409"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deadline.ts",
+            "sha256": "2c2deb53c7c28ca1dda7a3ad81e70508b1ebc25db52559de6b8636c9278fd41f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/debounce.ts",
+            "sha256": "60301ffb37e730cd2d6f9dadfd0ecb2a38857681bd7aaf6b0a106b06e5210a98"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deferred.ts",
+            "sha256": "77d3f84255c3627f1cc88699d8472b664d7635990d5358c4351623e098e917d6"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/delay.ts",
+            "sha256": "5a9bfba8de38840308a7a33786a0155a7f6c1f7a859558ddcec5fe06e16daf57"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mod.ts",
+            "sha256": "7809ad4bb223e40f5fdc043e5c7ca04e0e25eed35c32c3c32e28697c553fa6d9"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mux_async_iterator.ts",
+            "sha256": "770a0ff26c59f8bbbda6b703a2235f04e379f73238e8d66a087edc68c2a2c35f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/pool.ts",
+            "sha256": "6854d8cd675a74c73391c82005cbbe4cc58183bddcd1fbbd7c2bcda42b61cf69"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/retry.ts",
+            "sha256": "e8e5173623915bbc0ddc537698fa418cf875456c347eda1ed453528645b42e67"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/tee.ts",
+            "sha256": "3a47cc4e9a940904fd4341f0224907e199121c80b831faa5ec2b054c6d2eff5e"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/http/server.ts",
+            "sha256": "e99c1bee8a3f6571ee4cdeb2966efad465b8f6fe62bec1bdb59c1f007cc4d155"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/denonext/auth-js.mjs",
+            "sha256": "675563b3b57eb40e72e96b6b646acf765e27e149c2f34f97a2db073b91cfd153"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthAdminApi.d.ts",
+            "sha256": "19a5d3f42489d005a53d67ae649f9fef9bf6dd651fc3de5095996df9cbebdca9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthClient.d.ts",
+            "sha256": "cf0e07748570a1c3b096171cbfbe0acc49b6135d7d618f1ebff4ddfcced1db11"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueAdminApi.d.ts",
+            "sha256": "b5fb62bf3f804ab8da486e83c2b31ea65b4959df9d8eaf0fb505973efc8c53ee"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueClient.d.ts",
+            "sha256": "4b20209ed56e990f723f5987d133163ee6aa4ef1a6d19f94ffbb58bef1f6c9d1"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "017098a784457600a525f787e6a85b574d04c345135af3d9836d99c45db849b9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/error-codes.d.ts",
+            "sha256": "641a3bbdd7fd417d55f0af9b3b9c3b274c0bd9113a2dccb647805a6e669cd5df"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/errors.d.ts",
+            "sha256": "1aed9c841d3573303c967b1dfeec1f0943b10155ccc3f8cbaf9e0f4ab5539171"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/fetch.d.ts",
+            "sha256": "36e5e3ad0f5589e05bb7290f6e4a1798dfc6e88159fd6429d7891064b6cf0532"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/helpers.d.ts",
+            "sha256": "db1a240df8b425ab63bef74951795f712036c33317fd1aac872c3d324dcc904d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/locks.d.ts",
+            "sha256": "5282cb7115fe0f98f37c4fb31654666616df77b1955d64da2055f77ce7dbbe0d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/types.d.ts",
+            "sha256": "beeab657cc7d25e22d44ecb555a4515de8036df2dbc211ae7255d9e6533e1a72"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/ethereum.d.ts",
+            "sha256": "e5018dc354343818c5728501f5f12831d529747d2e55572ad9032c101803186d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/solana.d.ts",
+            "sha256": "126fecd2009606a76835756b3a2e83b1bcbde622f1bda04ceacf4d2c33d4742e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.d.ts",
+            "sha256": "8f94ae13c85031f6babcb511f96f15b1a32bf3d8f1c8ff562887a8dc5770f392"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.dom.d.ts",
+            "sha256": "834ec2497427b8286fec4eb3061d521e2d6f30709d9be287083782143dee1713"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.errors.d.ts",
+            "sha256": "09e6dadfe0ef533f780ed655cd178b8aaaaab892e68b546f111b315535e0eb1b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/denonext/functions-js.mjs",
+            "sha256": "5cf2a59c4bf78328d5159cb6cf988e5b014f92f97838acc1907b8f6b1a156db3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/FunctionsClient.d.ts",
+            "sha256": "cd34c98ffae9c74e409ef37b5ffa3e01b9a7674a0c5128874ccad40d139603a4"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "48e129b111f5984ce0b9360f7e150a449c7e108f506266a76c66f60b9c10284c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/types.d.ts",
+            "sha256": "3dc7011192f8700b38942a73daab85665006a6df314bd0ccde139c96cfe12634"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/denonext/phoenix.mjs",
+            "sha256": "40bd2a70829cd847848baac58e635bacd83fd62188f6624b44e2c295341004eb"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/channel.d.ts",
+            "sha256": "91dd84153ab0cd56b37dbf1e11d1fc5d4b8eaf3e33c6e9c13305eaa8f0c62502"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/constants.d.ts",
+            "sha256": "9a593a3e78e440dc371e6af28ab546c0feece343df290f51104119ddf536f5d0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/index.d.ts",
+            "sha256": "d8c3e50a3eadfda6aaf7c1ac8649dc7e48e01a1fcf378b52c82de90c90cf114e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/longpoll.d.ts",
+            "sha256": "0b052701865060b099e36cfaaf24878b87523a06140f6178e775c2242f2e0672"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/presence.d.ts",
+            "sha256": "91b0f001b2ab459eacc6716f89f90fc7e7d30bf77b750aa458da64d622d5b89f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/push.d.ts",
+            "sha256": "7d9f2a60de24cf8cc64097e608d84a7cefb523223dc73d53132a145044991843"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/serializer.d.ts",
+            "sha256": "a561dfe7465d05d6acd1bd42b7d7feb4cec3a7969a1314a54330fdd8a043a261"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/socket.d.ts",
+            "sha256": "d7e595701d3bad0c568436b015e834d13cba312889a8bb8cbcd521290a60cfa0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/timer.d.ts",
+            "sha256": "44f84527d6b089382f8888ebe7fd05aa05b6c8810de44f661e08b2a27d66a687"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/types.d.ts",
+            "sha256": "d2414b3200520cd2bbdcae5a03d8efaa6053bdbedc7fac20b069d47e796de77c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/denonext/postgrest-js.mjs",
+            "sha256": "562929bdb0bd01441ab31b54211caeef324f8d8b0b2233e70edcb54dab96052d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/dist/index.d.mts",
+            "sha256": "f5538c9a0db6fa4c0b1c9d14fa7ca13db16d0d25056616cdbbc24c65747ae6a6"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/denonext/realtime-js.mjs",
+            "sha256": "e92fecef4aafa7d49738fa1c335c478193f92dcc28e68912c69a6e108b24ef21"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeChannel.d.ts",
+            "sha256": "376a517597f01c127e0e882ac0a314c6c9f759c4ffe639a55968fee2a88c20ef"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeClient.d.ts",
+            "sha256": "4bbb64ad181e0256f1a820066860a09e015139604f32cb769c738f8c15a0e45d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePostgresFilterBuilder.d.ts",
+            "sha256": "fd55880e5226e05ca2930ebe63939e22c096fa832167bf5cc380d0dd68ea145f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePresence.d.ts",
+            "sha256": "b840436e422af6e58ec348f3017b7334d4db5725dc2b237a4d50a3dcf2ccbf9f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "99e68da84ef35dc759daf8c733d6448e5e7069edb3c93161bad645a7ebd1b1d9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/constants.d.ts",
+            "sha256": "e9c0381ac3b5903e7f482c103e5ecd3434a1b6386fd147e3650611384a048cf8"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/serializer.d.ts",
+            "sha256": "0d205fcd3908e0f73b2f19c36ce88539482979f9d1f6434e1e9a29e35010fa00"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/websocket-factory.d.ts",
+            "sha256": "c1c3abe399fd21977b5edac770e4ce0d27d89c94775df424e811729e56d7c4b3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/phoenix/types.d.ts",
+            "sha256": "959cc64f7fb3df108b2b182a7f3652157318b0a0c09ed6adca66927e0f34d901"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/denonext/storage-js.mjs",
+            "sha256": "7ba5bbdb4ea3bcdcec649d76fcc4329522e3cd5bd2fa7881f85bdc9bcc84756f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/dist/index.d.mts",
+            "sha256": "34b25bd86d9418f643be16b6945bf0375edd070ac0874936cc803f741ed3e47b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7",
+            "sha256": "271bd1acce2a284be1c9539bc960a705314a71a322a88705f0ffce88f9e7b97c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/denonext/supabase-js.mjs",
+            "sha256": "79a96eb9841c9939e760e22ddbe3892825f98d1904a56ec971ab90ff4d287d64"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/dist/index.d.mts",
+            "sha256": "ee417b665690a720cb544cd3b5c3efe8a47e5f35eaf67448157568fe056c0959"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1",
+            "sha256": "58c849d7fe2bf4eca4a84eb501e83c161a7d8c34ca1bec15a962b3bec3062633"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/denonext/iceberg-js.mjs",
+            "sha256": "d839d81a2e3966500ca2cdd0c1cb458e9608bacfc91f7bb67a69b2e878dcdb4f"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/dist/index.d.ts",
+            "sha256": "447b6a80636a59c918ed18af1019de1efa94109a086e8fd8f3d20eb9b9a6937b"
+          },
+          {
+            "url": "https://esm.sh/tslib@2.8.1/denonext/tslib.mjs",
+            "sha256": "c38da5dd6da6281964435002ce204cd586634fe3bdfb24a0ee116f48cf3292e9"
+          },
+          {
+            "url": "https://esm.sh/tweetnacl-util@0.15.1",
+            "sha256": "e0fd14af65295558349a3500af602425f46c54b3af8c48e0c4eaf87371150bbd"
+          },
+          {
+            "url": "https://esm.sh/tweetnacl-util@0.15.1/denonext/tweetnacl-util.mjs",
+            "sha256": "816cc58f87948ec6974d0ebd06112972aadcf03180b5782545a8e0e9031b5e14"
+          },
+          {
+            "url": "https://esm.sh/tweetnacl-util@0.15.1/nacl-util.d.ts",
+            "sha256": "025c0a40f0eeae72a5d19de49ca03cec7d05f5ecf136cf2fda109cb419a67e24"
+          },
+          {
+            "url": "https://esm.sh/tweetnacl@1.0.3",
+            "sha256": "278caeeeb136b538b5839595306abfe0ed8e0263a990a446fd30d89aaef9a8c5"
+          },
+          {
+            "url": "https://esm.sh/tweetnacl@1.0.3/denonext/tweetnacl.mjs",
+            "sha256": "71347ea6adf760e1378fe39edf421fcbb2c05c21816e6762c7ae425084143830"
+          },
+          {
+            "url": "https://esm.sh/tweetnacl@1.0.3/nacl.d.ts",
+            "sha256": "60592f5ae1b739c9607a99895d4a3ad5c865b16903e4180e50b256e360a4a104"
+          }
+        ],
+        "npm": [
+          {
+            "name": "fast-png",
+            "version": "8.0.0",
+            "integrity": "sha512-gCysNasJ8KEMgfdYIKd/wTDo6ENK1PWT0RJO7O+0pgmuHPw2O6tA1WvdxFRJoLf9V8yFYpG0FA1YgI8X97OhJA=="
+          },
+          {
+            "name": "fflate",
+            "version": "0.8.3",
+            "integrity": "sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA=="
+          },
+          {
+            "name": "iobuffer",
+            "version": "6.0.1",
+            "integrity": "sha512-SZWYkWNfjIXIBYSDpXDYIgshqtbOPsi4lviawAEceR1Kqk+sHDlcQjWrzNQsii80AyBY0q5c8HCTNjqo74ul+Q=="
+          },
+          {
+            "name": "jpeg-js",
+            "version": "0.4.4",
+            "integrity": "sha512-WZzeDOEtTOBK4Mdsar0IqEU5sMr3vSV2RqkAIzUEV2BHnUfKGyswWFPFwK5EeDo93K3FohSHbLAjj0s1Wzd+dg=="
+          },
+          {
+            "name": "jsqr",
+            "version": "1.4.0",
+            "integrity": "sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A=="
+          }
+        ],
+        "blockers": []
+      },
+      "intendedVerifyJwt": true,
+      "requiredCandidateMigrationOrdinals": [
+        2,
+        3,
+        6,
+        8,
+        9,
+        15,
+        17,
+        18
+      ],
+      "requiredCandidateMigrationIds": [
+        "20261119121000",
+        "20261119122000",
+        "20261119125000",
+        "20261119130000",
+        "20261119131000",
+        "20261121100000",
+        "20261121102000",
+        "20261121103000"
+      ],
+      "directEdgeOrder": 2,
+      "operationalHold": "Proposed CHAT_ATTACHMENT_ATOMIC_FINALIZATION_ENABLED=false under approved maintenance hold",
+      "bundle": {
+        "file": ".tmp/chat-120-edge-artifacts/release/chat-attachment-finalize-6d051d8653b8efa9e4b9088d53c367124f33a1c9f6b1700bedc6e3667a1fffb9.eszip",
+        "sha256": "6d051d8653b8efa9e4b9088d53c367124f33a1c9f6b1700bedc6e3667a1fffb9",
+        "bytes": 935590,
+        "format": "ESZIP2.3",
+        "byteIdenticalOfflineRuns": [
+          "offline-vendor-2",
+          "offline-vendor-3"
+        ],
+        "offlineUnbundleExit": 0,
+        "packagingOverlay": {
+          "file": "chat-attachment-finalize.deno.json",
+          "sha256": "4a469dd64b79b1686dcc4e8d4dcf9137b2fecd9a87fad1825fc4f742ea24d031",
+          "baseConfig": "supabase/functions/chat-attachment-finalize/deno.json",
+          "baseConfigSha256": "cc1de5447554043b65c1bf38fb1835de28480d6370d59fb7ff6d527cfb3cbb07"
+        },
+        "entrypointUri": "file:///app/supabase/functions/chat-attachment-finalize/index.ts"
+      },
+      "actualUploadSha256": null,
+      "deploymentBundleMatch": "NOT VERIFIED",
+      "fallback": "No immutable compatible stage fallback verified; continue hold",
+      "nativeDenoCheckExit": 0,
+      "nativeDenoLockedCacheCheckExit": 0
+    },
+    {
+      "slug": "chat-attachment-consume",
+      "type": "core",
+      "retainedStage": "v38/JWT on",
+      "sourceGraphSha256": "fa3bee3e299e9683469032623a89199a3450a8a7469ce4b03b4c8339089e3c5d",
+      "entry": "supabase/functions/chat-attachment-consume/index.ts",
+      "files": {
+        "supabase/functions/_shared/chat-recovered-media-handler.ts": {
+          "sha256": "4ce637c0e82d432f13a5a94abd48fb74732aaf5337532159225bd2afe7aa42d2",
+          "imports": [
+            "./chat-recovery-route-gate.ts"
+          ]
+        },
+        "supabase/functions/_shared/chat-recovery-route-gate.ts": {
+          "sha256": "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d",
+          "imports": []
+        },
+        "supabase/functions/_shared/cors.ts": {
+          "sha256": "2b7f755ddc2f0e3a17f70694541f1760b43513f133a0bef2cbc9db6938e2bc2b",
+          "imports": []
+        },
+        "supabase/functions/_shared/supabase-admin-key.ts": {
+          "sha256": "326dfe3df009483cc38828b48902fe4fc074262760a68d813c60b49edeaebacc",
+          "imports": []
+        },
+        "supabase/functions/_shared/supabase-public-key.ts": {
+          "sha256": "9ce797d773cc4a552679ab1201de67ea1a1f8ada8079a0c143c406b939048b85",
+          "imports": []
+        },
+        "supabase/functions/chat-attachment-consume/index.ts": {
+          "sha256": "45a33dedc65c5419ad7c0018ded4b572b5ed4b1412d3d05d8f66d9f8756a31a1",
+          "imports": [
+            "../_shared/chat-recovered-media-handler.ts",
+            "../_shared/chat-recovery-route-gate.ts",
+            "../_shared/cors.ts",
+            "../_shared/supabase-admin-key.ts",
+            "../_shared/supabase-public-key.ts",
+            "https://deno.land/std@0.168.0/http/server.ts",
+            "https://esm.sh/@supabase/supabase-js@2.110.7"
+          ]
+        }
+      },
+      "externalImports": [
+        "https://deno.land/std@0.168.0/http/server.ts",
+        "https://esm.sh/@supabase/supabase-js@2.110.7"
+      ],
+      "configuredAliases": {
+        "supabase/functions/deno.json": {},
+        "supabase/functions/import_map.json": {
+          "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2"
+        },
+        "supabase/functions/chat-attachment-consume/deno.json": {}
+      },
+      "configuration": {
+        "supabase/config.toml": "e113e1f673951f2d9786a263bfcd4822a92e05f6b615925fad3b077b20246e5d",
+        "supabase/functions/deno.json": "412650d5cb0f3ab7d1029603ea40fe1613ff465fc68ce1c3a46790252fa4b6b9",
+        "supabase/functions/import_map.json": "97d13c14af2ae4237aaf5e0aeb340abc0f8e1e78ee323ddc4c1a1b40473c0985",
+        "supabase/functions/chat-attachment-consume/deno.json": "006e47f2030e90b527a48e518bf60da3679596d86dfe21e878dff043dd507f8e"
+      },
+      "verifiedCapturedDependencies": {
+        "https": [
+          {
+            "url": "https://deno.land/std@0.168.0/async/abortable.ts",
+            "sha256": "80b2ac399f142cc528f95a037a7d0e653296352d95c681e284533765961de409"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deadline.ts",
+            "sha256": "2c2deb53c7c28ca1dda7a3ad81e70508b1ebc25db52559de6b8636c9278fd41f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/debounce.ts",
+            "sha256": "60301ffb37e730cd2d6f9dadfd0ecb2a38857681bd7aaf6b0a106b06e5210a98"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deferred.ts",
+            "sha256": "77d3f84255c3627f1cc88699d8472b664d7635990d5358c4351623e098e917d6"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/delay.ts",
+            "sha256": "5a9bfba8de38840308a7a33786a0155a7f6c1f7a859558ddcec5fe06e16daf57"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mod.ts",
+            "sha256": "7809ad4bb223e40f5fdc043e5c7ca04e0e25eed35c32c3c32e28697c553fa6d9"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mux_async_iterator.ts",
+            "sha256": "770a0ff26c59f8bbbda6b703a2235f04e379f73238e8d66a087edc68c2a2c35f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/pool.ts",
+            "sha256": "6854d8cd675a74c73391c82005cbbe4cc58183bddcd1fbbd7c2bcda42b61cf69"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/retry.ts",
+            "sha256": "e8e5173623915bbc0ddc537698fa418cf875456c347eda1ed453528645b42e67"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/tee.ts",
+            "sha256": "3a47cc4e9a940904fd4341f0224907e199121c80b831faa5ec2b054c6d2eff5e"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/http/server.ts",
+            "sha256": "e99c1bee8a3f6571ee4cdeb2966efad465b8f6fe62bec1bdb59c1f007cc4d155"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/denonext/auth-js.mjs",
+            "sha256": "675563b3b57eb40e72e96b6b646acf765e27e149c2f34f97a2db073b91cfd153"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthAdminApi.d.ts",
+            "sha256": "19a5d3f42489d005a53d67ae649f9fef9bf6dd651fc3de5095996df9cbebdca9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthClient.d.ts",
+            "sha256": "cf0e07748570a1c3b096171cbfbe0acc49b6135d7d618f1ebff4ddfcced1db11"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueAdminApi.d.ts",
+            "sha256": "b5fb62bf3f804ab8da486e83c2b31ea65b4959df9d8eaf0fb505973efc8c53ee"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueClient.d.ts",
+            "sha256": "4b20209ed56e990f723f5987d133163ee6aa4ef1a6d19f94ffbb58bef1f6c9d1"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "017098a784457600a525f787e6a85b574d04c345135af3d9836d99c45db849b9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/error-codes.d.ts",
+            "sha256": "641a3bbdd7fd417d55f0af9b3b9c3b274c0bd9113a2dccb647805a6e669cd5df"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/errors.d.ts",
+            "sha256": "1aed9c841d3573303c967b1dfeec1f0943b10155ccc3f8cbaf9e0f4ab5539171"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/fetch.d.ts",
+            "sha256": "36e5e3ad0f5589e05bb7290f6e4a1798dfc6e88159fd6429d7891064b6cf0532"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/helpers.d.ts",
+            "sha256": "db1a240df8b425ab63bef74951795f712036c33317fd1aac872c3d324dcc904d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/locks.d.ts",
+            "sha256": "5282cb7115fe0f98f37c4fb31654666616df77b1955d64da2055f77ce7dbbe0d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/types.d.ts",
+            "sha256": "beeab657cc7d25e22d44ecb555a4515de8036df2dbc211ae7255d9e6533e1a72"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/ethereum.d.ts",
+            "sha256": "e5018dc354343818c5728501f5f12831d529747d2e55572ad9032c101803186d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/solana.d.ts",
+            "sha256": "126fecd2009606a76835756b3a2e83b1bcbde622f1bda04ceacf4d2c33d4742e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.d.ts",
+            "sha256": "8f94ae13c85031f6babcb511f96f15b1a32bf3d8f1c8ff562887a8dc5770f392"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.dom.d.ts",
+            "sha256": "834ec2497427b8286fec4eb3061d521e2d6f30709d9be287083782143dee1713"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.errors.d.ts",
+            "sha256": "09e6dadfe0ef533f780ed655cd178b8aaaaab892e68b546f111b315535e0eb1b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/denonext/functions-js.mjs",
+            "sha256": "5cf2a59c4bf78328d5159cb6cf988e5b014f92f97838acc1907b8f6b1a156db3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/FunctionsClient.d.ts",
+            "sha256": "cd34c98ffae9c74e409ef37b5ffa3e01b9a7674a0c5128874ccad40d139603a4"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "48e129b111f5984ce0b9360f7e150a449c7e108f506266a76c66f60b9c10284c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/types.d.ts",
+            "sha256": "3dc7011192f8700b38942a73daab85665006a6df314bd0ccde139c96cfe12634"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/denonext/phoenix.mjs",
+            "sha256": "40bd2a70829cd847848baac58e635bacd83fd62188f6624b44e2c295341004eb"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/channel.d.ts",
+            "sha256": "91dd84153ab0cd56b37dbf1e11d1fc5d4b8eaf3e33c6e9c13305eaa8f0c62502"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/constants.d.ts",
+            "sha256": "9a593a3e78e440dc371e6af28ab546c0feece343df290f51104119ddf536f5d0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/index.d.ts",
+            "sha256": "d8c3e50a3eadfda6aaf7c1ac8649dc7e48e01a1fcf378b52c82de90c90cf114e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/longpoll.d.ts",
+            "sha256": "0b052701865060b099e36cfaaf24878b87523a06140f6178e775c2242f2e0672"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/presence.d.ts",
+            "sha256": "91b0f001b2ab459eacc6716f89f90fc7e7d30bf77b750aa458da64d622d5b89f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/push.d.ts",
+            "sha256": "7d9f2a60de24cf8cc64097e608d84a7cefb523223dc73d53132a145044991843"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/serializer.d.ts",
+            "sha256": "a561dfe7465d05d6acd1bd42b7d7feb4cec3a7969a1314a54330fdd8a043a261"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/socket.d.ts",
+            "sha256": "d7e595701d3bad0c568436b015e834d13cba312889a8bb8cbcd521290a60cfa0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/timer.d.ts",
+            "sha256": "44f84527d6b089382f8888ebe7fd05aa05b6c8810de44f661e08b2a27d66a687"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/types.d.ts",
+            "sha256": "d2414b3200520cd2bbdcae5a03d8efaa6053bdbedc7fac20b069d47e796de77c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/denonext/postgrest-js.mjs",
+            "sha256": "562929bdb0bd01441ab31b54211caeef324f8d8b0b2233e70edcb54dab96052d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/dist/index.d.mts",
+            "sha256": "f5538c9a0db6fa4c0b1c9d14fa7ca13db16d0d25056616cdbbc24c65747ae6a6"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/denonext/realtime-js.mjs",
+            "sha256": "e92fecef4aafa7d49738fa1c335c478193f92dcc28e68912c69a6e108b24ef21"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeChannel.d.ts",
+            "sha256": "376a517597f01c127e0e882ac0a314c6c9f759c4ffe639a55968fee2a88c20ef"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeClient.d.ts",
+            "sha256": "4bbb64ad181e0256f1a820066860a09e015139604f32cb769c738f8c15a0e45d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePostgresFilterBuilder.d.ts",
+            "sha256": "fd55880e5226e05ca2930ebe63939e22c096fa832167bf5cc380d0dd68ea145f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePresence.d.ts",
+            "sha256": "b840436e422af6e58ec348f3017b7334d4db5725dc2b237a4d50a3dcf2ccbf9f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "99e68da84ef35dc759daf8c733d6448e5e7069edb3c93161bad645a7ebd1b1d9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/constants.d.ts",
+            "sha256": "e9c0381ac3b5903e7f482c103e5ecd3434a1b6386fd147e3650611384a048cf8"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/serializer.d.ts",
+            "sha256": "0d205fcd3908e0f73b2f19c36ce88539482979f9d1f6434e1e9a29e35010fa00"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/websocket-factory.d.ts",
+            "sha256": "c1c3abe399fd21977b5edac770e4ce0d27d89c94775df424e811729e56d7c4b3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/phoenix/types.d.ts",
+            "sha256": "959cc64f7fb3df108b2b182a7f3652157318b0a0c09ed6adca66927e0f34d901"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/denonext/storage-js.mjs",
+            "sha256": "7ba5bbdb4ea3bcdcec649d76fcc4329522e3cd5bd2fa7881f85bdc9bcc84756f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/dist/index.d.mts",
+            "sha256": "34b25bd86d9418f643be16b6945bf0375edd070ac0874936cc803f741ed3e47b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7",
+            "sha256": "271bd1acce2a284be1c9539bc960a705314a71a322a88705f0ffce88f9e7b97c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/denonext/supabase-js.mjs",
+            "sha256": "79a96eb9841c9939e760e22ddbe3892825f98d1904a56ec971ab90ff4d287d64"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/dist/index.d.mts",
+            "sha256": "ee417b665690a720cb544cd3b5c3efe8a47e5f35eaf67448157568fe056c0959"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1",
+            "sha256": "58c849d7fe2bf4eca4a84eb501e83c161a7d8c34ca1bec15a962b3bec3062633"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/denonext/iceberg-js.mjs",
+            "sha256": "d839d81a2e3966500ca2cdd0c1cb458e9608bacfc91f7bb67a69b2e878dcdb4f"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/dist/index.d.ts",
+            "sha256": "447b6a80636a59c918ed18af1019de1efa94109a086e8fd8f3d20eb9b9a6937b"
+          },
+          {
+            "url": "https://esm.sh/tslib@2.8.1/denonext/tslib.mjs",
+            "sha256": "c38da5dd6da6281964435002ce204cd586634fe3bdfb24a0ee116f48cf3292e9"
+          }
+        ],
+        "npm": [],
+        "blockers": []
+      },
+      "intendedVerifyJwt": true,
+      "requiredCandidateMigrationOrdinals": [
+        2,
+        14,
+        15,
+        16,
+        17,
+        18
+      ],
+      "requiredCandidateMigrationIds": [
+        "20261119121000",
+        "20261121091000",
+        "20261121100000",
+        "20261121101000",
+        "20261121102000",
+        "20261121103000"
+      ],
+      "directEdgeOrder": 3,
+      "operationalHold": "Keep unqualified legacy view-once paths absent or denied",
+      "bundle": {
+        "file": ".tmp/chat-120-edge-artifacts/release/chat-attachment-consume-0138ea9cb4afc3cca4a4b5df52b6f381bb9bdad0b8bd526f6157ce244d582710.eszip",
+        "sha256": "0138ea9cb4afc3cca4a4b5df52b6f381bb9bdad0b8bd526f6157ce244d582710",
+        "bytes": 411082,
+        "format": "ESZIP2.3",
+        "byteIdenticalOfflineRuns": [
+          "offline-vendor-2",
+          "offline-vendor-3"
+        ],
+        "offlineUnbundleExit": 0,
+        "packagingOverlay": {
+          "file": "chat-attachment-consume.deno.json",
+          "sha256": "dbf810ca0224e013f7de7081deb1e7e9855cd69f6f38155d16be4d5b14c7727a",
+          "baseConfig": "supabase/functions/chat-attachment-consume/deno.json",
+          "baseConfigSha256": "006e47f2030e90b527a48e518bf60da3679596d86dfe21e878dff043dd507f8e"
+        },
+        "entrypointUri": "file:///app/supabase/functions/chat-attachment-consume/index.ts"
+      },
+      "actualUploadSha256": null,
+      "deploymentBundleMatch": "NOT VERIFIED",
+      "fallback": "No immutable compatible stage fallback verified; continue hold",
+      "nativeDenoCheckExit": 0,
+      "nativeDenoLockedCacheCheckExit": 0
+    },
+    {
+      "slug": "chat-attachment-retention",
+      "type": "unscheduled worker",
+      "retainedStage": "v38/JWT on",
+      "sourceGraphSha256": "3dddd069fae81c2baebc9075a54bd2814579f26a2648cfcf0e092e383503471a",
+      "entry": "supabase/functions/chat-attachment-retention/index.ts",
+      "files": {
+        "supabase/functions/_shared/chat-recovery-route-gate.ts": {
+          "sha256": "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d",
+          "imports": []
+        },
+        "supabase/functions/_shared/supabase-admin-key.ts": {
+          "sha256": "326dfe3df009483cc38828b48902fe4fc074262760a68d813c60b49edeaebacc",
+          "imports": []
+        },
+        "supabase/functions/chat-attachment-retention/index.ts": {
+          "sha256": "43d6aabf042c7ac8f9a937f284218c880062a5cab7841e742c9de58e93da64b3",
+          "imports": [
+            "../_shared/chat-recovery-route-gate.ts",
+            "../_shared/supabase-admin-key.ts",
+            "https://deno.land/std@0.168.0/http/server.ts",
+            "https://esm.sh/@supabase/supabase-js@2.110.7"
+          ]
+        }
+      },
+      "externalImports": [
+        "https://deno.land/std@0.168.0/http/server.ts",
+        "https://esm.sh/@supabase/supabase-js@2.110.7"
+      ],
+      "configuredAliases": {
+        "supabase/functions/deno.json": {},
+        "supabase/functions/import_map.json": {
+          "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2"
+        },
+        "supabase/functions/chat-attachment-retention/deno.json": {}
+      },
+      "configuration": {
+        "supabase/config.toml": "e113e1f673951f2d9786a263bfcd4822a92e05f6b615925fad3b077b20246e5d",
+        "supabase/functions/deno.json": "412650d5cb0f3ab7d1029603ea40fe1613ff465fc68ce1c3a46790252fa4b6b9",
+        "supabase/functions/import_map.json": "97d13c14af2ae4237aaf5e0aeb340abc0f8e1e78ee323ddc4c1a1b40473c0985",
+        "supabase/functions/chat-attachment-retention/deno.json": "006e47f2030e90b527a48e518bf60da3679596d86dfe21e878dff043dd507f8e"
+      },
+      "verifiedCapturedDependencies": {
+        "https": [
+          {
+            "url": "https://deno.land/std@0.168.0/async/abortable.ts",
+            "sha256": "80b2ac399f142cc528f95a037a7d0e653296352d95c681e284533765961de409"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deadline.ts",
+            "sha256": "2c2deb53c7c28ca1dda7a3ad81e70508b1ebc25db52559de6b8636c9278fd41f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/debounce.ts",
+            "sha256": "60301ffb37e730cd2d6f9dadfd0ecb2a38857681bd7aaf6b0a106b06e5210a98"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deferred.ts",
+            "sha256": "77d3f84255c3627f1cc88699d8472b664d7635990d5358c4351623e098e917d6"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/delay.ts",
+            "sha256": "5a9bfba8de38840308a7a33786a0155a7f6c1f7a859558ddcec5fe06e16daf57"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mod.ts",
+            "sha256": "7809ad4bb223e40f5fdc043e5c7ca04e0e25eed35c32c3c32e28697c553fa6d9"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mux_async_iterator.ts",
+            "sha256": "770a0ff26c59f8bbbda6b703a2235f04e379f73238e8d66a087edc68c2a2c35f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/pool.ts",
+            "sha256": "6854d8cd675a74c73391c82005cbbe4cc58183bddcd1fbbd7c2bcda42b61cf69"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/retry.ts",
+            "sha256": "e8e5173623915bbc0ddc537698fa418cf875456c347eda1ed453528645b42e67"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/tee.ts",
+            "sha256": "3a47cc4e9a940904fd4341f0224907e199121c80b831faa5ec2b054c6d2eff5e"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/http/server.ts",
+            "sha256": "e99c1bee8a3f6571ee4cdeb2966efad465b8f6fe62bec1bdb59c1f007cc4d155"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/denonext/auth-js.mjs",
+            "sha256": "675563b3b57eb40e72e96b6b646acf765e27e149c2f34f97a2db073b91cfd153"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthAdminApi.d.ts",
+            "sha256": "19a5d3f42489d005a53d67ae649f9fef9bf6dd651fc3de5095996df9cbebdca9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthClient.d.ts",
+            "sha256": "cf0e07748570a1c3b096171cbfbe0acc49b6135d7d618f1ebff4ddfcced1db11"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueAdminApi.d.ts",
+            "sha256": "b5fb62bf3f804ab8da486e83c2b31ea65b4959df9d8eaf0fb505973efc8c53ee"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueClient.d.ts",
+            "sha256": "4b20209ed56e990f723f5987d133163ee6aa4ef1a6d19f94ffbb58bef1f6c9d1"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "017098a784457600a525f787e6a85b574d04c345135af3d9836d99c45db849b9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/error-codes.d.ts",
+            "sha256": "641a3bbdd7fd417d55f0af9b3b9c3b274c0bd9113a2dccb647805a6e669cd5df"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/errors.d.ts",
+            "sha256": "1aed9c841d3573303c967b1dfeec1f0943b10155ccc3f8cbaf9e0f4ab5539171"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/fetch.d.ts",
+            "sha256": "36e5e3ad0f5589e05bb7290f6e4a1798dfc6e88159fd6429d7891064b6cf0532"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/helpers.d.ts",
+            "sha256": "db1a240df8b425ab63bef74951795f712036c33317fd1aac872c3d324dcc904d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/locks.d.ts",
+            "sha256": "5282cb7115fe0f98f37c4fb31654666616df77b1955d64da2055f77ce7dbbe0d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/types.d.ts",
+            "sha256": "beeab657cc7d25e22d44ecb555a4515de8036df2dbc211ae7255d9e6533e1a72"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/ethereum.d.ts",
+            "sha256": "e5018dc354343818c5728501f5f12831d529747d2e55572ad9032c101803186d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/solana.d.ts",
+            "sha256": "126fecd2009606a76835756b3a2e83b1bcbde622f1bda04ceacf4d2c33d4742e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.d.ts",
+            "sha256": "8f94ae13c85031f6babcb511f96f15b1a32bf3d8f1c8ff562887a8dc5770f392"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.dom.d.ts",
+            "sha256": "834ec2497427b8286fec4eb3061d521e2d6f30709d9be287083782143dee1713"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.errors.d.ts",
+            "sha256": "09e6dadfe0ef533f780ed655cd178b8aaaaab892e68b546f111b315535e0eb1b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/denonext/functions-js.mjs",
+            "sha256": "5cf2a59c4bf78328d5159cb6cf988e5b014f92f97838acc1907b8f6b1a156db3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/FunctionsClient.d.ts",
+            "sha256": "cd34c98ffae9c74e409ef37b5ffa3e01b9a7674a0c5128874ccad40d139603a4"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "48e129b111f5984ce0b9360f7e150a449c7e108f506266a76c66f60b9c10284c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/types.d.ts",
+            "sha256": "3dc7011192f8700b38942a73daab85665006a6df314bd0ccde139c96cfe12634"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/denonext/phoenix.mjs",
+            "sha256": "40bd2a70829cd847848baac58e635bacd83fd62188f6624b44e2c295341004eb"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/channel.d.ts",
+            "sha256": "91dd84153ab0cd56b37dbf1e11d1fc5d4b8eaf3e33c6e9c13305eaa8f0c62502"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/constants.d.ts",
+            "sha256": "9a593a3e78e440dc371e6af28ab546c0feece343df290f51104119ddf536f5d0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/index.d.ts",
+            "sha256": "d8c3e50a3eadfda6aaf7c1ac8649dc7e48e01a1fcf378b52c82de90c90cf114e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/longpoll.d.ts",
+            "sha256": "0b052701865060b099e36cfaaf24878b87523a06140f6178e775c2242f2e0672"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/presence.d.ts",
+            "sha256": "91b0f001b2ab459eacc6716f89f90fc7e7d30bf77b750aa458da64d622d5b89f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/push.d.ts",
+            "sha256": "7d9f2a60de24cf8cc64097e608d84a7cefb523223dc73d53132a145044991843"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/serializer.d.ts",
+            "sha256": "a561dfe7465d05d6acd1bd42b7d7feb4cec3a7969a1314a54330fdd8a043a261"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/socket.d.ts",
+            "sha256": "d7e595701d3bad0c568436b015e834d13cba312889a8bb8cbcd521290a60cfa0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/timer.d.ts",
+            "sha256": "44f84527d6b089382f8888ebe7fd05aa05b6c8810de44f661e08b2a27d66a687"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/types.d.ts",
+            "sha256": "d2414b3200520cd2bbdcae5a03d8efaa6053bdbedc7fac20b069d47e796de77c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/denonext/postgrest-js.mjs",
+            "sha256": "562929bdb0bd01441ab31b54211caeef324f8d8b0b2233e70edcb54dab96052d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/dist/index.d.mts",
+            "sha256": "f5538c9a0db6fa4c0b1c9d14fa7ca13db16d0d25056616cdbbc24c65747ae6a6"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/denonext/realtime-js.mjs",
+            "sha256": "e92fecef4aafa7d49738fa1c335c478193f92dcc28e68912c69a6e108b24ef21"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeChannel.d.ts",
+            "sha256": "376a517597f01c127e0e882ac0a314c6c9f759c4ffe639a55968fee2a88c20ef"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeClient.d.ts",
+            "sha256": "4bbb64ad181e0256f1a820066860a09e015139604f32cb769c738f8c15a0e45d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePostgresFilterBuilder.d.ts",
+            "sha256": "fd55880e5226e05ca2930ebe63939e22c096fa832167bf5cc380d0dd68ea145f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePresence.d.ts",
+            "sha256": "b840436e422af6e58ec348f3017b7334d4db5725dc2b237a4d50a3dcf2ccbf9f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "99e68da84ef35dc759daf8c733d6448e5e7069edb3c93161bad645a7ebd1b1d9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/constants.d.ts",
+            "sha256": "e9c0381ac3b5903e7f482c103e5ecd3434a1b6386fd147e3650611384a048cf8"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/serializer.d.ts",
+            "sha256": "0d205fcd3908e0f73b2f19c36ce88539482979f9d1f6434e1e9a29e35010fa00"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/websocket-factory.d.ts",
+            "sha256": "c1c3abe399fd21977b5edac770e4ce0d27d89c94775df424e811729e56d7c4b3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/phoenix/types.d.ts",
+            "sha256": "959cc64f7fb3df108b2b182a7f3652157318b0a0c09ed6adca66927e0f34d901"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/denonext/storage-js.mjs",
+            "sha256": "7ba5bbdb4ea3bcdcec649d76fcc4329522e3cd5bd2fa7881f85bdc9bcc84756f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/dist/index.d.mts",
+            "sha256": "34b25bd86d9418f643be16b6945bf0375edd070ac0874936cc803f741ed3e47b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7",
+            "sha256": "271bd1acce2a284be1c9539bc960a705314a71a322a88705f0ffce88f9e7b97c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/denonext/supabase-js.mjs",
+            "sha256": "79a96eb9841c9939e760e22ddbe3892825f98d1904a56ec971ab90ff4d287d64"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/dist/index.d.mts",
+            "sha256": "ee417b665690a720cb544cd3b5c3efe8a47e5f35eaf67448157568fe056c0959"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1",
+            "sha256": "58c849d7fe2bf4eca4a84eb501e83c161a7d8c34ca1bec15a962b3bec3062633"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/denonext/iceberg-js.mjs",
+            "sha256": "d839d81a2e3966500ca2cdd0c1cb458e9608bacfc91f7bb67a69b2e878dcdb4f"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/dist/index.d.ts",
+            "sha256": "447b6a80636a59c918ed18af1019de1efa94109a086e8fd8f3d20eb9b9a6937b"
+          },
+          {
+            "url": "https://esm.sh/tslib@2.8.1/denonext/tslib.mjs",
+            "sha256": "c38da5dd6da6281964435002ce204cd586634fe3bdfb24a0ee116f48cf3292e9"
+          }
+        ],
+        "npm": [],
+        "blockers": []
+      },
+      "intendedVerifyJwt": true,
+      "requiredCandidateMigrationOrdinals": [
+        2,
+        6,
+        8,
+        9,
+        15,
+        17,
+        18
+      ],
+      "requiredCandidateMigrationIds": [
+        "20261119121000",
+        "20261119125000",
+        "20261119130000",
+        "20261119131000",
+        "20261121100000",
+        "20261121102000",
+        "20261121103000"
+      ],
+      "directEdgeOrder": null,
+      "operationalHold": "Unscheduled and uninvoked; existing cron-secret invocation lacks required gateway JWT",
+      "bundle": {
+        "file": ".tmp/chat-120-edge-artifacts/release/chat-attachment-retention-0ab6ce00409644117e016327379dd8faccf0a7b22408dc5b3d83793282e5b2cd.eszip",
+        "sha256": "0ab6ce00409644117e016327379dd8faccf0a7b22408dc5b3d83793282e5b2cd",
+        "bytes": 393535,
+        "format": "ESZIP2.3",
+        "byteIdenticalOfflineRuns": [
+          "offline-vendor-2",
+          "offline-vendor-3"
+        ],
+        "offlineUnbundleExit": 0,
+        "packagingOverlay": {
+          "file": "chat-attachment-retention.deno.json",
+          "sha256": "dbf810ca0224e013f7de7081deb1e7e9855cd69f6f38155d16be4d5b14c7727a",
+          "baseConfig": "supabase/functions/chat-attachment-retention/deno.json",
+          "baseConfigSha256": "006e47f2030e90b527a48e518bf60da3679596d86dfe21e878dff043dd507f8e"
+        },
+        "entrypointUri": "file:///app/supabase/functions/chat-attachment-retention/index.ts"
+      },
+      "actualUploadSha256": null,
+      "deploymentBundleMatch": "NOT VERIFIED",
+      "fallback": "No immutable compatible stage fallback verified; continue hold",
+      "nativeDenoCheckExit": 0,
+      "nativeDenoLockedCacheCheckExit": 0
+    },
+    {
+      "slug": "moderation-evidence-retention",
+      "type": "shared worker",
+      "retainedStage": "v38/JWT off",
+      "sourceGraphSha256": "ecb4f344f7da51051409459b89bbd75a89c84f111e8d1db20b8909fbdb92233c",
+      "entry": "supabase/functions/moderation-evidence-retention/index.ts",
+      "files": {
+        "supabase/functions/_shared/chat-recovery-route-gate.ts": {
+          "sha256": "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d",
+          "imports": []
+        },
+        "supabase/functions/_shared/supabase-admin-key.ts": {
+          "sha256": "326dfe3df009483cc38828b48902fe4fc074262760a68d813c60b49edeaebacc",
+          "imports": []
+        },
+        "supabase/functions/moderation-evidence-retention/index.ts": {
+          "sha256": "db3624645357c5b925df86db0a0aaabf690234453b1289b24b8c771591830a71",
+          "imports": [
+            "../_shared/chat-recovery-route-gate.ts",
+            "../_shared/supabase-admin-key.ts",
+            "https://deno.land/std@0.168.0/http/server.ts",
+            "https://esm.sh/@supabase/supabase-js@2.110.7"
+          ]
+        }
+      },
+      "externalImports": [
+        "https://deno.land/std@0.168.0/http/server.ts",
+        "https://esm.sh/@supabase/supabase-js@2.110.7"
+      ],
+      "configuredAliases": {
+        "supabase/functions/deno.json": {},
+        "supabase/functions/import_map.json": {
+          "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2"
+        }
+      },
+      "configuration": {
+        "supabase/config.toml": "e113e1f673951f2d9786a263bfcd4822a92e05f6b615925fad3b077b20246e5d",
+        "supabase/functions/deno.json": "412650d5cb0f3ab7d1029603ea40fe1613ff465fc68ce1c3a46790252fa4b6b9",
+        "supabase/functions/import_map.json": "97d13c14af2ae4237aaf5e0aeb340abc0f8e1e78ee323ddc4c1a1b40473c0985"
+      },
+      "verifiedCapturedDependencies": {
+        "https": [
+          {
+            "url": "https://deno.land/std@0.168.0/async/abortable.ts",
+            "sha256": "80b2ac399f142cc528f95a037a7d0e653296352d95c681e284533765961de409"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deadline.ts",
+            "sha256": "2c2deb53c7c28ca1dda7a3ad81e70508b1ebc25db52559de6b8636c9278fd41f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/debounce.ts",
+            "sha256": "60301ffb37e730cd2d6f9dadfd0ecb2a38857681bd7aaf6b0a106b06e5210a98"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deferred.ts",
+            "sha256": "77d3f84255c3627f1cc88699d8472b664d7635990d5358c4351623e098e917d6"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/delay.ts",
+            "sha256": "5a9bfba8de38840308a7a33786a0155a7f6c1f7a859558ddcec5fe06e16daf57"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mod.ts",
+            "sha256": "7809ad4bb223e40f5fdc043e5c7ca04e0e25eed35c32c3c32e28697c553fa6d9"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mux_async_iterator.ts",
+            "sha256": "770a0ff26c59f8bbbda6b703a2235f04e379f73238e8d66a087edc68c2a2c35f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/pool.ts",
+            "sha256": "6854d8cd675a74c73391c82005cbbe4cc58183bddcd1fbbd7c2bcda42b61cf69"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/retry.ts",
+            "sha256": "e8e5173623915bbc0ddc537698fa418cf875456c347eda1ed453528645b42e67"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/tee.ts",
+            "sha256": "3a47cc4e9a940904fd4341f0224907e199121c80b831faa5ec2b054c6d2eff5e"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/http/server.ts",
+            "sha256": "e99c1bee8a3f6571ee4cdeb2966efad465b8f6fe62bec1bdb59c1f007cc4d155"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/denonext/auth-js.mjs",
+            "sha256": "675563b3b57eb40e72e96b6b646acf765e27e149c2f34f97a2db073b91cfd153"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthAdminApi.d.ts",
+            "sha256": "19a5d3f42489d005a53d67ae649f9fef9bf6dd651fc3de5095996df9cbebdca9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthClient.d.ts",
+            "sha256": "cf0e07748570a1c3b096171cbfbe0acc49b6135d7d618f1ebff4ddfcced1db11"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueAdminApi.d.ts",
+            "sha256": "b5fb62bf3f804ab8da486e83c2b31ea65b4959df9d8eaf0fb505973efc8c53ee"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueClient.d.ts",
+            "sha256": "4b20209ed56e990f723f5987d133163ee6aa4ef1a6d19f94ffbb58bef1f6c9d1"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "017098a784457600a525f787e6a85b574d04c345135af3d9836d99c45db849b9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/error-codes.d.ts",
+            "sha256": "641a3bbdd7fd417d55f0af9b3b9c3b274c0bd9113a2dccb647805a6e669cd5df"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/errors.d.ts",
+            "sha256": "1aed9c841d3573303c967b1dfeec1f0943b10155ccc3f8cbaf9e0f4ab5539171"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/fetch.d.ts",
+            "sha256": "36e5e3ad0f5589e05bb7290f6e4a1798dfc6e88159fd6429d7891064b6cf0532"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/helpers.d.ts",
+            "sha256": "db1a240df8b425ab63bef74951795f712036c33317fd1aac872c3d324dcc904d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/locks.d.ts",
+            "sha256": "5282cb7115fe0f98f37c4fb31654666616df77b1955d64da2055f77ce7dbbe0d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/types.d.ts",
+            "sha256": "beeab657cc7d25e22d44ecb555a4515de8036df2dbc211ae7255d9e6533e1a72"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/ethereum.d.ts",
+            "sha256": "e5018dc354343818c5728501f5f12831d529747d2e55572ad9032c101803186d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/solana.d.ts",
+            "sha256": "126fecd2009606a76835756b3a2e83b1bcbde622f1bda04ceacf4d2c33d4742e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.d.ts",
+            "sha256": "8f94ae13c85031f6babcb511f96f15b1a32bf3d8f1c8ff562887a8dc5770f392"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.dom.d.ts",
+            "sha256": "834ec2497427b8286fec4eb3061d521e2d6f30709d9be287083782143dee1713"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.errors.d.ts",
+            "sha256": "09e6dadfe0ef533f780ed655cd178b8aaaaab892e68b546f111b315535e0eb1b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/denonext/functions-js.mjs",
+            "sha256": "5cf2a59c4bf78328d5159cb6cf988e5b014f92f97838acc1907b8f6b1a156db3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/FunctionsClient.d.ts",
+            "sha256": "cd34c98ffae9c74e409ef37b5ffa3e01b9a7674a0c5128874ccad40d139603a4"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "48e129b111f5984ce0b9360f7e150a449c7e108f506266a76c66f60b9c10284c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/types.d.ts",
+            "sha256": "3dc7011192f8700b38942a73daab85665006a6df314bd0ccde139c96cfe12634"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/denonext/phoenix.mjs",
+            "sha256": "40bd2a70829cd847848baac58e635bacd83fd62188f6624b44e2c295341004eb"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/channel.d.ts",
+            "sha256": "91dd84153ab0cd56b37dbf1e11d1fc5d4b8eaf3e33c6e9c13305eaa8f0c62502"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/constants.d.ts",
+            "sha256": "9a593a3e78e440dc371e6af28ab546c0feece343df290f51104119ddf536f5d0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/index.d.ts",
+            "sha256": "d8c3e50a3eadfda6aaf7c1ac8649dc7e48e01a1fcf378b52c82de90c90cf114e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/longpoll.d.ts",
+            "sha256": "0b052701865060b099e36cfaaf24878b87523a06140f6178e775c2242f2e0672"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/presence.d.ts",
+            "sha256": "91b0f001b2ab459eacc6716f89f90fc7e7d30bf77b750aa458da64d622d5b89f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/push.d.ts",
+            "sha256": "7d9f2a60de24cf8cc64097e608d84a7cefb523223dc73d53132a145044991843"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/serializer.d.ts",
+            "sha256": "a561dfe7465d05d6acd1bd42b7d7feb4cec3a7969a1314a54330fdd8a043a261"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/socket.d.ts",
+            "sha256": "d7e595701d3bad0c568436b015e834d13cba312889a8bb8cbcd521290a60cfa0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/timer.d.ts",
+            "sha256": "44f84527d6b089382f8888ebe7fd05aa05b6c8810de44f661e08b2a27d66a687"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/types.d.ts",
+            "sha256": "d2414b3200520cd2bbdcae5a03d8efaa6053bdbedc7fac20b069d47e796de77c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/denonext/postgrest-js.mjs",
+            "sha256": "562929bdb0bd01441ab31b54211caeef324f8d8b0b2233e70edcb54dab96052d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/dist/index.d.mts",
+            "sha256": "f5538c9a0db6fa4c0b1c9d14fa7ca13db16d0d25056616cdbbc24c65747ae6a6"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/denonext/realtime-js.mjs",
+            "sha256": "e92fecef4aafa7d49738fa1c335c478193f92dcc28e68912c69a6e108b24ef21"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeChannel.d.ts",
+            "sha256": "376a517597f01c127e0e882ac0a314c6c9f759c4ffe639a55968fee2a88c20ef"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeClient.d.ts",
+            "sha256": "4bbb64ad181e0256f1a820066860a09e015139604f32cb769c738f8c15a0e45d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePostgresFilterBuilder.d.ts",
+            "sha256": "fd55880e5226e05ca2930ebe63939e22c096fa832167bf5cc380d0dd68ea145f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePresence.d.ts",
+            "sha256": "b840436e422af6e58ec348f3017b7334d4db5725dc2b237a4d50a3dcf2ccbf9f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "99e68da84ef35dc759daf8c733d6448e5e7069edb3c93161bad645a7ebd1b1d9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/constants.d.ts",
+            "sha256": "e9c0381ac3b5903e7f482c103e5ecd3434a1b6386fd147e3650611384a048cf8"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/serializer.d.ts",
+            "sha256": "0d205fcd3908e0f73b2f19c36ce88539482979f9d1f6434e1e9a29e35010fa00"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/websocket-factory.d.ts",
+            "sha256": "c1c3abe399fd21977b5edac770e4ce0d27d89c94775df424e811729e56d7c4b3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/phoenix/types.d.ts",
+            "sha256": "959cc64f7fb3df108b2b182a7f3652157318b0a0c09ed6adca66927e0f34d901"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/denonext/storage-js.mjs",
+            "sha256": "7ba5bbdb4ea3bcdcec649d76fcc4329522e3cd5bd2fa7881f85bdc9bcc84756f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/dist/index.d.mts",
+            "sha256": "34b25bd86d9418f643be16b6945bf0375edd070ac0874936cc803f741ed3e47b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7",
+            "sha256": "271bd1acce2a284be1c9539bc960a705314a71a322a88705f0ffce88f9e7b97c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/denonext/supabase-js.mjs",
+            "sha256": "79a96eb9841c9939e760e22ddbe3892825f98d1904a56ec971ab90ff4d287d64"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/dist/index.d.mts",
+            "sha256": "ee417b665690a720cb544cd3b5c3efe8a47e5f35eaf67448157568fe056c0959"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1",
+            "sha256": "58c849d7fe2bf4eca4a84eb501e83c161a7d8c34ca1bec15a962b3bec3062633"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/denonext/iceberg-js.mjs",
+            "sha256": "d839d81a2e3966500ca2cdd0c1cb458e9608bacfc91f7bb67a69b2e878dcdb4f"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/dist/index.d.ts",
+            "sha256": "447b6a80636a59c918ed18af1019de1efa94109a086e8fd8f3d20eb9b9a6937b"
+          },
+          {
+            "url": "https://esm.sh/tslib@2.8.1/denonext/tslib.mjs",
+            "sha256": "c38da5dd6da6281964435002ce204cd586634fe3bdfb24a0ee116f48cf3292e9"
+          }
+        ],
+        "npm": [],
+        "blockers": []
+      },
+      "intendedVerifyJwt": false,
+      "requiredCandidateMigrationOrdinals": [
+        8,
+        9,
+        15,
+        17,
+        18
+      ],
+      "requiredCandidateMigrationIds": [
+        "20261119130000",
+        "20261119131000",
+        "20261121100000",
+        "20261121102000",
+        "20261121103000"
+      ],
+      "directEdgeOrder": null,
+      "operationalHold": "Keep worker authorization in force; preserve scoped hold unless current worker is proven compatible",
+      "bundle": {
+        "file": ".tmp/chat-120-edge-artifacts/release/moderation-evidence-retention-38a4f5b4bb8cdf7b5c68040bec608eb730603613d5df519c074db3f6246270cc.eszip",
+        "sha256": "38a4f5b4bb8cdf7b5c68040bec608eb730603613d5df519c074db3f6246270cc",
+        "bytes": 397581,
+        "format": "ESZIP2.3",
+        "byteIdenticalOfflineRuns": [
+          "offline-vendor-2",
+          "offline-vendor-3"
+        ],
+        "offlineUnbundleExit": 0,
+        "packagingOverlay": {
+          "file": "moderation-evidence-retention.deno.json",
+          "sha256": "7d9769c40a5fa631d708a859328695885f16e79e6a7c78d41ef8127073d8affa",
+          "baseConfig": "supabase/functions/deno.json",
+          "baseConfigSha256": "412650d5cb0f3ab7d1029603ea40fe1613ff465fc68ce1c3a46790252fa4b6b9"
+        },
+        "entrypointUri": "file:///app/supabase/functions/moderation-evidence-retention/index.ts"
+      },
+      "actualUploadSha256": null,
+      "deploymentBundleMatch": "NOT VERIFIED",
+      "fallback": "No immutable compatible stage fallback verified; continue hold",
+      "nativeDenoCheckExit": 0,
+      "nativeDenoLockedCacheCheckExit": 0
+    },
+    {
+      "slug": "push-notifications",
+      "type": "shared worker",
+      "retainedStage": "v29/JWT off",
+      "sourceGraphSha256": "7689efe98eb5ba9f9e98365512bd4e90890605c31e8155df47077bc3c59280c9",
+      "entry": "supabase/functions/push-notifications/index.ts",
+      "files": {
+        "supabase/functions/_shared/chat-recovery-route-gate.ts": {
+          "sha256": "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d",
+          "imports": []
+        },
+        "supabase/functions/_shared/connect-push-contract.ts": {
+          "sha256": "0429623d95bae4138e687384471c7cb4602831f47f677eb98793cac9ba57f78e",
+          "imports": []
+        },
+        "supabase/functions/_shared/push-environment-provenance.ts": {
+          "sha256": "610aa6f17a02f55bc77d20c49c3d5719f5a8173432b99fcfae513c0f64a8abf6",
+          "imports": []
+        },
+        "supabase/functions/_shared/push-notification-compatibility.ts": {
+          "sha256": "685f0ed3acd849b54ed4288c939f16982555fe85e01ea31a4eb642e127c703b3",
+          "imports": []
+        },
+        "supabase/functions/_shared/push-webhook-security.ts": {
+          "sha256": "e5959f788f328c0f87f9ffb288cfb033b16f8002eb14cc1f487e7b13086a6a58",
+          "imports": []
+        },
+        "supabase/functions/_shared/supabase-admin-key.ts": {
+          "sha256": "326dfe3df009483cc38828b48902fe4fc074262760a68d813c60b49edeaebacc",
+          "imports": []
+        },
+        "supabase/functions/push-notifications/index.ts": {
+          "sha256": "19d59ba759f39e998a6d889615b16c27ff0110cd50bbfefc889ae758a4d6f658",
+          "imports": [
+            "../_shared/chat-recovery-route-gate.ts",
+            "../_shared/connect-push-contract.ts",
+            "../_shared/push-environment-provenance.ts",
+            "../_shared/push-notification-compatibility.ts",
+            "../_shared/push-webhook-security.ts",
+            "../_shared/supabase-admin-key.ts",
+            "https://deno.land/std@0.168.0/http/server.ts",
+            "https://esm.sh/@supabase/supabase-js@2.110.7"
+          ]
+        }
+      },
+      "externalImports": [
+        "https://deno.land/std@0.168.0/http/server.ts",
+        "https://esm.sh/@supabase/supabase-js@2.110.7"
+      ],
+      "configuredAliases": {
+        "supabase/functions/deno.json": {},
+        "supabase/functions/import_map.json": {
+          "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2"
+        }
+      },
+      "configuration": {
+        "supabase/config.toml": "e113e1f673951f2d9786a263bfcd4822a92e05f6b615925fad3b077b20246e5d",
+        "supabase/functions/deno.json": "412650d5cb0f3ab7d1029603ea40fe1613ff465fc68ce1c3a46790252fa4b6b9",
+        "supabase/functions/import_map.json": "97d13c14af2ae4237aaf5e0aeb340abc0f8e1e78ee323ddc4c1a1b40473c0985",
+        "supabase/functions/push-notifications/config.toml": "7551533d8029d2f2ff237c1ff0915b2758a25711aec701d6a5378cc7f7d94e3f",
+        "supabase/functions/push-notifications/deno.lock": "086e18f0988150fc23d1cb273584b4dd842e7433e58d1304b9443562a4f22590"
+      },
+      "verifiedCapturedDependencies": {
+        "https": [
+          {
+            "url": "https://deno.land/std@0.168.0/async/abortable.ts",
+            "sha256": "80b2ac399f142cc528f95a037a7d0e653296352d95c681e284533765961de409"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deadline.ts",
+            "sha256": "2c2deb53c7c28ca1dda7a3ad81e70508b1ebc25db52559de6b8636c9278fd41f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/debounce.ts",
+            "sha256": "60301ffb37e730cd2d6f9dadfd0ecb2a38857681bd7aaf6b0a106b06e5210a98"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/deferred.ts",
+            "sha256": "77d3f84255c3627f1cc88699d8472b664d7635990d5358c4351623e098e917d6"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/delay.ts",
+            "sha256": "5a9bfba8de38840308a7a33786a0155a7f6c1f7a859558ddcec5fe06e16daf57"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mod.ts",
+            "sha256": "7809ad4bb223e40f5fdc043e5c7ca04e0e25eed35c32c3c32e28697c553fa6d9"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/mux_async_iterator.ts",
+            "sha256": "770a0ff26c59f8bbbda6b703a2235f04e379f73238e8d66a087edc68c2a2c35f"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/pool.ts",
+            "sha256": "6854d8cd675a74c73391c82005cbbe4cc58183bddcd1fbbd7c2bcda42b61cf69"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/retry.ts",
+            "sha256": "e8e5173623915bbc0ddc537698fa418cf875456c347eda1ed453528645b42e67"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/async/tee.ts",
+            "sha256": "3a47cc4e9a940904fd4341f0224907e199121c80b831faa5ec2b054c6d2eff5e"
+          },
+          {
+            "url": "https://deno.land/std@0.168.0/http/server.ts",
+            "sha256": "e99c1bee8a3f6571ee4cdeb2966efad465b8f6fe62bec1bdb59c1f007cc4d155"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/denonext/auth-js.mjs",
+            "sha256": "675563b3b57eb40e72e96b6b646acf765e27e149c2f34f97a2db073b91cfd153"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthAdminApi.d.ts",
+            "sha256": "19a5d3f42489d005a53d67ae649f9fef9bf6dd651fc3de5095996df9cbebdca9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/AuthClient.d.ts",
+            "sha256": "cf0e07748570a1c3b096171cbfbe0acc49b6135d7d618f1ebff4ddfcced1db11"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueAdminApi.d.ts",
+            "sha256": "b5fb62bf3f804ab8da486e83c2b31ea65b4959df9d8eaf0fb505973efc8c53ee"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/GoTrueClient.d.ts",
+            "sha256": "4b20209ed56e990f723f5987d133163ee6aa4ef1a6d19f94ffbb58bef1f6c9d1"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "017098a784457600a525f787e6a85b574d04c345135af3d9836d99c45db849b9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/error-codes.d.ts",
+            "sha256": "641a3bbdd7fd417d55f0af9b3b9c3b274c0bd9113a2dccb647805a6e669cd5df"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/errors.d.ts",
+            "sha256": "1aed9c841d3573303c967b1dfeec1f0943b10155ccc3f8cbaf9e0f4ab5539171"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/fetch.d.ts",
+            "sha256": "36e5e3ad0f5589e05bb7290f6e4a1798dfc6e88159fd6429d7891064b6cf0532"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/helpers.d.ts",
+            "sha256": "db1a240df8b425ab63bef74951795f712036c33317fd1aac872c3d324dcc904d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/locks.d.ts",
+            "sha256": "5282cb7115fe0f98f37c4fb31654666616df77b1955d64da2055f77ce7dbbe0d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/types.d.ts",
+            "sha256": "beeab657cc7d25e22d44ecb555a4515de8036df2dbc211ae7255d9e6533e1a72"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/ethereum.d.ts",
+            "sha256": "e5018dc354343818c5728501f5f12831d529747d2e55572ad9032c101803186d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/web3/solana.d.ts",
+            "sha256": "126fecd2009606a76835756b3a2e83b1bcbde622f1bda04ceacf4d2c33d4742e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.d.ts",
+            "sha256": "8f94ae13c85031f6babcb511f96f15b1a32bf3d8f1c8ff562887a8dc5770f392"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.dom.d.ts",
+            "sha256": "834ec2497427b8286fec4eb3061d521e2d6f30709d9be287083782143dee1713"
+          },
+          {
+            "url": "https://esm.sh/@supabase/auth-js@2.110.7/dist/module/lib/webauthn.errors.d.ts",
+            "sha256": "09e6dadfe0ef533f780ed655cd178b8aaaaab892e68b546f111b315535e0eb1b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/denonext/functions-js.mjs",
+            "sha256": "5cf2a59c4bf78328d5159cb6cf988e5b014f92f97838acc1907b8f6b1a156db3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/FunctionsClient.d.ts",
+            "sha256": "cd34c98ffae9c74e409ef37b5ffa3e01b9a7674a0c5128874ccad40d139603a4"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "48e129b111f5984ce0b9360f7e150a449c7e108f506266a76c66f60b9c10284c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/functions-js@2.110.7/dist/module/types.d.ts",
+            "sha256": "3dc7011192f8700b38942a73daab85665006a6df314bd0ccde139c96cfe12634"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/denonext/phoenix.mjs",
+            "sha256": "40bd2a70829cd847848baac58e635bacd83fd62188f6624b44e2c295341004eb"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/channel.d.ts",
+            "sha256": "91dd84153ab0cd56b37dbf1e11d1fc5d4b8eaf3e33c6e9c13305eaa8f0c62502"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/constants.d.ts",
+            "sha256": "9a593a3e78e440dc371e6af28ab546c0feece343df290f51104119ddf536f5d0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/index.d.ts",
+            "sha256": "d8c3e50a3eadfda6aaf7c1ac8649dc7e48e01a1fcf378b52c82de90c90cf114e"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/longpoll.d.ts",
+            "sha256": "0b052701865060b099e36cfaaf24878b87523a06140f6178e775c2242f2e0672"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/presence.d.ts",
+            "sha256": "91b0f001b2ab459eacc6716f89f90fc7e7d30bf77b750aa458da64d622d5b89f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/push.d.ts",
+            "sha256": "7d9f2a60de24cf8cc64097e608d84a7cefb523223dc73d53132a145044991843"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/serializer.d.ts",
+            "sha256": "a561dfe7465d05d6acd1bd42b7d7feb4cec3a7969a1314a54330fdd8a043a261"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/socket.d.ts",
+            "sha256": "d7e595701d3bad0c568436b015e834d13cba312889a8bb8cbcd521290a60cfa0"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/timer.d.ts",
+            "sha256": "44f84527d6b089382f8888ebe7fd05aa05b6c8810de44f661e08b2a27d66a687"
+          },
+          {
+            "url": "https://esm.sh/@supabase/phoenix@0.4.5/priv/static/types/types.d.ts",
+            "sha256": "d2414b3200520cd2bbdcae5a03d8efaa6053bdbedc7fac20b069d47e796de77c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/denonext/postgrest-js.mjs",
+            "sha256": "562929bdb0bd01441ab31b54211caeef324f8d8b0b2233e70edcb54dab96052d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/postgrest-js@2.110.7/dist/index.d.mts",
+            "sha256": "f5538c9a0db6fa4c0b1c9d14fa7ca13db16d0d25056616cdbbc24c65747ae6a6"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/denonext/realtime-js.mjs",
+            "sha256": "e92fecef4aafa7d49738fa1c335c478193f92dcc28e68912c69a6e108b24ef21"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeChannel.d.ts",
+            "sha256": "376a517597f01c127e0e882ac0a314c6c9f759c4ffe639a55968fee2a88c20ef"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimeClient.d.ts",
+            "sha256": "4bbb64ad181e0256f1a820066860a09e015139604f32cb769c738f8c15a0e45d"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePostgresFilterBuilder.d.ts",
+            "sha256": "fd55880e5226e05ca2930ebe63939e22c096fa832167bf5cc380d0dd68ea145f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/RealtimePresence.d.ts",
+            "sha256": "b840436e422af6e58ec348f3017b7334d4db5725dc2b237a4d50a3dcf2ccbf9f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/index.d.ts",
+            "sha256": "99e68da84ef35dc759daf8c733d6448e5e7069edb3c93161bad645a7ebd1b1d9"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/constants.d.ts",
+            "sha256": "e9c0381ac3b5903e7f482c103e5ecd3434a1b6386fd147e3650611384a048cf8"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/serializer.d.ts",
+            "sha256": "0d205fcd3908e0f73b2f19c36ce88539482979f9d1f6434e1e9a29e35010fa00"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/lib/websocket-factory.d.ts",
+            "sha256": "c1c3abe399fd21977b5edac770e4ce0d27d89c94775df424e811729e56d7c4b3"
+          },
+          {
+            "url": "https://esm.sh/@supabase/realtime-js@2.110.7/dist/module/phoenix/types.d.ts",
+            "sha256": "959cc64f7fb3df108b2b182a7f3652157318b0a0c09ed6adca66927e0f34d901"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/denonext/storage-js.mjs",
+            "sha256": "7ba5bbdb4ea3bcdcec649d76fcc4329522e3cd5bd2fa7881f85bdc9bcc84756f"
+          },
+          {
+            "url": "https://esm.sh/@supabase/storage-js@2.110.7/dist/index.d.mts",
+            "sha256": "34b25bd86d9418f643be16b6945bf0375edd070ac0874936cc803f741ed3e47b"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7",
+            "sha256": "271bd1acce2a284be1c9539bc960a705314a71a322a88705f0ffce88f9e7b97c"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/denonext/supabase-js.mjs",
+            "sha256": "79a96eb9841c9939e760e22ddbe3892825f98d1904a56ec971ab90ff4d287d64"
+          },
+          {
+            "url": "https://esm.sh/@supabase/supabase-js@2.110.7/dist/index.d.mts",
+            "sha256": "ee417b665690a720cb544cd3b5c3efe8a47e5f35eaf67448157568fe056c0959"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1",
+            "sha256": "58c849d7fe2bf4eca4a84eb501e83c161a7d8c34ca1bec15a962b3bec3062633"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/denonext/iceberg-js.mjs",
+            "sha256": "d839d81a2e3966500ca2cdd0c1cb458e9608bacfc91f7bb67a69b2e878dcdb4f"
+          },
+          {
+            "url": "https://esm.sh/iceberg-js@0.8.1/dist/index.d.ts",
+            "sha256": "447b6a80636a59c918ed18af1019de1efa94109a086e8fd8f3d20eb9b9a6937b"
+          },
+          {
+            "url": "https://esm.sh/tslib@2.8.1/denonext/tslib.mjs",
+            "sha256": "c38da5dd6da6281964435002ce204cd586634fe3bdfb24a0ee116f48cf3292e9"
+          }
+        ],
+        "npm": [],
+        "blockers": []
+      },
+      "intendedVerifyJwt": false,
+      "requiredCandidateMigrationOrdinals": [
+        5,
+        7,
+        15,
+        17,
+        18,
+        19,
+        20
+      ],
+      "requiredCandidateMigrationIds": [
+        "20261119124000",
+        "20261119126000",
+        "20261121100000",
+        "20261121102000",
+        "20261121103000",
+        "20261121225121",
+        "20261121231746"
+      ],
+      "directEdgeOrder": null,
+      "operationalHold": "PUSH_DELIVERY_MODE=disabled; HMAC intact; no pilot approval, provider egress or alternate sender",
+      "bundle": {
+        "file": ".tmp/chat-120-edge-artifacts/release/push-notifications-80272fb438d329a1aea0aaba8fde2edacf21ca299253012b7739fd8db866717a.eszip",
+        "sha256": "80272fb438d329a1aea0aaba8fde2edacf21ca299253012b7739fd8db866717a",
+        "bytes": 490139,
+        "format": "ESZIP2.3",
+        "byteIdenticalOfflineRuns": [
+          ".tmp/chat-120-push-closure/offline-build-2/receipt.json",
+          ".tmp/chat-120-push-closure/offline-build-3/receipt.json",
+          ".tmp/chat-120-push-closure/offline-build-4/receipt.json"
+        ],
+        "offlineUnbundleExit": 0,
+        "packagingOverlay": {
+          "file": ".tmp/chat-120-edge-artifacts/packaging-overlays/private-message-guard-send.deno.json",
+          "sha256": "7d9769c40a5fa631d708a859328695885f16e79e6a7c78d41ef8127073d8affa",
+          "baseConfig": "supabase/functions/deno.json",
+          "baseConfigSha256": "412650d5cb0f3ab7d1029603ea40fe1613ff465fc68ce1c3a46790252fa4b6b9"
+        },
+        "entrypointUri": "file:///app/supabase/functions/push-notifications/index.ts"
+      },
+      "actualUploadSha256": null,
+      "deploymentBundleMatch": "NOT VERIFIED",
+      "fallback": "No immutable compatible stage fallback verified; continue hold",
+      "nativeDenoCheckExit": 0,
+      "nativeDenoLockedCacheCheckExit": 0
+    }
+  ],
+  "localArtifactStatus": "COMPLETE: six reproducible ESZIP outputs",
+  "pushDependencyPin": {
+    "verifiedUtc": "2026-11-22T01:43:38.814Z",
+    "function": "push-notifications",
+    "previousSpecifier": "https://esm.sh/@supabase/supabase-js@2",
+    "exactCandidateSpecifier": "https://esm.sh/@supabase/supabase-js@2.110.7",
+    "previouslyResolvedFloatingVersion": "NOT VERIFIED",
+    "reason": "Same exact proven Edge SDK as the other five bundles; resolve and rehash entirely from retained cache",
+    "graphSha256": "7689efe98eb5ba9f9e98365512bd4e90890605c31e8155df47077bc3c59280c9",
+    "runtimeLockSha256": "086e18f0988150fc23d1cb273584b4dd842e7433e58d1304b9443562a4f22590",
+    "changes": [
+      {
+        "file": "supabase/functions/push-notifications/index.ts",
+        "previousSha256": "ed40153e9a04ee1bd28fbf7d667a6f0fcc3761caa6b558c4b1f539783a6a17b5",
+        "sha256": "19d59ba759f39e998a6d889615b16c27ff0110cd50bbfefc889ae758a4d6f658"
+      },
+      {
+        "file": "supabase/functions/push-notifications/deno.lock",
+        "previousSha256": null,
+        "sha256": "086e18f0988150fc23d1cb273584b4dd842e7433e58d1304b9443562a4f22590"
+      },
+      {
+        "file": "__tests__/chat-push-receipt-separation.regression.test.cjs",
+        "previousSha256": "7f6d7b15ecd811d9af07412ad9dc34466535f74011ef9b8a92a09e39672e2784",
+        "sha256": "7bd703c406a05fab2dcd6c906abdebf8e8d892e8ef9ff337e610035fc6ab69f3"
+      },
+      {
+        "file": "__tests__/push-staging-pilot-worker.regression.test.cjs",
+        "previousSha256": "a86af06f4ff359ae4bdd0dafedc980250c5298de93312c612c8d2290a146337c",
+        "sha256": "5f21314268f9fd32e4921e9db5968fa5a31e7a1de705c87f92055c7c76db5d12"
+      }
+    ],
+    "dependencyIntegrity": {
+      "runtimeHttpsModules": 64,
+      "runtimeNpmPackages": 0,
+      "wrapperSha256": "271bd1acce2a284be1c9539bc960a705314a71a322a88705f0ffce88f9e7b97c",
+      "runtimeModuleSha256": "79a96eb9841c9939e760e22ddbe3892825f98d1904a56ec971ab90ff4d287d64",
+      "separatelyLockedTypeDeclarations": {
+        "@types/node@24.2.0": {
+          "integrity": "sha512-3xyG3pMCq3oYCNg7/ZP+E1ooTaGB4cG8JWRsqqOYQdbWNY4zbaV0Ennrd7stjiJEFZCaybcIgpTjJWHRfBSIDw==",
+          "dependencies": [
+            "undici-types"
+          ]
+        },
+        "undici-types@7.10.0": {
+          "integrity": "sha512-t5Fy/nfn+14LuOc2KNYg75vZqClpAiqscVvMygNnlsHBFpSXdJaYtXMcdNLpl/Qvc3P2cB3s6lOV51nqsFq4ag=="
+        }
+      }
+    },
+    "artifact": {
+      "file": ".tmp/chat-120-edge-artifacts/release/push-notifications-80272fb438d329a1aea0aaba8fde2edacf21ca299253012b7739fd8db866717a.eszip",
+      "sha256": "80272fb438d329a1aea0aaba8fde2edacf21ca299253012b7739fd8db866717a",
+      "bytes": 490139,
+      "format": "ESZIP2.3",
+      "byteIdenticalOfflineRuns": [
+        ".tmp/chat-120-push-closure/offline-build-2/receipt.json",
+        ".tmp/chat-120-push-closure/offline-build-3/receipt.json",
+        ".tmp/chat-120-push-closure/offline-build-4/receipt.json"
+      ],
+      "offlineUnbundleExit": 0,
+      "packagingOverlay": {
+        "file": ".tmp/chat-120-edge-artifacts/packaging-overlays/private-message-guard-send.deno.json",
+        "sha256": "7d9769c40a5fa631d708a859328695885f16e79e6a7c78d41ef8127073d8affa",
+        "baseConfig": "supabase/functions/deno.json",
+        "baseConfigSha256": "412650d5cb0f3ab7d1029603ea40fe1613ff465fc68ce1c3a46790252fa4b6b9"
+      },
+      "entrypointUri": "file:///app/supabase/functions/push-notifications/index.ts"
+    },
+    "checksumManifest": ".tmp/chat-120-edge-artifacts/release/SHA256SUMS.six",
+    "verification": {
+      "priorFiveArtifactsPreserved": true,
+      "orderedMigrationsVerified": 20,
+      "retainedDrFilesVerified": 859,
+      "regressions": [
+        {
+          "passed": 136,
+          "receipt": ".tmp/chat-120-push-closure/regressions/notifications-pinned.receipt.json"
+        },
+        {
+          "passed": 235,
+          "receipt": ".tmp/chat-120-push-closure/regressions/chat-logic-pinned.receipt.json"
+        },
+        {
+          "passed": 19,
+          "receipt": ".tmp/chat-120-push-closure/regressions/auth-chat-rn-pinned.receipt.json"
+        },
+        {
+          "passed": 14,
+          "receipt": ".tmp/chat-120-push-closure/regressions/routing-staging-pinned.receipt.json"
+        }
+      ],
+      "nativeDeno": ".tmp/chat-120-push-closure/edge-checks/receipt-final.json",
+      "nativeLintExit": 1,
+      "lintDisposition": {
+        "ban-ts-comment": 6,
+        "no-explicit-any": 1,
+        "no-unused-vars": 4,
+        "require-await": 3,
+        "pushFindings": 2,
+        "releaseCriticalSourceFixes": 0,
+        "disposition": "Pre-existing lint/type hygiene; retained for separate review"
+      },
+      "unpacking": ".tmp/chat-120-push-closure/offline-unbundle/receipt.json",
+      "firstFailedBuildRetained": ".tmp/chat-120-push-closure/offline-build-1/receipt.json",
+      "sourceAndCacheIntegrity": ".tmp/chat-120-push-closure/pinned-inputs.final.json"
+    }
+  }
+}

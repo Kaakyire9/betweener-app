@@ -1,0 +1,145 @@
+{
+  "branch": "feature/betweener-live",
+  "head": "efc49b4d058de10e49955975fb8dfa9b871858a3",
+  "capturedUtc": "2026-11-21T21:10:25.648Z",
+  "priorCandidate": {
+    "path": "docs/releases/betweener-1-2-0-chat-candidate-manifest.json",
+    "sha256": "635988cf9152c235efbac72fb128f80ae5bf2beca0a4d63022888d5bf01b5d4c"
+  },
+  "inheritedWorkspaceEntries": 2960,
+  "candidateChanges": {
+    "lib/notifications/push.ts": {
+      "previousSha256": "0d025f5a1241974830f1a04de7cb17bc6c4e91aa33121fae0ce746d878dba88f",
+      "sha256": "98341f75137651ccea454dc38a9445027aa5ec183bfb1a66aab72ababbc0ebba"
+    },
+    "lib/auth-context.tsx": {
+      "previousSha256": "ebd486db110c68c09c43aa6d79f222e098d7f542f5ff7c1edfe01a83c79b1611",
+      "sha256": "573a5f17abcffd028088ba8fffd493b8eec380655ccc3396d037864d9f2ee8f2"
+    },
+    "lib/auth/sign-out-session.ts": {
+      "previousSha256": "aba2b037fc54f4dc67f3780a91641646bd51039e9cb54f951470c3cd7deffef1",
+      "sha256": "811345639697a454eea6ac66ef98565767f801c4e2e40366e4637b5c8bf54d1d"
+    },
+    "__tests__/push-environment-provenance.regression.test.ts": {
+      "previousSha256": "7a59ae5b59fb33676795c5d51a327e6f65c8c30f2f8bbc85c82748ce78e17e78",
+      "sha256": "124ac5d628726eed50c95bd0ea720cd22a058b6ec0642e13ef63e4c7a63d05ea"
+    },
+    "__tests__/push-registration-lifecycle.regression.test.cjs": {
+      "previousSha256": null,
+      "sha256": "f9035b5958596500b1578b3ed9f26879a25b9c409c8c92943a681a83b9dd0235"
+    }
+  },
+  "protectedEvidenceFilesVerified": 859,
+  "originalMigrationCount": 18,
+  "stagingPackage": {
+    "path": "docs/releases/betweener-1-2-0-chat-staging-deployment-authorization.md",
+    "sha256": "4e6e78ceacc0c7ed6b1f73e3cf3c9b2ec6893c84e833f490a03c8a283c7b257f"
+  },
+  "scope": "Apply this five-file overlay to the reviewed Chat-only source inputs. The original candidate, ordered SQL and all Edge graphs remain unchanged. Deployment artifacts and signing require separate evidence.",
+  "edgeBundleClosure": {
+    "verifiedUtc": "2026-11-22T01:43:38.814Z",
+    "function": "push-notifications",
+    "previousSpecifier": "https://esm.sh/@supabase/supabase-js@2",
+    "exactCandidateSpecifier": "https://esm.sh/@supabase/supabase-js@2.110.7",
+    "previouslyResolvedFloatingVersion": "NOT VERIFIED",
+    "reason": "Same exact proven Edge SDK as the other five bundles; resolve and rehash entirely from retained cache",
+    "graphSha256": "7689efe98eb5ba9f9e98365512bd4e90890605c31e8155df47077bc3c59280c9",
+    "runtimeLockSha256": "086e18f0988150fc23d1cb273584b4dd842e7433e58d1304b9443562a4f22590",
+    "changes": [
+      {
+        "file": "supabase/functions/push-notifications/index.ts",
+        "previousSha256": "ed40153e9a04ee1bd28fbf7d667a6f0fcc3761caa6b558c4b1f539783a6a17b5",
+        "sha256": "19d59ba759f39e998a6d889615b16c27ff0110cd50bbfefc889ae758a4d6f658"
+      },
+      {
+        "file": "supabase/functions/push-notifications/deno.lock",
+        "previousSha256": null,
+        "sha256": "086e18f0988150fc23d1cb273584b4dd842e7433e58d1304b9443562a4f22590"
+      },
+      {
+        "file": "__tests__/chat-push-receipt-separation.regression.test.cjs",
+        "previousSha256": "7f6d7b15ecd811d9af07412ad9dc34466535f74011ef9b8a92a09e39672e2784",
+        "sha256": "7bd703c406a05fab2dcd6c906abdebf8e8d892e8ef9ff337e610035fc6ab69f3"
+      },
+      {
+        "file": "__tests__/push-staging-pilot-worker.regression.test.cjs",
+        "previousSha256": "a86af06f4ff359ae4bdd0dafedc980250c5298de93312c612c8d2290a146337c",
+        "sha256": "5f21314268f9fd32e4921e9db5968fa5a31e7a1de705c87f92055c7c76db5d12"
+      }
+    ],
+    "dependencyIntegrity": {
+      "runtimeHttpsModules": 64,
+      "runtimeNpmPackages": 0,
+      "wrapperSha256": "271bd1acce2a284be1c9539bc960a705314a71a322a88705f0ffce88f9e7b97c",
+      "runtimeModuleSha256": "79a96eb9841c9939e760e22ddbe3892825f98d1904a56ec971ab90ff4d287d64",
+      "separatelyLockedTypeDeclarations": {
+        "@types/node@24.2.0": {
+          "integrity": "sha512-3xyG3pMCq3oYCNg7/ZP+E1ooTaGB4cG8JWRsqqOYQdbWNY4zbaV0Ennrd7stjiJEFZCaybcIgpTjJWHRfBSIDw==",
+          "dependencies": [
+            "undici-types"
+          ]
+        },
+        "undici-types@7.10.0": {
+          "integrity": "sha512-t5Fy/nfn+14LuOc2KNYg75vZqClpAiqscVvMygNnlsHBFpSXdJaYtXMcdNLpl/Qvc3P2cB3s6lOV51nqsFq4ag=="
+        }
+      }
+    },
+    "artifact": {
+      "file": ".tmp/chat-120-edge-artifacts/release/push-notifications-80272fb438d329a1aea0aaba8fde2edacf21ca299253012b7739fd8db866717a.eszip",
+      "sha256": "80272fb438d329a1aea0aaba8fde2edacf21ca299253012b7739fd8db866717a",
+      "bytes": 490139,
+      "format": "ESZIP2.3",
+      "byteIdenticalOfflineRuns": [
+        ".tmp/chat-120-push-closure/offline-build-2/receipt.json",
+        ".tmp/chat-120-push-closure/offline-build-3/receipt.json",
+        ".tmp/chat-120-push-closure/offline-build-4/receipt.json"
+      ],
+      "offlineUnbundleExit": 0,
+      "packagingOverlay": {
+        "file": ".tmp/chat-120-edge-artifacts/packaging-overlays/private-message-guard-send.deno.json",
+        "sha256": "7d9769c40a5fa631d708a859328695885f16e79e6a7c78d41ef8127073d8affa",
+        "baseConfig": "supabase/functions/deno.json",
+        "baseConfigSha256": "412650d5cb0f3ab7d1029603ea40fe1613ff465fc68ce1c3a46790252fa4b6b9"
+      },
+      "entrypointUri": "file:///app/supabase/functions/push-notifications/index.ts"
+    },
+    "checksumManifest": ".tmp/chat-120-edge-artifacts/release/SHA256SUMS.six",
+    "verification": {
+      "priorFiveArtifactsPreserved": true,
+      "orderedMigrationsVerified": 20,
+      "retainedDrFilesVerified": 859,
+      "regressions": [
+        {
+          "passed": 136,
+          "receipt": ".tmp/chat-120-push-closure/regressions/notifications-pinned.receipt.json"
+        },
+        {
+          "passed": 235,
+          "receipt": ".tmp/chat-120-push-closure/regressions/chat-logic-pinned.receipt.json"
+        },
+        {
+          "passed": 19,
+          "receipt": ".tmp/chat-120-push-closure/regressions/auth-chat-rn-pinned.receipt.json"
+        },
+        {
+          "passed": 14,
+          "receipt": ".tmp/chat-120-push-closure/regressions/routing-staging-pinned.receipt.json"
+        }
+      ],
+      "nativeDeno": ".tmp/chat-120-push-closure/edge-checks/receipt-final.json",
+      "nativeLintExit": 1,
+      "lintDisposition": {
+        "ban-ts-comment": 6,
+        "no-explicit-any": 1,
+        "no-unused-vars": 4,
+        "require-await": 3,
+        "pushFindings": 2,
+        "releaseCriticalSourceFixes": 0,
+        "disposition": "Pre-existing lint/type hygiene; retained for separate review"
+      },
+      "unpacking": ".tmp/chat-120-push-closure/offline-unbundle/receipt.json",
+      "firstFailedBuildRetained": ".tmp/chat-120-push-closure/offline-build-1/receipt.json",
+      "sourceAndCacheIntegrity": ".tmp/chat-120-push-closure/pinned-inputs.final.json"
+    }
+  }
+}
