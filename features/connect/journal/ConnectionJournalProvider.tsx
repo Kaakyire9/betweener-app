@@ -15,7 +15,7 @@ export function ConnectionJournalProvider({ children }: { children: React.ReactN
   const { user, profile, nativeSessionOwner: owner, isLoading, authRecoveryPending } = useAuth();
   const auth = useSyncExternalStore(owner.subscribe, owner.snapshot, owner.snapshot);
   const store = useMemo(() => {
-    if (!journalReadRuntime({ enabled: process.env.EXPO_PUBLIC_CONNECT_JOURNAL_READS === 'true', development: typeof __DEV__ !== 'undefined' && __DEV__, variant: APP_IDENTITY.variant,
+    if (!journalReadRuntime({ enabled: process.env.EXPO_PUBLIC_CONNECT_PRODUCT_ENABLED !== 'false' && process.env.EXPO_PUBLIC_CONNECT_JOURNAL_READS === 'true', development: typeof __DEV__ !== 'undefined' && __DEV__, variant: APP_IDENTITY.variant,
       environment: process.env.EXPO_PUBLIC_ENVIRONMENT ?? '', supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL ?? '' })
       || !auth || auth.userId !== user?.id || !profile?.id || isLoading || authRecoveryPending) return null;
     return new JournalStore(createJournalService(owner, profile.id, {

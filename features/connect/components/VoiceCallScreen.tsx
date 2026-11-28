@@ -12,6 +12,7 @@ import { ConversationPrompts } from './ConversationPrompts';
 import { CallContinuityControls } from './CallContinuityControls';
 import { CallPrivacyNotice } from './CallPrivacyNotice';
 import { CallEncryptionStatus } from './CallEncryptionStatus';
+import { CallInterruptionNotice } from './CallInterruptionNotice';
 import { AudioCallCanvas } from './AudioCallCanvas';
 import { AudioCallBrand, AudioCallIdentity, audioCallStatus } from './AudioCallIdentity';
 import { AudioCallPortrait } from './AudioCallPortrait';
@@ -48,10 +49,7 @@ export function VoiceCallScreen(props: VoiceScreenProps) {
         <View style={styles.messages}>
           {state.phase === 'ACTIVE' && <AudioConnectionStatus health={state.audioHealth} />}
           {state.phase === 'RECONNECTING' && <Text style={styles.hint}>Checking the connection. Audio may be interrupted.</Text>}
-          {state.interruption && <Text style={styles.hint}>{state.interruption === 'background'
-            ? 'This foreground test ended when the app left the screen. Open a new call to continue.'
-            : state.interruption === 'connection_failed' ? 'The call was interrupted. This call will not restart automatically.'
-              : 'Audio was interrupted. This call will not restart automatically.'}</Text>}
+          <CallInterruptionNotice interruption={state.interruption} style={styles.hint} />
           {state.authorityStatus === 'unavailable' && <Text accessibilityRole="alert" style={styles.error}>Calling permission cannot currently be confirmed.</Text>}
           {completion && <Text style={styles.hint}>{completion}</Text>}
           {state.error && <Text accessibilityRole="alert" style={styles.error}>{state.error}</Text>}

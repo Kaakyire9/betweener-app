@@ -4,6 +4,7 @@ import { liveRepository, type LiveSessionSummary } from '../application/index.ts
 import { LIVE_PRODUCT_ENABLED } from '../config/live-product-release';
 
 export const useLiveSessions = (enabled = LIVE_PRODUCT_ENABLED) => {
+  const liveEnabled = LIVE_PRODUCT_ENABLED && enabled;
   const {
     authStatus,
     canPerformAuthenticatedWrites,
@@ -19,12 +20,20 @@ export const useLiveSessions = (enabled = LIVE_PRODUCT_ENABLED) => {
   const requestIdRef = useRef(0);
   const retrySessionRecoveryRef = useRef(retrySessionRecovery);
   retrySessionRecoveryRef.current = retrySessionRecovery;
-  const authUnavailable = !enabled
+  const authUnavailable = !liveEnabled
     || authStatus !== 'authenticated'
     || !canPerformAuthenticatedWrites;
 
   const refresh = useCallback(async (options?: { attemptRecovery?: boolean }) => {
     const requestId = ++requestIdRef.current;
+    if (!liveEnabled) {
+      setSessions([]);
+      setLoading(false);
+      setRefreshing(false);
+      setRecovering(false);
+      setCanSchedule(false);
+      return;
+    }
     let hasAuthenticatedSession = !authUnavailable;
 
     if (!hasAuthenticatedSession && options?.attemptRecovery !== false) {
@@ -37,6 +46,8 @@ export const useLiveSessions = (enabled = LIVE_PRODUCT_ENABLED) => {
         if (requestId === requestIdRef.current) setRecovering(false);
       }
     }
+
+    if (requestId !== requestIdRef.current) return;
 
     if (!hasAuthenticatedSession) {
       if (requestId === requestIdRef.current) {
@@ -71,7 +82,7 @@ export const useLiveSessions = (enabled = LIVE_PRODUCT_ENABLED) => {
         setRefreshing(false);
       }
     }
-  }, [authUnavailable]);
+  }, [authUnavailable, liveEnabled]);
 
   useEffect(() => {
     if (authUnavailable) {

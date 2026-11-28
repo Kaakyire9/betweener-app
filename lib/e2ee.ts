@@ -3,6 +3,8 @@ import { decodeBase64, encodeBase64 } from 'tweetnacl-util';
 import * as ExpoCrypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
+export const ENCRYPTED_MEDIA_OVERHEAD_BYTES = nacl.secretbox.overheadLength;
+
 const KEYPAIR_STORAGE_KEY = 'e2ee_keypair_v1';
 let prngReady = false;
 

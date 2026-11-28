@@ -15,6 +15,7 @@ dist-export-android
 web-build
 coverage
 tmp
+.tmp
 *.tsbuildinfo
 *.orig.*
 

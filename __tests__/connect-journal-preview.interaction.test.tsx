@@ -7,7 +7,8 @@ const date = (hour: number) => new Date(`2026-11-05T${hour}:00:00Z`);
 function conversation(): ChatConversationRowItem {
   return { id: 'peer', isArchived: false, isPinned: false, isMuted: false, unreadCount: 3, peerHasLeft: false,
     matchedUser: { id: 'profile', name: 'Dufie', avatar_url: '', isOnline: false, lastSeen: date(10) },
-    lastMessage: { id: 'message', text: 'A message', timestamp: date(10), senderId: 'me', type: 'text', isRead: true, deliveredAt: date(10) },
+    lastMessage: { id: 'message', text: 'A message', timestamp: date(10), senderId: 'me', type: 'text', isRead: true, deliveredAt: date(10),
+      canonicalReceipt: { deliveredAt: date(10).toISOString(), readAt: date(10).toISOString() } },
     callPreview: { callId: 'canonical-call', text: 'Missed video call', at: date(12), media: 'video' } };
 }
 const args = (item: ChatConversationRowItem) => ({ item, userId: 'me', presenceNow: date(13).getTime(), typingExpiresAtByPeer: {},
@@ -27,4 +28,9 @@ it('normal message preview and receipt presentation remain intact when no call o
   const item = conversation(); item.callPreview = undefined;
   const { result } = await renderHook(() => useChatListRowPresentation(args(item)));
   expect(result.current.previewText).toBe('A message'); expect(result.current.receiptIcon?.name).toBe('check-all');
+});
+it('does not show a delivered receipt from legacy fields alone', async () => {
+  const item = conversation(); item.callPreview = undefined; item.lastMessage.canonicalReceipt = undefined;
+  const { result } = await renderHook(() => useChatListRowPresentation(args(item)));
+  expect(result.current.receiptIcon?.name).toBe('check');
 });

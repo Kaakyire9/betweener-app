@@ -1,5 +1,12 @@
 import type { VoiceViewState } from './voice-types.ts';
 
+export function callInterruptionMessage(interruption: VoiceViewState['interruption']): string | null {
+  if (!interruption) return null;
+  if (interruption === 'background') return 'This foreground test ended when the app left the screen. Open a new call to continue.';
+  if (interruption === 'connection_failed') return 'The call was interrupted. This call will not restart automatically.';
+  return 'Audio was interrupted. This call will not restart automatically.';
+}
+
 export function voiceCompletionMessage(state: VoiceViewState): string | null {
   if (!['ENDED', 'FAILED'].includes(state.phase)) return null;
   const call = state.session;

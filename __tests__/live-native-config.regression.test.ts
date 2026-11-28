@@ -62,13 +62,41 @@ const scopedScreenAwakeHook = fs.readFileSync(
 
 test('Stream native setup enables active-call continuity and native PiP', () => {
   assert.match(appConfig, /'@stream-io\/video-react-native-sdk'/);
-  assert.match(appConfig, /ringing:\s*identity\.variant === 'staging' && process\.env\.EXPO_PUBLIC_CONNECT_NATIVE_INCOMING === 'true'/);
   assert.match(appConfig, /androidKeepCallAlive:\s*true/);
   assert.match(appConfig, /iosKeepCallAlive:\s*true/);
   assert.match(appConfig, /enableScreenshare:\s*false/);
   assert.match(appConfig, /enableNonRingingPushNotifications:\s*false/);
   assert.match(appConfig, /iOSEnableMultitaskingCameraAccess:\s*true/);
   assert.match(appConfig, /androidPictureInPicture:\s*true/);
+});
+
+test('native ringing requires staging, the Connect product and explicit incoming opt-in', () => {
+  const configFactory = require('../app.config.js') as (input: { config: object }) => {
+    plugins: [string, { ringing: boolean }][];
+  };
+  const keys = ['APP_VARIANT', 'EXPO_PUBLIC_CONNECT_PRODUCT_ENABLED', 'EXPO_PUBLIC_CONNECT_NATIVE_INCOMING', 'EAS_BUILD'];
+  const original = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  try {
+    process.env.EAS_BUILD = 'false';
+    for (const [variant, connect, incoming, expected] of [
+      ['staging', 'false', 'true', false],
+      ['staging', 'true', 'false', false],
+      ['staging', 'true', 'true', true],
+      ['production', 'true', 'true', false],
+    ] as const) {
+      process.env.APP_VARIANT = variant;
+      process.env.EXPO_PUBLIC_CONNECT_PRODUCT_ENABLED = connect;
+      process.env.EXPO_PUBLIC_CONNECT_NATIVE_INCOMING = incoming;
+      const plugin = configFactory({ config: {} }).plugins.find((item) =>
+        Array.isArray(item) && item[0] === '@stream-io/video-react-native-sdk');
+      assert.equal(plugin?.[1].ringing, expected, `${variant}, Connect ${connect}, incoming ${incoming}`);
+    }
+  } finally {
+    for (const key of keys) {
+      if (original[key] === undefined) delete process.env[key];
+      else process.env[key] = original[key];
+    }
+  }
 });
 
 test('iOS Firebase uses CocoaPods with the existing static framework linkage', () => {
@@ -212,7 +240,7 @@ test('long-running Live leases are confirmed while leaked leases remain observab
 test('resolved native config declares active RTC background support', () => {
   const result = spawnSync(
     process.execPath,
-    [path.join(root, 'node_modules/expo/bin/cli'), 'config', '--type', 'introspect', '--json'],
+    [require.resolve('expo/bin/cli', { paths: [root] }), 'config', '--type', 'introspect', '--json'],
     {
       cwd: root,
       encoding: 'utf8',

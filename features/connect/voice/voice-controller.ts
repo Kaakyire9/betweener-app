@@ -86,7 +86,7 @@ export class VoiceController {
     const now = this.dependencies.now();
     if (patch.audioSetupStage) this.quality.mark(patch.audioSetupStage, now);
     if (patch.audioHealth?.reception === 'receiving') this.quality.mark('receiver_growth', now);
-    if (patch.phase === 'ENDING') this.quality.mark('end_requested', now);
+    if (patch.phase === 'ENDING' && patch.endStatus !== 'terminal') this.quality.mark('end_requested', now);
     if (patch.endStatus === 'terminal') this.quality.mark('authority_terminal', now);
     if (patch.localShutdown?.sdkLeave === 'completed' && patch.localShutdown.resourceRelease === 'completed') this.quality.mark('sdk_released', now);
     this.view = { ...this.view, ...patch, quality: this.quality.snapshot() }; for (const listener of this.listeners) listener();
@@ -466,13 +466,18 @@ export class VoiceController {
     if (this.disposed || !this.participant(session) || ['ENDED', 'FAILED'].includes(this.view.phase)) return;
     if (this.view.session && (!this.sameCall(this.view.session, session) || this.view.session.version > session.version
       || terminalStates.includes(this.view.session.state))) return;
-    this.update({ session, video: session.media === 'video' ? this.view.video ?? { ...cameraOff(), cameraWanted: false } : undefined,
+    const terminal = terminalStates.includes(session.state);
+    const ending = terminal || session.state === 'ENDING';
+    // Subscribers run synchronously. Reveal the end and fence active-call
+    // callbacks in the same snapshot, before either can start cleanup.
+    this.update({ session, ...(ending && { phase: 'ENDING' as const, muted: true }),
+      ...(terminal && { endStatus: 'terminal' as const }),
+      video: session.media === 'video' ? this.view.video ?? { ...cameraOff(), cameraWanted: false } : undefined,
       authorityStatus: 'current', durationSeconds: session.ended_at ? connectedDuration(session.connected_at, session.ended_at) : this.view.durationSeconds });
-    if (terminalStates.includes(session.state)) {
-      this.update({ endStatus: 'terminal' });
+    if (terminal) {
       await this.finishLocal(session.state === 'FAILED' ? 'FAILED' : 'ENDED'); return;
     }
-    if (session.state === 'ENDING') { void this.stopLocal(); this.update({ phase: 'ENDING', muted: true }); return; }
+    if (ending) { void this.stopLocal(); return; }
     if (['ACCEPTED', 'CONNECTING', 'ACTIVE', 'RECONNECTING'].includes(session.state)) {
       if (this.view.incoming && !this.acceptedHere) {
         if (this.accepting) { this.update({ phase: 'CONNECTING' }); return; }

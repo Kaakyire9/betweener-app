@@ -17,6 +17,7 @@ import { voiceDuration, type VoiceScreenProps } from './VoiceCallScreen';
 import { voiceCompletionMessage } from '../voice/call-presentation';
 import { CallPrivacyNotice } from './CallPrivacyNotice';
 import { CallEncryptionStatus } from './CallEncryptionStatus';
+import { CallInterruptionNotice } from './CallInterruptionNotice';
 import { connectionQuality } from '../media/connection-quality';
 import { AudioCallCanvas } from './AudioCallCanvas';
 import { AudioCallBrand } from './AudioCallIdentity';
@@ -67,6 +68,7 @@ export function VideoCallScreen(props: VideoScreenProps) {
       {cameraBusy && <Text accessibilityLiveRegion="polite" style={styles.caption}>{video.camera === 'stopping' ? 'Stopping camera. You can end the call while this finishes.' : 'Preparing camera. You can cancel or end the call.'}</Text>}
     </View>}
     {state.phase === 'RECONNECTING' && <Text style={styles.caption}>Checking the connection. Your camera-off choice is preserved.</Text>}
+    <CallInterruptionNotice interruption={state.interruption} style={styles.caption} />
     {video?.permission === 'blocked' && <Pressable accessibilityRole="button" accessibilityLabel="Open camera settings" style={styles.linkButton} onPress={props.onOpenSettings}><Text style={styles.link}>Open camera settings</Text></Pressable>}
     {state.permission === 'blocked' && <Pressable accessibilityRole="button" accessibilityLabel="Open microphone settings" style={styles.linkButton} onPress={props.onOpenSettings}><Text style={styles.link}>Open microphone settings</Text></Pressable>}
   </>;

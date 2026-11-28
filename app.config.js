@@ -469,7 +469,8 @@ module.exports = ({ config }) => {
       [
         '@stream-io/video-react-native-sdk',
         {
-          ringing: identity.variant === 'staging' && process.env.EXPO_PUBLIC_CONNECT_NATIVE_INCOMING === 'true',
+          ringing: identity.variant === 'staging' && process.env.EXPO_PUBLIC_CONNECT_PRODUCT_ENABLED !== 'false'
+            && process.env.EXPO_PUBLIC_CONNECT_NATIVE_INCOMING === 'true',
           androidKeepCallAlive: true,
           iosKeepCallAlive: true,
           enableScreenshare: false,
