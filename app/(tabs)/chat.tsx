@@ -18,9 +18,15 @@ import {
   useChatListSync,
 } from "@/lib/chat/hooks/use-chat-list-sync";
 import { useChatThreads } from "@/lib/chat/hooks/use-chat-threads";
+import { useVersionedPrivateUnreadList } from '@/lib/chat/hooks/use-versioned-private-unread-list';
+import { isVersionedPrivateUnreadListEnabled } from '@/lib/chat/sync/chat-private-unread-list-gate';
+import { projectPrivateUnreadForList } from '@/lib/chat/list/chat-private-unread-projection';
+import { useChatRecoveryAdmission } from '@/lib/chat/hooks/use-chat-recovery-admission';
+import { beginChatOutboxDispatch } from '@/lib/chat/outbox/chat-outbox-dispatch';
+import { getChatGenerationAdmission } from '@/lib/chat/sync/chat-generation-admission';
+import { getCanonicalReceipt } from '@/lib/chat/canonical-receipts';
 import {
   resolveThreadUnreadCount,
-  subscribeOptimisticThreadReads,
 } from "@/lib/chat/active-thread";
 import {
   ChatRepository,
@@ -53,6 +59,7 @@ import {
   getProfileLastSeen,
   localThreadToConversation,
   mergeLocalThreadsIntoConversations,
+  mergeOutgoingThreadPreview,
   messageRowToLocalChatMessage,
   rewriteReactionActivityPreview,
   serializeConversations,
@@ -83,9 +90,12 @@ import { ChatListHeader } from "@/components/chat/ChatListHeader";
 import { JournalShortcut } from "@/features/connect/journal/JournalShortcut";
 import { useJournalPreviews } from "@/features/connect/journal/use-journal-feed";
 import { ChatNewMatchesStrip } from "@/components/chat/ChatNewMatchesStrip";
+import { ChatRecoveryStatus } from '@/components/chat/ChatRecoveryStatus';
+import { RecoveredChatList } from '@/components/chat/RecoveredChatProjection';
 
 const NEW_MATCHES_REFRESH_INTERVAL_MS = 45_000;
 const CHAT_LIST_FOCUS_REFRESH_INTERVAL_MS = 30_000;
+const EMPTY_CONVERSATIONS: ConversationType[] = [];
 const chatListLastRemoteRefreshAtByUser = new Map<string, number>();
 const newMatchesCacheByUser = new Map<string, { items: NewMatch[]; fetchedAt: number }>();
 const BLOCKED_AVATAR_SOURCE = require('../../assets/images/circle-logo.png');
@@ -98,7 +108,19 @@ const QUICK_REPORT_REASONS = [
 ] as const;
 
 export default function ChatScreen() {
+  const { user } = useAuth();
+  const admission = useChatRecoveryAdmission(user?.id);
+  if (user && !admission.permitted) return <ChatRecoveryStatus phase={admission.phase} />;
+  if (user && admission.phase === 'RECOVERED') return <RecoveredChatList key={user.id} ownerUserId={user.id} />;
+  return <ConversationList key={user?.id ?? 'signed-out'} admission={admission} />;
+}
+
+function ConversationList({ admission }: { admission: ReturnType<typeof useChatRecoveryAdmission> }) {
   const { user, profile } = useAuth();
+  const isCurrentChatScope = useCallback(
+    () => admission.permitted && getChatGenerationAdmission(user?.id) === admission,
+    [admission, user?.id],
+  );
   const { profileId: currentProfileId } = useResolvedProfileId(user?.id ?? null, profile?.id ?? null);
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
@@ -118,10 +140,10 @@ export default function ChatScreen() {
     () => (user?.id ? buildChatConversationListStoreKey(user.id) : null),
     [user?.id],
   );
-  const [conversations, setConversations] = useState<ConversationType[]>(() => {
+  const [storedConversations, setConversations] = useState<ConversationType[]>(() => {
     if (!chatCacheKey) return [];
     const cached = peekOfflineSnapshot<unknown[]>(chatCacheKey);
-    return cached ? deserializeConversations(cached) : [];
+    return cached ? deserializeConversations(cached, user?.id) : [];
   });
   const [newMatches, setNewMatches] = useState<NewMatch[]>(() =>
     user?.id ? newMatchesCacheByUser.get(user.id)?.items ?? [] : [],
@@ -139,8 +161,11 @@ export default function ChatScreen() {
     currentUserProfile: profile,
   });
 
-  const conversationsRef = useRef<ConversationType[]>(conversations);
+  const conversationsRef = useRef<ConversationType[]>(storedConversations);
   const conversationsOwnerUserIdRef = useRef(user?.id ?? null);
+  const conversations = conversationsOwnerUserIdRef.current === (user?.id ?? null)
+    ? storedConversations
+    : EMPTY_CONVERSATIONS;
   const conversationsFetchInFlightRef = useRef(false);
   const conversationsRequestGenerationRef = useRef(0);
   const isChatListFocusedRef = useRef(false);
@@ -203,6 +228,10 @@ export default function ChatScreen() {
     ownerUserId: user?.id ?? null,
     includeArchived: true,
   });
+  const deserializeConversationCache = useCallback(
+    (raw: unknown) => deserializeConversations(raw, user?.id),
+    [user?.id],
+  );
   const {
     initialHydratedConversations,
     mergedLocalConversations,
@@ -213,7 +242,7 @@ export default function ChatScreen() {
     currentConversations: conversations,
     localObservedThreads,
     hasLoadedLocalThreads,
-    deserializeCache: deserializeConversations,
+    deserializeCache: deserializeConversationCache,
     threadToConversation: localThreadToConversation,
     mergeLocalThreads: mergeLocalThreadsIntoConversations,
   });
@@ -223,10 +252,12 @@ export default function ChatScreen() {
     const nextOwnerUserId = user?.id ?? null;
     if (conversationsOwnerUserIdRef.current === nextOwnerUserId) return;
     conversationsOwnerUserIdRef.current = nextOwnerUserId;
+    conversationsRequestGenerationRef.current += 1;
+    conversationsFetchInFlightRef.current = false;
     const cached = chatCacheKey
       ? peekOfflineSnapshot<unknown[]>(chatCacheKey)
       : null;
-    const nextConversations = cached ? deserializeConversations(cached) : [];
+    const nextConversations = cached ? deserializeConversations(cached, nextOwnerUserId ?? undefined) : [];
     conversationsRef.current = nextConversations;
     setConversations(nextConversations);
   }, [chatCacheKey, user?.id]);
@@ -252,35 +283,6 @@ export default function ChatScreen() {
     messagedPeerUserIdsRef.current = new Set(conversations.map((c) => c.id));
     conversationsRef.current = conversations;
   }, [conversations]);
-
-  useEffect(() => {
-    if (!user?.id) return;
-    return subscribeOptimisticThreadReads((ownerUserId, peerUserId, readThroughMs) => {
-      if (ownerUserId !== user.id) return;
-      setConversations((current) =>
-        current.map((conversation) => {
-          if (
-            conversation.id !== peerUserId ||
-            conversation.unreadCount === 0 ||
-            conversation.lastMessage.timestamp.getTime() > readThroughMs
-          ) {
-            return conversation;
-          }
-          return {
-            ...conversation,
-            unreadCount: 0,
-            lastMessage: {
-              ...conversation.lastMessage,
-              isRead:
-                conversation.lastMessage.senderId === user.id
-                  ? conversation.lastMessage.isRead
-                  : true,
-            },
-          };
-        }),
-      );
-    });
-  }, [user?.id]);
 
   useEffect(() => {
     newMatchesCountRef.current = newMatches.length;
@@ -388,6 +390,7 @@ export default function ChatScreen() {
 
   const fetchNewMatches = useCallback(
     async (messagedPeerUserIds?: Set<string>, options?: { force?: boolean }) => {
+      if (!isCurrentChatScope()) return;
       if (!user?.id || !currentProfileId) {
         console.log('[chat][new-matches] skip:missing-user-or-profile', {
           hasUserId: Boolean(user?.id),
@@ -468,6 +471,7 @@ export default function ChatScreen() {
             setTimeout(() => reject(new Error('New matches request timed out')), 15_000);
           }),
         ]);
+        if (!isCurrentChatScope()) return;
         console.log('[chat][new-matches] success', {
           currentProfileId,
           userId: user.id,
@@ -507,11 +511,11 @@ export default function ChatScreen() {
         });
       }
     },
-    [currentProfileId, user?.id],
+    [currentProfileId, isCurrentChatScope, user?.id],
   );
 
   const fetchConversations = useCallback(async () => {
-    if (!user?.id) {
+    if (!user?.id || !isCurrentChatScope()) {
       console.log('[chat][screen] fetch-conversations:skip-missing-user');
       return;
     }
@@ -538,8 +542,10 @@ export default function ChatScreen() {
     const requestGeneration = conversationsRequestGenerationRef.current + 1;
     conversationsRequestGenerationRef.current = requestGeneration;
     const isCurrentRequest = () =>
+      isCurrentChatScope() &&
       isMountedRef.current &&
       isChatListFocusedRef.current &&
+      conversationsOwnerUserIdRef.current === user.id &&
       conversationsRequestGenerationRef.current === requestGeneration;
     const hadExistingConversations = conversationsRef.current.length > 0;
     if (!hadExistingConversations) {
@@ -548,7 +554,7 @@ export default function ChatScreen() {
       }
     }
     try {
-      const { conversations: hydrated, combinedOtherUserIds, syncCursor } =
+      const { conversations: remoteConversations, combinedOtherUserIds, syncCursor } =
         await Promise.race([
           fetchRemoteChatListConversations<ConversationType, ThreadPreviewMessage, ConversationType>({
           currentProfileId,
@@ -594,6 +600,27 @@ export default function ChatScreen() {
               ? Boolean(last?.deleted_for_all)
               : Boolean(fallbackPreview?.deletedForAll);
 
+            const lastMessage: ThreadPreviewMessage = {
+              id: last?.id || fallbackPreview?.id || '',
+              text: lastText,
+              timestamp: lastTimestamp,
+              senderId: last?.sender_id || fallbackPreview?.senderId || '',
+              type: lastType,
+              mediaKind: parseChatExpressionMediaKind(last?.media_kind ?? fallbackPreview?.mediaKind),
+              isViewOnce: lastIsViewOnce,
+              deletedForAll: lastDeletedForAll,
+              localStatus: lastDeletedForAll ? 'deleted' : last ? undefined : fallbackPreview?.localStatus,
+              isRead: last?.is_read ?? fallbackPreview?.isRead ?? false,
+              deliveredAt: null,
+              canonicalReceipt: last ? getCanonicalReceipt(last) : fallbackPreview?.canonicalReceipt,
+              editedAt: last?.edited_at ? new Date(last.edited_at) : fallbackPreview?.editedAt ?? null,
+              reactionPreview: reactionPreview
+                ? {
+                    ...reactionPreview,
+                    targetType: reactionPreview.targetType as ConversationType['lastMessage']['type'] | undefined,
+                  }
+                : undefined,
+            };
             return {
               id: otherUserId,
               isArchived: Boolean(peerVisibility?.archived) && !Boolean(peerVisibility?.hidden),
@@ -634,32 +661,7 @@ export default function ChatScreen() {
                     createdAt: new Date(entry.activity.createdAt),
                   }
                 : null,
-              lastMessage: {
-                id: last?.id || fallbackPreview?.id || '',
-                text: lastText,
-                timestamp: lastTimestamp,
-                senderId: last?.sender_id || fallbackPreview?.senderId || '',
-                type: lastType,
-                mediaKind: parseChatExpressionMediaKind(
-                  last?.media_kind ?? fallbackPreview?.mediaKind,
-                ),
-                isViewOnce: lastIsViewOnce,
-                deletedForAll: lastDeletedForAll,
-                localStatus: lastDeletedForAll ? 'deleted' : fallbackPreview?.localStatus,
-                isRead: last?.is_read ?? (fallbackPreview?.isRead ?? false),
-                deliveredAt: last?.delivered_at
-                  ? new Date(last.delivered_at)
-                  : (fallbackPreview?.deliveredAt ?? null),
-                editedAt: last?.edited_at
-                  ? new Date(last.edited_at)
-                  : (fallbackPreview?.editedAt ?? null),
-                reactionPreview: reactionPreview
-                  ? {
-                      ...reactionPreview,
-                      targetType: reactionPreview.targetType as ConversationType['lastMessage']['type'] | undefined,
-                    }
-                  : undefined,
-              },
+              lastMessage,
               unreadCount: resolveThreadUnreadCount(
                 user.id,
                 otherUserId,
@@ -709,6 +711,11 @@ export default function ChatScreen() {
         void fetchNewMatches(new Set());
         return;
       }
+      const currentById = new Map(conversationsRef.current.map((conversation) => [conversation.id, conversation] as const));
+      const hydrated = remoteConversations.map((conversation) => ({
+        ...conversation,
+        lastMessage: mergeOutgoingThreadPreview(user.id, conversation.lastMessage, currentById.get(conversation.id)?.lastMessage),
+      }));
       console.log('[chat][screen] fetch-conversations:remote-ready', {
         userId: user.id,
         currentProfileId,
@@ -757,6 +764,7 @@ export default function ChatScreen() {
 
       const localThreads = hydrated.map((conversation) => conversationToLocalThread(user.id, conversation));
       const persistConversationCache = async () => {
+        if (!isCurrentRequest()) return;
         console.log('[chat][screen] local-cache-persist:start', {
           userId: user.id,
           currentProfileId,
@@ -764,6 +772,7 @@ export default function ChatScreen() {
           platform: Platform.OS,
         });
         await ChatRepository.upsertThreads(user.id, localThreads, { priority: 'background' });
+        if (!isCurrentRequest()) return;
         console.log('[chat][screen] local-cache-persist:threads-success', {
           userId: user.id,
           currentProfileId,
@@ -831,7 +840,7 @@ export default function ChatScreen() {
         finalConversationCount: conversationsRef.current.length,
       });
     }
-  }, [applyChatPrefs, chatCacheKey, currentProfileId, fetchNewMatches, user?.id]);
+  }, [applyChatPrefs, chatCacheKey, currentProfileId, fetchNewMatches, isCurrentChatScope, user?.id]);
 
   const refreshConversationsOnFocus = useCallback(() => {
     if (!user?.id) return;
@@ -854,9 +863,12 @@ export default function ChatScreen() {
   const savePeerVisibilityPref = useCallback(
     async (peerUserId: string, next: { archived: boolean; hidden: boolean }) => {
       if (!user?.id) return { error: new Error('missing_user') };
-      return upsertPeerVisibilityPref(user.id, peerUserId, next);
+      if (!isCurrentChatScope()) return { error: new Error('chat_generation_scope_retired') };
+      const dispatch = beginChatOutboxDispatch(user.id);
+      if (!dispatch) return { error: new Error('chat_generation_scope_retired') };
+      return upsertPeerVisibilityPref(user.id, peerUserId, next, dispatch.client);
     },
-    [user?.id],
+    [isCurrentChatScope, user?.id],
   );
 
   const setPeerPinState = useCallback(
@@ -910,31 +922,31 @@ export default function ChatScreen() {
   );
 
   const handleListMessageInsert = useCallback(
-    (row: MessageRow) => {
-      if (!user?.id) return;
+    (row: MessageRow, projectMessage = true) => {
+      if (!user?.id || !isCurrentChatScope() || conversationsOwnerUserIdRef.current !== user.id) return;
       if (!row?.sender_id || !row?.receiver_id) return;
       if (row.sender_id !== user.id && row.receiver_id !== user.id) return;
       const otherId = row.sender_id === user.id ? row.receiver_id : row.sender_id;
       if (!otherId) return;
-      void ChatRepository.upsertMessages(user.id, otherId, [
-        messageRowToLocalChatMessage(user.id, row),
-      ]).catch((error) => console.log('[chat] list realtime insert local persist error', error));
-      void ChatRepository.markSyncSucceeded(user.id, 'global_threads', { cursor: row.created_at });
       const existing = conversationsRef.current.find((conversation) => conversation.id === otherId);
-      if (!existing) {
-        void fetchConversations();
+      if (projectMessage) {
+        void ChatRepository.upsertMessages(user.id, otherId, [
+          messageRowToLocalChatMessage(user.id, row),
+        ]).catch((error) => console.log('[chat] list realtime insert local persist error', error));
+        void ChatRepository.markSyncSucceeded(user.id, 'global_threads', { cursor: row.created_at });
+        if (!existing) void fetchConversations();
       }
-      if (row.receiver_id === user.id && existing?.isArchived) {
+      if (row.receiver_id === user.id && existing?.isArchived && isCurrentChatScope()) {
         void ChatRepository.updateThreadPreferences(user.id, otherId, { archived: false });
-        void savePeerVisibilityPref(otherId, { archived: false, hidden: false });
+        void savePeerVisibilityPref(otherId, { archived: false, hidden: false }).catch(() => {});
       }
     },
-    [fetchConversations, savePeerVisibilityPref, user?.id],
+    [fetchConversations, isCurrentChatScope, savePeerVisibilityPref, user?.id],
   );
 
   const handleListMessageReceiverUpdate = useCallback(
     (row: MessageRow) => {
-      if (!user?.id) return;
+      if (!user?.id || conversationsOwnerUserIdRef.current !== user.id || row.receiver_id !== user.id) return;
       const otherId = row.sender_id === user.id ? row.receiver_id : row.sender_id;
       if (!otherId) return;
       void ChatRepository.upsertMessages(user.id, otherId, [
@@ -955,7 +967,7 @@ export default function ChatScreen() {
 
   const handleListMessageSenderUpdate = useCallback(
     (row: MessageRow) => {
-      if (!user?.id) return;
+      if (!user?.id || conversationsOwnerUserIdRef.current !== user.id || row.sender_id !== user.id) return;
       const otherId = row.receiver_id;
       if (!otherId) return;
       void ChatRepository.upsertMessages(user.id, otherId, [
@@ -1163,6 +1175,7 @@ export default function ChatScreen() {
 
   useChatListSync({
     userId: user?.id ?? null,
+    isCurrentChatScope,
     refreshConversationsOnFocus,
     fetchConversations,
     fetchNewMatches: () => fetchNewMatches(),
@@ -1210,7 +1223,17 @@ export default function ChatScreen() {
     return () => clearTimeout(t);
   }, [conversations.length, isLoading, loadError, user?.id]);
 
-  const journalConversations = useJournalPreviews(conversations);
+  const versionedUnreadEnabled = isVersionedPrivateUnreadListEnabled();
+  const unreadPeers = conversations.map((conversation) => conversation.matchedUser.userId || conversation.id);
+  const unreadMembershipToken = versionedUnreadEnabled
+    ? conversations.map((conversation) => `${conversation.id}:${conversation.lastMessage.id}:${conversation.lastMessage.deletedForAll ? 'deleted' : 'live'}`).sort().join('|')
+    : '';
+  const privateUnread = useVersionedPrivateUnreadList(user?.id, unreadPeers, versionedUnreadEnabled, unreadMembershipToken);
+  const displayedConversations = useMemo(
+    () => projectPrivateUnreadForList(conversations, privateUnread, versionedUnreadEnabled),
+    [conversations, privateUnread, versionedUnreadEnabled],
+  );
+  const journalConversations = useJournalPreviews(displayedConversations);
   const {
     filteredConversations,
     unreadConversationCount,
@@ -1305,6 +1328,7 @@ export default function ChatScreen() {
         activeTab={activeTab}
         onChangeTab={setActiveTab}
         unreadConversationCount={unreadConversationCount}
+        unreadCountPending={versionedUnreadEnabled && displayedConversations.some((conversation) => conversation.unreadKnown === false && !conversation.isArchived)}
         archivedConversationCount={archivedConversationCount}
         styles={styles}
         theme={theme}

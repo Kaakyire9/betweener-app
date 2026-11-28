@@ -7,6 +7,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase-admin-key.ts'
 import { getSupabasePublicApiKey } from '../_shared/supabase-public-key.ts'
+import { ChatWorkerRecoveryHold, chatRecoveryHoldResponse, createLegacyChatWorkerFence } from '../_shared/chat-recovery-route-gate.ts'
+import { chatMaintenanceHoldResponse, createChatMaintenanceFence, isChatMaintenanceError } from '../_shared/chat-maintenance-route-gate.ts'
+import { createChatMaintenanceStorage } from '../_shared/chat-maintenance-storage.ts'
 
 type MarkViewedRequest = {
   message_id: string
@@ -45,6 +48,14 @@ serve(async (req) => {
     }
 
     const service = createClient(supabaseUrl, supabaseServiceKey)
+    const assertRecovery = createLegacyChatWorkerFence(service)
+    const assertMaintenance = createChatMaintenanceFence(supabaseUrl, service)
+    const assertSameGeneration = async () => {
+      await assertRecovery()
+      await assertMaintenance()
+    }
+    const storage = createChatMaintenanceStorage(supabaseUrl, service, assertSameGeneration, 'mark_viewonce_viewed')
+    await assertSameGeneration()
     const { data: message, error: messageError } = await service
       .from('messages')
       .select('id,sender_id,receiver_id,storage_path,status,view_once,e2ee,enc')
@@ -72,6 +83,7 @@ serve(async (req) => {
       })
     }
 
+    await assertSameGeneration()
     if (message.status === 'viewed') {
       return new Response(JSON.stringify({ ok: true, already: true }), {
         status: 200,
@@ -93,17 +105,22 @@ serve(async (req) => {
       })
     }
 
+    await assertSameGeneration()
     await service.from('message_views').upsert({ message_id, viewer_id: user.id })
 
     if (delete_object && message.storage_path) {
-      await service.storage.from('chat-media').remove([message.storage_path])
+      await assertSameGeneration()
+      await storage.from('chat-media').remove([message.storage_path])
     }
+    await assertSameGeneration()
 
     return new Response(JSON.stringify({ ok: true, viewed_at: now }), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   } catch (error) {
+    if (error instanceof ChatWorkerRecoveryHold) return chatRecoveryHoldResponse(error.state, corsHeaders)
+    if (isChatMaintenanceError(error)) return chatMaintenanceHoldResponse(corsHeaders)
     console.error('mark_viewonce_viewed error', error)
     return new Response(JSON.stringify({ error: 'Server error' }), {
       status: 500,

@@ -5,14 +5,16 @@ export const createOptimisticTextMessage = ({
   text,
   senderId,
   replyTo,
+  clientMessageId,
   now = new Date(),
 }: {
   text: string;
   senderId: string;
   replyTo?: MessageType;
+  clientMessageId?: string;
   now?: Date;
 }): MessageType => {
-  const id = `temp-${now.getTime()}`;
+  const id = clientMessageId ?? `temp-${now.getTime()}`;
 
   return {
     id,

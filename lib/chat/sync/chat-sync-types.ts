@@ -1,4 +1,6 @@
-export type RemoteThreadMessageRow = {
+import type { CanonicalReceiptColumns } from '@/lib/chat/canonical-receipts';
+
+export type RemoteThreadMessageRow = CanonicalReceiptColumns & {
   id: string;
   client_message_id?: string | null;
   text: string;

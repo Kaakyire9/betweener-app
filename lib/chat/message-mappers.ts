@@ -1,6 +1,12 @@
 import type { MessageType } from '@/components/chat/types';
 import type { ChatMessageRow } from '@/lib/chat/local/chat-db';
 import { parseChatProviderMediaReference } from './expressions/chat-gif-provider.ts';
+import {
+  getCanonicalReceipt,
+  getCanonicalReceiptStatus,
+  normalizeCanonicalReceipt,
+  type CanonicalReceiptColumns,
+} from './canonical-receipts.ts';
 
 type CachedReplyTarget = {
   id: string;
@@ -45,7 +51,7 @@ export type CachedMessageType = Omit<
   replyTo?: CachedReplyTarget;
 };
 
-export type MessageDatabaseRow = {
+export type MessageDatabaseRow = CanonicalReceiptColumns & {
   id: string;
   client_message_id?: string | null;
   text: string;
@@ -210,6 +216,7 @@ export const serializeCachedMessages = (messages: MessageType[]): CachedMessageT
 export const deserializeCachedMessages = (
   raw: unknown,
   fallbackTimestamp: Date = EPOCH_DATE,
+  ownerUserId?: string,
 ): MessageType[] => {
   if (!Array.isArray(raw)) return [];
   return (raw as CachedMessageType[]).map((message) => {
@@ -217,11 +224,23 @@ export const deserializeCachedMessages = (
     // fields. Never use the wall clock while hydrating them: doing so changes
     // the message revision on every render and recursively reapplies SQLite.
     const timestamp = deserializeCachedDate(message.timestamp, fallbackTimestamp);
+    const isOutgoing = Boolean(ownerUserId && message.senderId === ownerUserId);
+    const canonicalReceipt = !message.deletedForAll && !String(message.id).startsWith('temp-')
+      ? normalizeCanonicalReceipt(message.canonicalReceipt)
+      : undefined;
     return {
       ...message,
+      canonicalReceipt,
+      ...(isOutgoing ? {
+        status: message.status === 'sent' || message.status === 'delivered' || message.status === 'read'
+          ? String(message.id).startsWith('temp-') ? 'failed' : getCanonicalReceiptStatus(canonicalReceipt)
+          : message.status,
+      } : {}),
       providerMedia: parseChatProviderMediaReference(message.providerMedia),
       timestamp,
-      readAt: message.readAt ? deserializeCachedDate(message.readAt, timestamp) : undefined,
+      readAt: isOutgoing
+        ? canonicalReceipt?.readAt ? new Date(canonicalReceipt.readAt) : undefined
+        : message.readAt ? deserializeCachedDate(message.readAt, timestamp) : undefined,
       deletedAt: message.deletedAt ? deserializeCachedDate(message.deletedAt, timestamp) : null,
       editedAt: message.editedAt ? deserializeCachedDate(message.editedAt, timestamp) : null,
       location: message.location
@@ -290,10 +309,16 @@ export const chatMessageToLocalRow = (
   threadId: string,
   message: MessageType,
 ): ChatMessageRow => {
-  const createdAt = message.timestamp instanceof Date ? message.timestamp.toISOString() : new Date().toISOString();
+  const createdAt = message.serverCreatedAt ??
+    (message.timestamp instanceof Date ? message.timestamp.toISOString() : new Date().toISOString());
+  const isOutgoing = message.senderId === ownerUserId;
+  const isTemporary = String(message.id).startsWith('temp-');
+  const canonicalReceipt = !message.deletedForAll && !isTemporary ? normalizeCanonicalReceipt(message.canonicalReceipt) : undefined;
   const localStatus: ChatMessageRow['status'] = message.deletedForAll
     ? 'deleted'
-    : normalizeLocalChatMessageStatus(message.status);
+    : isOutgoing && (message.status === 'sent' || message.status === 'delivered' || message.status === 'read')
+      ? isTemporary ? 'failed' : getCanonicalReceiptStatus(canonicalReceipt)
+      : normalizeLocalChatMessageStatus(message.status);
   const serialized = serializeCachedMessages([message])[0] ?? null;
   const localId = message.clientMessageId ?? (String(message.id).startsWith('temp-') ? String(message.id) : null);
   return {
@@ -318,12 +343,21 @@ export const chatMessageToLocalRow = (
     metadata_json: safeJsonStringify(serialized),
     remote_updated_at: String(message.id).startsWith('temp-') ? null : createdAt,
     local_updated_at: new Date().toISOString(),
+    recipient_delivered_at: canonicalReceipt?.deliveredAt ?? null,
+    recipient_read_at: canonicalReceipt?.readAt ?? null,
   };
 };
 
 export const localRowToChatMessage = (row: ChatMessageRow): MessageType => {
+  const isOutgoing = row.direction === 'outgoing' || row.sender_user_id === row.owner_user_id;
+  const isCanonical = Boolean(row.server_created_at && !row.local_only && !String(row.id).startsWith('temp-'));
+  const canonicalReceipt = isCanonical && row.status !== 'deleted' ? getCanonicalReceipt(row) : undefined;
   const structuredStatus: MessageType['status'] =
-    row.status === 'pending' ? 'queued' : row.status === 'deleted' ? 'sent' : row.status;
+    row.status === 'pending' ? 'queued'
+      : row.status === 'deleted' ? 'sent'
+      : isOutgoing && (row.status === 'sent' || row.status === 'delivered' || row.status === 'read')
+        ? isCanonical ? getCanonicalReceiptStatus(canonicalReceipt) : 'failed'
+        : row.status;
 
   if (row.metadata_json) {
     try {
@@ -334,7 +368,14 @@ export const localRowToChatMessage = (row: ChatMessageRow): MessageType => {
       if (hydrated) {
         return {
           ...hydrated,
+          id: row.id,
+          clientMessageId: row.local_id,
+          senderId: row.sender_user_id,
+          serverCreatedAt: row.server_created_at ?? undefined,
+          authoritativeReactions: row.mutation_cursor != null,
           status: structuredStatus,
+          canonicalReceipt,
+          readAt: isOutgoing ? (canonicalReceipt?.readAt ? new Date(canonicalReceipt.readAt) : undefined) : hydrated.readAt,
           sendErrorCode: row.error_code ?? null,
           deletedForAll: row.status === 'deleted',
           deletedAt: row.deleted_at ? new Date(row.deleted_at) : hydrated.deletedAt ?? null,
@@ -353,9 +394,13 @@ export const localRowToChatMessage = (row: ChatMessageRow): MessageType => {
     text: row.body ?? '',
     senderId: row.sender_user_id,
     timestamp: new Date(row.created_at),
+    serverCreatedAt: row.server_created_at ?? undefined,
+    authoritativeReactions: row.mutation_cursor != null,
     type: row.message_type === 'audio' ? 'voice' : (row.message_type as MessageType['type']),
     reactions: [],
     status: structuredStatus,
+    canonicalReceipt,
+    readAt: canonicalReceipt?.readAt ? new Date(canonicalReceipt.readAt) : undefined,
     sendErrorCode: row.error_code ?? null,
     deletedForAll: row.status === 'deleted',
     deletedAt: row.deleted_at ? new Date(row.deleted_at) : null,

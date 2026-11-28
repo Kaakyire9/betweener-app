@@ -97,7 +97,7 @@ export function ChatImageViewer({
               <ExpoImage
                 source={{ uri }}
                 style={StyleSheet.absoluteFill}
-                cachePolicy="disk"
+                cachePolicy="none"
                 contentFit="contain"
                 transition={120}
                 onLoadStart={onLoadStart}

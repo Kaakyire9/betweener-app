@@ -1,13 +1,11 @@
 // @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getCanonicalOutgoingReceiptStatus } from '../lib/chat/canonical-receipts.ts';
 
 import {
   appendMessage,
-  applySyncedOutgoingReceiptState,
-  markAllOutgoingMessagesDelivered,
   markIncomingMessageRead,
-  markOutgoingMessageDelivered,
   mergeMessageWithMonotonicReceipt,
   reconcileMessageWithServer,
   removeMessageById,
@@ -168,101 +166,44 @@ test('markIncomingMessageRead only updates unread incoming messages', () => {
   assert.equal(next[1].readAt, readAt);
 });
 
-test('markOutgoingMessageDelivered and markAllOutgoingMessagesDelivered respect terminal states', () => {
-  const items = [
-    { ...baseMessage, id: 'a', senderId: 'me', status: 'sending' },
-    { ...baseMessage, id: 'b', senderId: 'me', status: 'failed' },
-    { ...baseMessage, id: 'c', senderId: 'peer', status: 'sent' },
-  ];
-
-  const one = markOutgoingMessageDelivered({
-    items,
-    messageId: 'a',
-    currentUserId: 'me',
-  });
-  assert.equal(one[0].status, 'delivered');
-  assert.equal(one[1].status, 'failed');
-
-  const all = markAllOutgoingMessagesDelivered({
-    items,
-    currentUserId: 'me',
-  });
-  assert.equal(all[0].status, 'delivered');
-  assert.equal(all[1].status, 'failed');
-  assert.equal(all[2].status, 'sent');
+test('an outgoing server row remains Sent without canonical recipient evidence', () => {
+  const serverRow = { ...baseMessage, senderId: 'me', status: 'sent' };
+  for (const staleStatus of ['delivered', 'read']) {
+    const merged = mergeMessageWithMonotonicReceipt(
+      { ...serverRow, status: staleStatus, readAt: new Date() },
+      serverRow,
+      'me',
+    );
+    assert.equal(merged.status, 'sent');
+    assert.equal(merged.readAt, undefined);
+  }
 });
 
-test('applySyncedOutgoingReceiptState resolves sent, delivered, and read states correctly', () => {
-  const items = [
-    { ...baseMessage, id: 'msg-sync', senderId: 'me', status: 'queued' },
-  ];
-
-  const sent = applySyncedOutgoingReceiptState({
-    items,
-    messageId: 'msg-sync',
-    currentUserId: 'me',
-    isRead: false,
-    deliveredAt: null,
-  });
-  assert.equal(sent.resolvedStatus, 'sent');
-  assert.equal(sent.items[0].status, 'sent');
-
-  const delivered = applySyncedOutgoingReceiptState({
-    items: sent.items,
-    messageId: 'msg-sync',
-    currentUserId: 'me',
-    isRead: false,
-    deliveredAt: '2026-05-22T09:05:00.000Z',
-  });
-  assert.equal(delivered.resolvedStatus, 'delivered');
-  assert.equal(delivered.items[0].status, 'delivered');
-
-  const readAt = new Date('2026-05-22T09:06:00.000Z');
-  const read = applySyncedOutgoingReceiptState({
-    items: delivered.items,
-    messageId: 'msg-sync',
-    currentUserId: 'me',
-    isRead: true,
-    deliveredAt: '2026-05-22T09:05:00.000Z',
-    readAt,
-  });
-  assert.equal(read.resolvedStatus, 'read');
-  assert.equal(read.items[0].status, 'read');
-  assert.equal(read.items[0].readAt, readAt);
+test('offline, online, typing, and legacy provider handoff never establish Delivered', () => {
+  for (const state of [
+    { online: false },
+    { online: true },
+    { online: true, typing: true, thread_open: true },
+    { delivered_at: '2026-05-22T09:05:00.000Z', is_read: true },
+  ]) {
+    assert.equal(getCanonicalOutgoingReceiptStatus(state), 'sent');
+  }
 });
 
-test('applySyncedOutgoingReceiptState keeps optimistic delivered while the server receipt catches up', () => {
-  const items = [
-    { ...baseMessage, id: 'msg-optimistic', senderId: 'me', status: 'delivered' },
-  ];
-
-  const reconciled = applySyncedOutgoingReceiptState({
-    items,
-    messageId: 'msg-optimistic',
-    currentUserId: 'me',
-    isRead: false,
-    deliveredAt: null,
-  });
-
-  assert.equal(reconciled.resolvedStatus, 'delivered');
-  assert.equal(reconciled.items[0].status, 'delivered');
-});
-
-test('applySyncedOutgoingReceiptState keeps failed messages failed when server has no receipt yet', () => {
-  const items = [
-    { ...baseMessage, id: 'msg-failed', senderId: 'me', status: 'failed' },
-  ];
-
-  const reconciled = applySyncedOutgoingReceiptState({
-    items,
-    messageId: 'msg-failed',
-    currentUserId: 'me',
-    isRead: false,
-    deliveredAt: null,
-  });
-
-  assert.equal(reconciled.resolvedStatus, 'failed');
-  assert.equal(reconciled.items[0].status, 'failed');
+test('authenticated Read survives an older delivery event and cached hydration', () => {
+  const sent = { ...baseMessage, senderId: 'me', status: 'sent' };
+  const deliveredAt = '2026-05-22T09:05:00.000Z';
+  const readAt = '2026-05-22T09:06:00.000Z';
+  const read = mergeMessageWithMonotonicReceipt(sent, {
+    ...sent, status: 'read', canonicalReceipt: { deliveredAt, readAt },
+  }, 'me');
+  const older = mergeMessageWithMonotonicReceipt(read, {
+    ...sent, status: 'delivered', canonicalReceipt: { deliveredAt },
+  }, 'me');
+  assert.equal(older.status, 'read');
+  assert.deepEqual(older.canonicalReceipt, { deliveredAt, readAt });
+  assert.equal(older.readAt.toISOString(), readAt);
+  assert.equal(mergeMessageWithMonotonicReceipt(older, sent, 'me').status, 'read');
 });
 
 test('chat image bubble prioritizes validated runtime cache and ignores stale delivered local paths', () => {
@@ -350,6 +291,24 @@ test('chat image viewer reuses a valid local copy without requesting another sig
 
   assert.equal(resolution.uri, 'file:///offline/photo.jpg');
   assert.equal(signed, false);
+});
+
+test('chat image viewer does not reuse a private remote URI when signing is denied', async () => {
+  const staleUrl = 'https://synthetic.example/photo.jpg?token=expired';
+  const resolution = await resolveChatImageViewerUri(
+    { storagePath: 'synthetic/photo.jpg', imageUrl: staleUrl },
+    staleUrl,
+    {
+      online: true,
+      findCachedUri: async () => null,
+      localUriExists: async () => false,
+      createSignedUrl: async () => null,
+      cacheRemoteImage: async () => assert.fail('denied media cannot be cached'),
+    },
+  );
+
+  assert.equal(resolution.uri, null);
+  assert.equal(resolution.cachedUri, null);
 });
 
 test('chat image viewer recovers when a cached album item is missing from disk', async () => {

@@ -1,6 +1,37 @@
+import { randomUUID } from 'expo-crypto';
 import * as FileSystem from 'expo-file-system/legacy';
 
-const PREVIEW_ROOT = `${FileSystem.cacheDirectory ?? ''}chat-document-previews/`;
+const PREVIEW_ROOT = FileSystem.cacheDirectory
+  ? `${FileSystem.cacheDirectory}chat-document-previews/`
+  : null;
+const previewDirectoryName = /^(?:\d+-[a-z0-9]{1,8}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
+const pendingCleanup = new Set<string>();
+let startupRecovery: Promise<void> | undefined;
+
+const discardPreview = async (directory: string) => {
+  try {
+    await FileSystem.deleteAsync(directory, { idempotent: true });
+    pendingCleanup.delete(directory);
+  } catch {
+    pendingCleanup.add(directory);
+  }
+};
+
+export const recoverChatDocumentPreviews = async () => {
+  if (!PREVIEW_ROOT) return;
+  const root = PREVIEW_ROOT;
+  startupRecovery ??= (async () => {
+    if (!(await FileSystem.getInfoAsync(root)).exists) return;
+    const names = await FileSystem.readDirectoryAsync(root);
+    await Promise.all(names.filter((name) => previewDirectoryName.test(name))
+      .map((name) => discardPreview(`${root}${name}/`)));
+  })().catch((error) => {
+    startupRecovery = undefined;
+    throw error;
+  });
+  await startupRecovery;
+  await Promise.all([...pendingCleanup].map(discardPreview));
+};
 
 const isLocalDocumentUri = (uri: string) =>
   uri.startsWith('file://') || uri.startsWith('content://');
@@ -24,28 +55,35 @@ export type PreparedChatDocumentPreview = {
 export const prepareChatDocumentPreview = async ({
   sourceUri,
   fileName,
+  isCurrent,
 }: {
   sourceUri: string;
   fileName: string;
+  isCurrent: () => boolean;
 }): Promise<PreparedChatDocumentPreview> => {
-  if (!isLocalDocumentUri(sourceUri) || !PREVIEW_ROOT) {
+  if (!isCurrent()) throw new Error('chat_document_preview_retired');
+  if (!isLocalDocumentUri(sourceUri)) {
     return { uri: sourceUri, cleanup: async () => {} };
   }
 
-  const previewId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-  const directory = `${PREVIEW_ROOT}${previewId}/`;
+  if (!PREVIEW_ROOT) throw new Error('chat_document_preview_unavailable');
+  await recoverChatDocumentPreviews();
+  if (!isCurrent()) throw new Error('chat_document_preview_retired');
+  const directory = `${PREVIEW_ROOT}${randomUUID()}/`;
   const destination = `${directory}document.${safeExtension(fileName)}`;
-  await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
   try {
+    await FileSystem.makeDirectoryAsync(directory, { intermediates: true });
+    if (!isCurrent()) throw new Error('chat_document_preview_retired');
     await FileSystem.copyAsync({ from: sourceUri, to: destination });
+    if (!isCurrent()) throw new Error('chat_document_preview_retired');
   } catch (error) {
-    await FileSystem.deleteAsync(directory, { idempotent: true }).catch(() => {});
+    await discardPreview(directory);
     throw error;
   }
 
   return {
     uri: destination,
     readAccessRoot: directory,
-    cleanup: () => FileSystem.deleteAsync(directory, { idempotent: true }),
+    cleanup: () => discardPreview(directory),
   };
 };

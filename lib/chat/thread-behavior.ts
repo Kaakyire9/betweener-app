@@ -54,6 +54,10 @@ const isSameDatePlanPlace = (
   );
 };
 
+export const isTextOutboxMessage = (message: MessageType) =>
+  Boolean(message.providerMedia) || message.type === 'text' || message.type === 'mood_sticker' ||
+  (message.type === 'location' && Boolean(message.location && !message.location.live));
+
 export const canRetryFailedTextMessage = ({
   item,
   isMyMessage,
@@ -62,7 +66,7 @@ export const canRetryFailedTextMessage = ({
   isMyMessage: boolean;
 }) =>
   isMyMessage &&
-  item.type === 'text' &&
+  isTextOutboxMessage(item) &&
   item.status === 'failed' &&
   !item.deletedForAll;
 

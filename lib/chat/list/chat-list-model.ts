@@ -8,6 +8,13 @@ import {
 import { getChatMessagePreviewText } from '@/lib/message-preview';
 import type { ChatExpressionMediaKind } from '@/lib/chat/expressions/chat-gif-provider';
 import { parseChatExpressionMediaKind } from '@/lib/chat/expressions/chat-expression-presentation';
+import {
+  getCanonicalReceipt,
+  getCanonicalReceiptStatus,
+  mergeCanonicalReceipts,
+  normalizeCanonicalReceipt,
+  type CanonicalReceipt,
+} from '@/lib/chat/canonical-receipts';
 
 export type ConversationType = {
   id: string;
@@ -42,6 +49,7 @@ export type ConversationType = {
     isViewOnce?: boolean;
     isRead: boolean;
     deliveredAt: Date | null;
+    canonicalReceipt?: CanonicalReceipt;
     editedAt?: Date | null;
     localStatus?: 'deleted' | 'queued' | 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
     deletedForAll?: boolean;
@@ -53,6 +61,8 @@ export type ConversationType = {
     };
   };
   unreadCount: number;
+  /** False means that the versioned private count is not available yet. */
+  unreadKnown?: boolean;
   isMuted: boolean;
   isPinned: boolean;
   matchedAt: Date;
@@ -73,6 +83,36 @@ export type NewMatch = {
 
 export type ThreadPreviewMessage = ConversationType['lastMessage'] & {
   localStatus?: 'deleted' | 'queued' | 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
+};
+
+export const projectOutgoingThreadPreview = (
+  preview: ThreadPreviewMessage,
+  proof = preview.canonicalReceipt,
+): ThreadPreviewMessage => {
+  const isLocal = preview.localStatus === 'queued' || preview.localStatus === 'sending' || preview.localStatus === 'failed';
+  const isTemporary = String(preview.id).startsWith('temp-');
+  const canonicalReceipt = !isLocal && !isTemporary && !preview.deletedForAll ? normalizeCanonicalReceipt(proof) : undefined;
+  return {
+    ...preview,
+    canonicalReceipt,
+    isRead: Boolean(canonicalReceipt?.readAt),
+    deliveredAt: canonicalReceipt?.deliveredAt ? new Date(canonicalReceipt.deliveredAt) : null,
+    localStatus: preview.deletedForAll ? 'deleted'
+      : isLocal || !preview.id ? preview.localStatus
+      : isTemporary ? 'failed' : getCanonicalReceiptStatus(canonicalReceipt),
+  };
+};
+
+export const mergeOutgoingThreadPreview = (
+  ownerUserId: string,
+  preview: ThreadPreviewMessage,
+  previous?: ThreadPreviewMessage,
+): ThreadPreviewMessage => {
+  if (preview.senderId !== ownerUserId) return preview;
+  const previousReceipt = previous?.id === preview.id && previous.senderId === ownerUserId
+    ? previous.canonicalReceipt
+    : undefined;
+  return projectOutgoingThreadPreview(preview, mergeCanonicalReceipts(previousReceipt, preview.canonicalReceipt));
 };
 
 export const getListRowPreviewText = (
@@ -96,14 +136,11 @@ export const messageRowToLocalChatMessage = (
 ): ChatMessageRow => {
   const threadId = row.sender_id === ownerUserId ? row.receiver_id : row.sender_id;
   const isMine = row.sender_id === ownerUserId;
+  const canonicalReceipt = !row.deleted_for_all ? getCanonicalReceipt(row) : undefined;
   const status: ChatMessageRow['status'] = row.deleted_for_all
     ? 'deleted'
     : isMine
-    ? row.is_read
-      ? 'read'
-      : row.delivered_at
-      ? 'delivered'
-      : 'sent'
+    ? getCanonicalReceiptStatus(canonicalReceipt)
     : row.is_read
     ? 'read'
     : 'delivered';
@@ -130,6 +167,8 @@ export const messageRowToLocalChatMessage = (
     metadata_json: row.media_kind ? JSON.stringify({ mediaKind: row.media_kind }) : null,
     remote_updated_at: row.created_at,
     local_updated_at: new Date().toISOString(),
+    recipient_delivered_at: canonicalReceipt?.deliveredAt ?? null,
+    recipient_read_at: canonicalReceipt?.readAt ?? null,
   };
 };
 
@@ -148,13 +187,13 @@ export const rewriteReactionActivityPreview = (
   return preview.replace('Someone reacted ', `${resolvedPeerName} reacted `);
 };
 
-export const deserializeConversations = (raw: unknown): ConversationType[] => {
+export const deserializeConversations = (raw: unknown, ownerUserId?: string): ConversationType[] => {
   if (!Array.isArray(raw)) return [];
   return (raw as any[]).map((conversation) => {
     const matchedUser = conversation?.matchedUser || {};
     const lastMessage = conversation?.lastMessage || {};
     const reaction = lastMessage?.reactionPreview || undefined;
-    return {
+    const result = {
       ...conversation,
       isArchived: Boolean(conversation?.isArchived),
       peerHasLeft: Boolean(conversation?.peerHasLeft),
@@ -190,6 +229,10 @@ export const deserializeConversations = (raw: unknown): ConversationType[] => {
         : null,
       matchedAt: conversation?.matchedAt ? new Date(conversation.matchedAt) : new Date(),
     } as ConversationType;
+    if (ownerUserId && result.lastMessage.senderId === ownerUserId) {
+      result.lastMessage = projectOutgoingThreadPreview(result.lastMessage);
+    }
+    return result;
   });
 };
 
@@ -277,7 +320,7 @@ export const localThreadToConversation = (row: ChatThreadRow): ConversationType 
       }
     : undefined;
 
-  return {
+  const result: ConversationType = {
     id: row.id,
     isArchived: row.is_archived === 1,
     peerHasLeft: false,
@@ -314,7 +357,7 @@ export const localThreadToConversation = (row: ChatThreadRow): ConversationType 
       isViewOnce: preview === 'View once photo' || preview === 'View once video',
       isRead: row.last_message_status === 'read'
         || (row.last_message_sender_id !== row.owner_user_id && row.unread_count === 0),
-      deliveredAt: row.last_message_status === 'delivered' || row.last_message_status === 'read' ? timestamp : null,
+      deliveredAt: null,
       editedAt: coerceValidDate(row.last_message_edited_at),
       localStatus,
       deletedForAll: row.last_message_status === 'deleted',
@@ -330,12 +373,22 @@ export const localThreadToConversation = (row: ChatThreadRow): ConversationType 
     isPinned: row.is_pinned === 1,
     matchedAt: coerceValidDate(row.created_at) || timestamp,
   };
+  if (row.last_message_sender_id === row.owner_user_id) {
+    result.lastMessage = projectOutgoingThreadPreview(result.lastMessage, getCanonicalReceipt({
+      recipient_delivered_at: row.last_message_recipient_delivered_at,
+      recipient_read_at: row.last_message_recipient_read_at,
+    }));
+  }
+  return result;
 };
 
 export const conversationToLocalThread = (
   ownerUserId: string,
   conversation: ConversationType,
 ): ChatThreadRow => {
+  const lastMessage = conversation.lastMessage.senderId === ownerUserId
+    ? projectOutgoingThreadPreview(conversation.lastMessage)
+    : conversation.lastMessage;
   const localUpdatedAt = new Date().toISOString();
   const lastMessageAt = conversation.lastMessage.timestamp instanceof Date
     ? conversation.lastMessage.timestamp.toISOString()
@@ -361,16 +414,16 @@ export const conversationToLocalThread = (
     : conversation.lastMessage.type === 'location'
     ? 'Location'
     : conversation.lastMessage.text || '';
-  const localStatus = (conversation.lastMessage as ThreadPreviewMessage).localStatus;
+  const localStatus = lastMessage.localStatus;
   const reactionPreview = conversation.lastMessage.reactionPreview;
   const lastMessageStatus: ChatThreadRow['last_message_status'] =
     conversation.lastMessage.deletedForAll || localStatus === 'deleted'
       ? 'deleted'
       : localStatus === 'queued'
       ? 'pending'
-      : localStatus ?? (conversation.lastMessage.isRead
+      : localStatus ?? (lastMessage.isRead
         ? 'read'
-        : conversation.lastMessage.deliveredAt
+        : lastMessage.deliveredAt
         ? 'delivered'
         : 'sent');
 
@@ -392,6 +445,8 @@ export const conversationToLocalThread = (
     last_message_preview: lastMessagePreview,
     last_message_sender_id: conversation.lastMessage.senderId || null,
     last_message_status: lastMessageStatus,
+    last_message_recipient_delivered_at: lastMessage.canonicalReceipt?.deliveredAt ?? null,
+    last_message_recipient_read_at: lastMessage.canonicalReceipt?.readAt ?? null,
     last_message_media_kind: parseChatExpressionMediaKind(conversation.lastMessage.mediaKind),
     last_message_edited_at: conversation.lastMessage.editedAt instanceof Date
       ? conversation.lastMessage.editedAt.toISOString()
@@ -433,6 +488,7 @@ const getConversationLocalMergeKey = (conversation: ConversationType) => [
   conversation.lastMessage.type,
   conversation.lastMessage.isRead ? 'read' : 'unread',
   conversation.lastMessage.deliveredAt?.getTime() ?? 0,
+  conversation.lastMessage.canonicalReceipt?.readAt ?? '',
   conversation.lastMessage.editedAt?.getTime() ?? 0,
   conversation.lastMessage.deletedForAll ? 'deleted' : 'active',
   conversation.lastMessage.reactionPreview?.emoji ?? '',
@@ -465,7 +521,11 @@ export const mergeLocalThreadsIntoConversations = (
 
     const hasUsefulLocalIdentity = localConversation.matchedUser.name !== 'Unknown'
       || Boolean(localConversation.matchedUser.avatar_url);
-    const resolvedLastMessage = selectChatListLastMessage(existing.lastMessage, localConversation.lastMessage);
+    const resolvedLastMessage = mergeOutgoingThreadPreview(
+      thread.owner_user_id,
+      selectChatListLastMessage(existing.lastMessage, localConversation.lastMessage),
+      localConversation.lastMessage,
+    );
     const resolvedLatestActivity = selectLatestChatListActivity(
       resolvedLastMessage,
       [localConversation.latestActivity, existing.latestActivity],

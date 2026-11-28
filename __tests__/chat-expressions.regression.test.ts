@@ -284,12 +284,16 @@ test('provider expression retries recover and atomically settle the canonical me
   const sendTextStart = outbox.indexOf('const sendTextOutboxItem');
   const sendTextEnd = outbox.indexOf('const sendMediaOutboxItem', sendTextStart);
   const sendText = outbox.slice(sendTextStart, sendTextEnd);
-  const retryRecovery = sendText.indexOf("item.attempt_count > 0 || item.status === 'sending'");
+  const settleStart = outbox.indexOf('const settleOutboxItem');
+  const settlement = outbox.slice(settleStart, outbox.indexOf('const getErrorInfo', settleStart));
+  const retryRecovery = sendText.indexOf('const canonical = await lookup()');
   const attempting = sendText.indexOf('markOutboxItemAttempting');
 
   assert.ok(retryRecovery >= 0 && retryRecovery < attempting);
-  assert.match(sendText, /canonicalBeforeRetry[\s\S]*settleOutboxMessage/i);
-  assert.match(sendText, /canonical_message_missing_after_send/i);
+  assert.match(sendText, /settleOutboxItem\(dispatch, item, canonical, payload\)/i);
+  assert.match(settlement, /row\.sender_id !== dispatch\.ownerUserId[\s\S]*ChatRepository\.settleOutboxMessage/i);
+  assert.match(sendText, /catch\s*\{\s*dispatch\.assertActive\(\);\s*await deferGuardedOutcome\(dispatch, item\);\s*return pending;/i);
+  assert.match(sendText, /const remoteRow = result\.message \?\? await lookup\(\);[\s\S]*await deferGuardedOutcome\(dispatch, claimed\)/i);
   assert.doesNotMatch(sendText, /markOutboxItemStatus\([^)]*'sent'/i);
 });
 

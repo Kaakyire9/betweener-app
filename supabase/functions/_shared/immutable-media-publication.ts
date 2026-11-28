@@ -18,6 +18,7 @@ export async function publishCapturedBytes(args: {
   finalPath: string;
   mime: string;
   allowExistingExact?: boolean;
+  retainOnVerificationFailure?: boolean;
 }): Promise<void> {
   const immutableCopy = args.capturedBytes.slice();
   try {
@@ -30,7 +31,9 @@ export async function publishCapturedBytes(args: {
   }
   const published = await args.store.read(args.finalBucket, args.finalPath);
   if (!bytesEqual(immutableCopy, published)) {
-    await args.store.remove(args.finalBucket, [args.finalPath]).catch(() => undefined);
+    if (!args.retainOnVerificationFailure) {
+      await args.store.remove(args.finalBucket, [args.finalPath]).catch(() => undefined);
+    }
     throw new Error('immutable_publication_verification_failed');
   }
 }

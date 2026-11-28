@@ -4,7 +4,7 @@ import LocationMessageContent from "@/components/chat/message-variants/LocationM
 import type { MessageType } from "@/components/chat/types";
 import MediaMessageContent from "@/components/chat/message-variants/MediaMessageContent";
 import VoiceMessageContent from "@/components/chat/message-variants/VoiceMessageContent";
-import { getReceiptIconState, withAlpha } from "@/components/chat/message-variants/shared";
+import { getReadReceiptColor, getReceiptIconState, withAlpha } from "@/components/chat/message-variants/shared";
 import { Colors } from "@/constants/theme";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import React from "react";
@@ -266,8 +266,10 @@ export default function ChatQuickReactionsBar({
                   <MaterialCommunityIcons
                     name={receiptIcon?.name || "clock-outline"}
                     size={receiptIcon?.size || 13}
-                    color={receiptIcon?.color || "#C6D7D3"}
+                    color={item.status === "read" ? getReadReceiptColor(isDark, "neutral") : receiptIcon?.color || "#C6D7D3"}
                     style={styles.messageMetaIcon}
+                    accessible
+                    accessibilityLabel={receiptIcon?.label}
                   />
                 ) : null}
               </Animated.View>

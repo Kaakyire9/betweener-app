@@ -58,6 +58,7 @@ export const prepareDurableViewOnceAttachment = async (
   input: PrepareDurableViewOnceAttachmentInput,
 ): Promise<PreparedDurableViewOnceAttachment> => {
   const byteSize = await input.getFileSize(input.uri);
+  if (!Number.isFinite(byteSize) || byteSize <= 0) throw new Error('chat_upload_source_unavailable');
   const sizeError = getViewOnceSizeError({
     kind: input.kind,
     byteSize,

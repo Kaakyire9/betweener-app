@@ -1,6 +1,7 @@
 import type { ChatMessageRow } from '@/lib/chat/local/chat-db';
 import type { ChatProviderMediaReference } from '@/lib/chat/expressions/chat-gif-provider';
 import { parseChatProviderMediaReference } from '@/lib/chat/expressions/chat-gif-provider';
+import { getCanonicalReceipt, getCanonicalReceiptStatus, type CanonicalReceiptColumns } from '@/lib/chat/canonical-receipts';
 
 export type TextOutboxPayload = {
   kind?: 'chat_text_send';
@@ -39,6 +40,7 @@ export type MediaOutboxPayload = {
   albumCaption?: string | null;
   retryAttachmentIds?: string[];
   compositionRevision?: number;
+  publicationOutcomeRequired?: boolean;
   uploadCompleted?: boolean;
   previewLocalUri?: string | null;
   previewContentType?: 'image/jpeg' | null;
@@ -96,6 +98,7 @@ export type ViewOnceOutboxPayload = {
   attachmentId?: string | null;
   byteSize?: number | null;
   attachmentType?: 'image' | 'video';
+  publicationOutcomeRequired?: boolean;
   encryptedKeySender?: string;
   encryptedKeyReceiver?: string;
   encryptedKeyNonce?: string;
@@ -111,7 +114,7 @@ export type ChatOutboxPayload =
   | VoiceOutboxPayload
   | ViewOnceOutboxPayload;
 
-export type RemoteMessageRow = {
+export type RemoteMessageRow = CanonicalReceiptColumns & {
   id: string;
   client_message_id?: string | null;
   text: string | null;
@@ -348,8 +351,9 @@ export const toLocalMessageRow = (
   payload?: ChatOutboxPayload | null,
 ): ChatMessageRow => {
   const isMine = row.sender_id === ownerUserId;
+  const canonicalReceipt = isMine ? getCanonicalReceipt(row) : undefined;
   const status: ChatMessageRow['status'] = isMine
-    ? row.is_read ? 'read' : row.delivered_at ? 'delivered' : 'sent'
+    ? getCanonicalReceiptStatus(canonicalReceipt)
     : row.is_read ? 'read' : 'delivered';
   return {
     id: row.id,
@@ -375,5 +379,7 @@ export const toLocalMessageRow = (
     metadata_json: buildMessageMetadataJson(row, payload, status),
     remote_updated_at: row.created_at,
     local_updated_at: new Date().toISOString(),
+    recipient_delivered_at: canonicalReceipt?.deliveredAt ?? null,
+    recipient_read_at: canonicalReceipt?.readAt ?? null,
   };
 };

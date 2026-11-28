@@ -7,6 +7,7 @@ type ChatListFilterConversation = {
   isArchived: boolean;
   isPinned: boolean;
   unreadCount: number;
+  unreadKnown?: boolean;
   matchedUser: {
     name: string;
   };
@@ -38,7 +39,7 @@ export const useChatListFilters = <TConversation extends ChatListFilterConversat
         }
         switch (activeTab) {
           case 'unread':
-            return !conversation.isArchived && conversation.unreadCount > 0;
+            return !conversation.isArchived && (conversation.unreadKnown === false || conversation.unreadCount > 0);
           case 'pinned':
             return !conversation.isArchived && conversation.isPinned;
           case 'archived':

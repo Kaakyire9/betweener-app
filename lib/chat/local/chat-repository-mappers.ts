@@ -41,6 +41,8 @@ export const toThreadParams = (thread: ChatThreadRow) => [
   thread.remote_updated_at,
   thread.local_updated_at,
   thread.created_at,
+  thread.last_message_recipient_delivered_at ?? null,
+  thread.last_message_recipient_read_at ?? null,
 ];
 
 export const toMessageParams = (message: ChatMessageRow) => [
@@ -65,13 +67,31 @@ export const toMessageParams = (message: ChatMessageRow) => [
   message.metadata_json,
   message.remote_updated_at,
   message.local_updated_at,
+  message.recipient_delivered_at ?? null,
+  message.recipient_read_at ?? null,
+  message.mutation_cursor ?? null,
 ];
 
 export const CHAT_MESSAGE_INSERT_COLUMNS = `
   id, local_id, thread_id, owner_user_id, sender_user_id, receiver_user_id, body,
   message_type, status, direction, created_at, server_created_at, edited_at,
   deleted_at, reply_to_message_id, is_view_once, local_only, error_code,
-  metadata_json, remote_updated_at, local_updated_at
+  metadata_json, remote_updated_at, local_updated_at, recipient_delivered_at, recipient_read_at, mutation_cursor
+`;
+
+export const CHAT_THREAD_RECEIPT_UPSERT_CLAUSE = `
+  last_message_recipient_delivered_at = case
+    when excluded.last_message_status = 'deleted' then null
+    when chat_threads.last_message_id = excluded.last_message_id
+      then coalesce(chat_threads.last_message_recipient_delivered_at, excluded.last_message_recipient_delivered_at)
+    else excluded.last_message_recipient_delivered_at
+  end,
+  last_message_recipient_read_at = case
+    when excluded.last_message_status = 'deleted' then null
+    when chat_threads.last_message_id = excluded.last_message_id
+      then coalesce(chat_threads.last_message_recipient_read_at, excluded.last_message_recipient_read_at)
+    else excluded.last_message_recipient_read_at
+  end
 `;
 
 export const CHAT_MESSAGE_UPSERT_CLAUSE = `
@@ -81,7 +101,7 @@ export const CHAT_MESSAGE_UPSERT_CLAUSE = `
     owner_user_id = excluded.owner_user_id,
     sender_user_id = excluded.sender_user_id,
     receiver_user_id = excluded.receiver_user_id,
-    body = excluded.body,
+    body = case when chat_messages.status = 'deleted' or excluded.status = 'deleted' then null else excluded.body end,
     message_type = excluded.message_type,
     status = case
       when chat_messages.status = 'deleted' then chat_messages.status
@@ -113,14 +133,24 @@ export const CHAT_MESSAGE_UPSERT_CLAUSE = `
     created_at = excluded.created_at,
     server_created_at = excluded.server_created_at,
     edited_at = excluded.edited_at,
-    deleted_at = excluded.deleted_at,
+    deleted_at = coalesce(chat_messages.deleted_at, excluded.deleted_at),
     reply_to_message_id = excluded.reply_to_message_id,
     is_view_once = excluded.is_view_once,
     local_only = excluded.local_only,
     error_code = excluded.error_code,
-    metadata_json = excluded.metadata_json,
+    metadata_json = case
+      when chat_messages.status = 'deleted' or excluded.status = 'deleted' then null
+      else excluded.metadata_json
+    end,
     remote_updated_at = excluded.remote_updated_at,
-    local_updated_at = excluded.local_updated_at
+    local_updated_at = excluded.local_updated_at,
+    recipient_delivered_at = coalesce(chat_messages.recipient_delivered_at, excluded.recipient_delivered_at),
+    recipient_read_at = coalesce(chat_messages.recipient_read_at, excluded.recipient_read_at),
+    mutation_cursor = coalesce(excluded.mutation_cursor, chat_messages.mutation_cursor)
+  where chat_messages.thread_id = excluded.thread_id
+    and chat_messages.sender_user_id = excluded.sender_user_id
+    and (chat_messages.receiver_user_id is null or chat_messages.receiver_user_id = excluded.receiver_user_id)
+    and (chat_messages.mutation_cursor is null or excluded.mutation_cursor is not null)
 `;
 
 export const toOutboxParams = (item: ChatPendingOutboxRow) => [

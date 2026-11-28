@@ -5,7 +5,7 @@
 // eslint-disable-next-line import/no-unresolved -- resolved by the Supabase Deno runtime.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 // eslint-disable-next-line import/no-unresolved -- resolved by the Supabase Deno runtime.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.110.7'
 import { getSupabaseAdminKey } from '../_shared/supabase-admin-key.ts'
 import {
   parsePushWebhookBody,
@@ -25,6 +25,11 @@ import {
   type PushEnvironmentConfig,
 } from '../_shared/push-environment-provenance.ts'
 import { connectPushDeliveryOptions } from '../_shared/connect-push-contract.ts'
+import {
+  ChatWorkerRecoveryHold,
+  createLegacyChatWorkerFence,
+  isChatNotification,
+} from '../_shared/chat-recovery-route-gate.ts'
 
 type PushNotificationEventClaim = {
   claimStatus: 'claimed' | 'duplicate' | 'expired' | 'rate_limited' | 'not_authorized'
@@ -85,6 +90,10 @@ const CAMPAIGN_PAGE_SIZE = 500
 const EXPO_BATCH_SIZE = 100
 const EXPO_BATCH_CONCURRENCY = 3
 const MINIMUM_SIGNING_SECRET_LENGTH = 43
+const STAGING_SUPABASE_URL = 'https://xsgzxadwuxuziubglvps.supabase.co'
+const STAGING_APPLICATION_ID = 'com.aduboffour.betweener.staging'
+const STAGING_EXPO_PROJECT_ID = '7f38a835-2da7-419b-a20b-e1a12e021547'
+const STAGING_PILOT_TIMEOUT_MS = 10_000
 
 const getPushDeliveryMode = () =>
   (Deno.env.get('PUSH_DELIVERY_MODE') || '').trim().toLowerCase()
@@ -140,14 +149,6 @@ const getRichImageUrl = (data?: Record<string, unknown>): string | null => {
   const avatar = asString(data.avatar_url) || asString(data.avatarUrl)
   if (avatar && /^https?:\/\//i.test(avatar)) return avatar
   return null
-}
-
-const getMessageIdForDeliveryAck = (data?: Record<string, unknown>): string | null => {
-  if (!data || asString(data.type) !== 'message') return null
-  const messageId = asString(data.message_id)
-  return messageId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(messageId)
-    ? messageId
-    : null
 }
 
 const countAcceptedExpoTickets = (result: unknown): number => {
@@ -231,46 +232,24 @@ const readRequestBody = async (request: Request): Promise<string> => {
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
 }
 
-const acknowledgePushDelivered = async (
-  service: ReturnType<typeof createClient>,
-  messageId: string | null,
-  receiverId: string,
-) => {
-  if (!messageId || !receiverId) return { acked: false, error: null }
-  const { error } = await service
-    .from('messages')
-    .update({ delivered_at: new Date().toISOString() })
-    .eq('id', messageId)
-    .eq('receiver_id', receiverId)
-    .is('delivered_at', null)
-  if (error) {
-    console.warn('push-notifications delivery acknowledgement failed', {
-      event: 'delivery_ack_failed',
-      message_id: messageId,
-      receiver_id: receiverId,
-      error_code: error.code || null,
-    })
-    return { acked: false, error: error.message || 'delivery_ack_failed' }
-  }
-  return { acked: true, error: null }
-}
-
 const getUserBadgeCount = async (
   service: ReturnType<typeof createClient>,
   userId: string,
+  includeChatUnread: boolean,
 ): Promise<number> => {
-  const unreadMessages = await service
-    .from('messages')
-    .select('sender_id')
-    .eq('receiver_id', userId)
-    .eq('is_read', false)
-    .limit(500)
-
   const unreadChatSenders = new Set<string>()
-  if (!unreadMessages.error && Array.isArray(unreadMessages.data)) {
-    unreadMessages.data.forEach((row) => {
-      if (typeof row?.sender_id === 'string') unreadChatSenders.add(row.sender_id)
-    })
+  if (includeChatUnread) {
+    const unreadMessages = await service
+      .from('messages')
+      .select('sender_id')
+      .eq('receiver_id', userId)
+      .eq('is_read', false)
+      .limit(500)
+    if (!unreadMessages.error && Array.isArray(unreadMessages.data)) {
+      unreadMessages.data.forEach((row) => {
+        if (typeof row?.sender_id === 'string') unreadChatSenders.add(row.sender_id)
+      })
+    }
   }
 
   const pendingIntents = await service
@@ -283,10 +262,68 @@ const getUserBadgeCount = async (
   return Math.max(0, unreadChatSenders.size + (pendingIntents.count ?? 0))
 }
 
+const postExpoMessages = (
+  messages: Record<string, unknown>[],
+  pilotAccessToken?: string,
+) => fetch('https://exp.host/--/api/v2/push/send', {
+  method: 'POST',
+  headers: pilotAccessToken
+    ? { 'Content-Type': 'application/json', Authorization: `Bearer ${pilotAccessToken}` }
+    : { 'Content-Type': 'application/json' },
+  body: JSON.stringify(messages),
+  ...(pilotAccessToken && {
+    redirect: 'error',
+    signal: AbortSignal.timeout(STAGING_PILOT_TIMEOUT_MS),
+  }),
+})
+
+const sendStagingPilotEvent = async (
+  service: ReturnType<typeof createClient>,
+  eventId: string,
+  accessToken: string,
+): Promise<'suppressed' | 'accepted' | 'rejected' | 'indeterminate'> => {
+  try {
+    const args = { p_event_id: eventId }
+    const { data: reserved, error: reserveError } = await service.rpc(
+      'rpc_service_reserve_chat_staging_push_v1', args,
+    )
+    if (reserveError) return 'indeterminate'
+    if (reserved !== true) return 'suppressed'
+
+    // This transaction rechecks the binding and consumes the one-time handoff.
+    const { data: token, error: takeError } = await service.rpc(
+      'rpc_service_take_chat_staging_push_v1', args,
+    )
+    if (takeError) return 'indeterminate'
+    if (typeof token !== 'string' || !/^(?:Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]$/.test(token)) {
+      return 'suppressed'
+    }
+
+    // The worker makes one attempt. A lost response still consumes the reservation.
+    const response = await postExpoMessages([{
+      to: token,
+      title: 'Betweener Staging',
+      body: 'Notification delivery test',
+      ttl: 60,
+    }], accessToken)
+    if (!response.ok) return response.status >= 500 ? 'indeterminate' : 'rejected'
+    const { data: tickets } = await response.json()
+    if (!Array.isArray(tickets) || tickets.length !== 1) return 'indeterminate'
+    const [ticket] = tickets
+    if (ticket?.status === 'error') return 'rejected'
+    return ticket?.status === 'ok' && typeof ticket.id === 'string' && ticket.id.length > 0
+      ? 'accepted'
+      : 'indeterminate'
+  } catch {
+    return 'indeterminate'
+  }
+}
+
 const sendExpoBatches = async (
   service: ReturnType<typeof createClient>,
   eventId: string,
   candidates: ExpoMessageCandidate[],
+  beforeTransport?: (messages: Record<string, unknown>[]) => Promise<void>,
 ): Promise<{ acceptedTickets: number; reservedTokens: number }> => {
   const batches: ExpoMessageCandidate[][] = []
   for (let index = 0; index < candidates.length; index += EXPO_BATCH_SIZE) {
@@ -312,13 +349,10 @@ const sendExpoBatches = async (
         const messages = batch
           .filter((candidate) => reservedIds.has(candidate.tokenId))
           .map((candidate) => candidate.message)
+        if (beforeTransport) await beforeTransport(messages)
         if (messages.length === 0) return { acceptedTickets: 0, reservedTokens: 0 }
 
-        const response = await fetch('https://exp.host/--/api/v2/push/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(messages),
-        })
+        const response = await postExpoMessages(messages)
         if (!response.ok) throw new Error(`expo_http_${response.status}`)
         const result = await response.json()
         return {
@@ -505,16 +539,26 @@ serve(async (request) => {
   }
 
   const pushDeliveryMode = getPushDeliveryMode()
-  if (pushDeliveryMode !== 'enabled') {
+  const supabaseUrl = (Deno.env.get('SUPABASE_URL') || '').trim()
+  const isStagingProject = supabaseUrl.replace(/\/$/, '') === STAGING_SUPABASE_URL
+  const isStagingEnvironment = (Deno.env.get('PUSH_APP_ENVIRONMENT') || '')
+    .trim().toLowerCase() === 'staging'
+  const isStagingPilot = pushDeliveryMode === 'staging_pilot'
+  if (!isStagingPilot && (pushDeliveryMode !== 'enabled' || isStagingProject || isStagingEnvironment)) {
     console.error('push-notifications delivery unavailable', {
       event: 'push_delivery_disabled',
-      mode: pushDeliveryMode || 'missing',
     })
     return jsonResponse(503, { error: 'Service unavailable' })
   }
 
   const pushEnvironment = loadPushEnvironmentConfig()
-  if (!pushEnvironment) {
+  const pilotAccessToken = isStagingPilot ? (Deno.env.get('STAGING_EXPO_PUSH_ACCESS_TOKEN') || '').trim() : ''
+  if (!pushEnvironment || (isStagingPilot && (
+    !isStagingProject || !isStagingEnvironment
+    || pushEnvironment.applicationId !== STAGING_APPLICATION_ID
+    || pushEnvironment.expoProjectId !== STAGING_EXPO_PROJECT_ID
+    || !pilotAccessToken
+  ))) {
     console.error('push-notifications environment configuration unavailable', {
       event: 'push_environment_configuration_unavailable',
     })
@@ -556,7 +600,6 @@ serve(async (request) => {
     console.warn('push-notifications request rejected', {
       event: 'authentication_failure',
       reason: verification.reason,
-      key_id: request.headers.get('x-betweener-key-id') || null,
       body_bytes: new TextEncoder().encode(rawBody).byteLength,
     })
     return jsonResponse(verification.reason === 'body_too_large' ? 413 : 401, {
@@ -574,7 +617,6 @@ serve(async (request) => {
     return jsonResponse(400, { error: 'Malformed request' })
   }
 
-  const supabaseUrl = (Deno.env.get('SUPABASE_URL') || '').trim()
   const supabaseServiceKey = getSupabaseAdminKey()
   if (!supabaseUrl || !supabaseServiceKey) {
     console.error('push-notifications database configuration unavailable', {
@@ -584,6 +626,16 @@ serve(async (request) => {
   }
 
   const service = createClient(supabaseUrl, supabaseServiceKey)
+  if (isStagingPilot) {
+    const status = await sendStagingPilotEvent(service, payload.event_id, pilotAccessToken)
+    console.info('push-notifications staging pilot', {
+      event: 'staging_push_pilot_outcome',
+      event_id: payload.event_id,
+      status,
+    })
+    return jsonResponse(200, { status })
+  }
+
   const { data: claimData, error: claimError } = await service.rpc(
     'rpc_service_claim_push_notification_event_v1',
     { p_event_id: payload.event_id },
@@ -628,6 +680,8 @@ serve(async (request) => {
     }
   }
 
+  let assertClaimedChatScope: (() => Promise<void>) | undefined
+  const recoveryHold = () => jsonResponse(503, { code: 'CHAT_RECOVERY_HOLD', error: 'Event unavailable' })
   try {
     if (claim.deliveryKind === 'live_campaign' && claim.campaignId) {
       const result = await sendLiveNotificationCampaign(
@@ -666,6 +720,16 @@ serve(async (request) => {
 
     const data = { ...(claim.data || {}) }
     const type = claim.eventType || asString(data.type) || 'system_message'
+    const isChat = isChatNotification(type, data)
+    const assertChatScope = createLegacyChatWorkerFence(service)
+    if (isChat) assertClaimedChatScope = assertChatScope
+    let includeChatUnread = false
+    try {
+      await assertChatScope()
+      includeChatUnread = true
+    } catch (error) {
+      if (isChat || !(error instanceof ChatWorkerRecoveryHold)) throw error
+    }
     const connectOptions = type.startsWith('connect_') ? connectPushDeliveryOptions(data, {
       enabled: Deno.env.get('CONNECT_NOTIFICATIONS_ENABLED') === 'true',
       environment: pushEnvironment.appEnvironment, applicationId: pushEnvironment.applicationId,
@@ -692,9 +756,8 @@ serve(async (request) => {
       })
     }
 
-    const messageId = getMessageIdForDeliveryAck(data)
     const richImageUrl = getRichImageUrl(data)
-    const badge = await getUserBadgeCount(service, claim.recipientUserId).catch(() => null)
+    const badge = await getUserBadgeCount(service, claim.recipientUserId, includeChatUnread).catch(() => null)
     if (richImageUrl && !data.image) data.image = richImageUrl
 
     const provenanceRejections = new Map<string, number>()
@@ -744,11 +807,21 @@ serve(async (request) => {
         return { tokenId: row.id, message }
       })
 
-    const delivery = await sendExpoBatches(service, payload.event_id, messages)
+    if (isChat) await assertChatScope()
+    const delivery = await sendExpoBatches(service, payload.event_id, messages,
+      includeChatUnread ? async (batch) => {
+        try {
+          // The reservation is asynchronous. Recheck before handing any data to Expo.
+          await assertChatScope()
+        } catch (error) {
+          if (isChat || !(error instanceof ChatWorkerRecoveryHold)) throw error
+          // A non-Chat delivery may continue without a badge derived from old Chat rows.
+          batch.forEach((message) => { delete message.badge })
+        }
+      } : undefined)
+    if (isChat) await assertChatScope()
+    // Expo tickets and provider receipts describe notification transport only.
     const acceptedTickets = delivery.acceptedTickets
-    const deliveryAck = messageId && acceptedTickets > 0
-      ? await acknowledgePushDelivered(service, messageId, claim.recipientUserId)
-      : { acked: false, error: null }
     const deliveryOutcome = provenanceEligibleTokens.length === 0 && provenanceRejections.size > 0
       ? 'push_environment_provenance_suppressed'
       : getCompatibilityAwareDeliveryOutcome(
@@ -764,7 +837,7 @@ serve(async (request) => {
       deliveryOutcome,
     )
 
-    console.log('push-notifications event delivered', {
+    console.log('push-notifications transport event processed', {
       event: 'notification_event_delivered',
       event_id: payload.event_id,
       event_type: type,
@@ -776,9 +849,20 @@ serve(async (request) => {
       ok: true,
       recipients: delivery.reservedTokens > 0 ? 1 : 0,
       acceptedTickets,
-      deliveryAck,
     })
   } catch (error) {
+    if (error instanceof ChatWorkerRecoveryHold) {
+      // Leave the old claim and receipt authority untouched. Expiry/reconciliation owns it.
+      return recoveryHold()
+    }
+    if (assertClaimedChatScope) {
+      try {
+        await assertClaimedChatScope()
+      } catch (recoveryError) {
+        if (recoveryError instanceof ChatWorkerRecoveryHold) return recoveryHold()
+        throw recoveryError
+      }
+    }
     const reason = String((error as Error)?.message || 'delivery_failed').slice(0, 160)
     await service.rpc('rpc_service_complete_push_notification_event_v1', {
       p_event_id: payload.event_id,

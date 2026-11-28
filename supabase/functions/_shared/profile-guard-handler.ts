@@ -5,6 +5,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from './cors.ts';
 import { getSupabaseAdminKey } from './supabase-admin-key.ts';
 import { getSupabasePublicApiKey } from './supabase-public-key.ts';
+import { createChatMaintenanceFence } from './chat-maintenance-route-gate.ts';
+import { createChatMaintenanceStorage } from './chat-maintenance-storage.ts';
 import {
   classifyImageSolicitation,
   mergeContentSafetyAssessments,
@@ -62,6 +64,7 @@ const PROFILE_MEDIA_FIELDS = ['avatar_url', 'hero_image_url', 'photos'] as const
 const PROFILE_MEDIA_SOURCE_BUCKETS = new Set(['profiles', 'profile-photos']);
 const APPROVED_PROFILE_MEDIA_BUCKET = 'moderated-profile-media';
 const PROFILE_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+type MaintenanceStorage = ReturnType<typeof createChatMaintenanceStorage>;
 
 const mediaUrls = (value: unknown) => (Array.isArray(value) ? value : [value])
   .filter((item): item is string => typeof item === 'string')
@@ -91,7 +94,7 @@ const sha256Hex = async (bytes: Uint8Array) => {
 };
 
 const prepareProfileMediaInspection = async (
-  admin: ReturnType<typeof createClient>,
+  storage: MaintenanceStorage,
   imageUrl: string,
   userId: string,
 ) => {
@@ -111,15 +114,15 @@ const prepareProfileMediaInspection = async (
       : mime === 'image/gif' ? 'gif'
         : 'jpg';
   const path = `${userId}/${crypto.randomUUID()}.${extension}`;
-  const { error } = await admin.storage
+  const { error } = await storage
     .from('moderation-quarantine')
     .upload(path, bytes, { contentType: mime, upsert: false });
   if (error) throw new Error('PROFILE_MEDIA_QUARANTINE_FAILED');
-  const { data: signed, error: signedError } = await admin.storage
+  const { data: signed, error: signedError } = await storage
     .from('moderation-quarantine')
     .createSignedUrl(path, 180);
   if (signedError || !signed?.signedUrl) {
-    await admin.storage.from('moderation-quarantine').remove([path]);
+    await storage.from('moderation-quarantine').remove([path]);
     throw new Error('PROFILE_MEDIA_QUARANTINE_FAILED');
   }
   return {
@@ -149,7 +152,7 @@ const replaceProfileMediaUrl = (
 };
 
 const publishApprovedProfileMedia = async (
-  admin: ReturnType<typeof createClient>,
+  storage: MaintenanceStorage,
   userId: string,
   bytes: Uint8Array,
   mime: string,
@@ -157,11 +160,11 @@ const publishApprovedProfileMedia = async (
 ) => {
   const sha256 = await sha256Hex(bytes);
   const path = `${userId}/${sha256}.${extension}`;
-  const { error } = await admin.storage
+  const { error } = await storage
     .from(APPROVED_PROFILE_MEDIA_BUCKET)
     .upload(path, bytes, { contentType: mime, upsert: true });
   if (error) throw new Error('PROFILE_MEDIA_PUBLISH_FAILED');
-  return admin.storage.from(APPROVED_PROFILE_MEDIA_BUCKET).getPublicUrl(path).data.publicUrl;
+  return storage.from(APPROVED_PROFILE_MEDIA_BUCKET).getPublicUrl(path).data.publicUrl;
 };
 
 const imageMetadata = (mime: string) => ({
@@ -280,13 +283,14 @@ async function classify(text: string): Promise<SemanticClassification> {
 }
 
 type ProfileGuardHandlerOptions = {
+  maintenanceRoute: string;
   requireOnboarding?: boolean;
   onboardingContractVersion?: 1 | 2;
 };
 
 export const handleProfileGuardRequest = async (
   request: Request,
-  options: ProfileGuardHandlerOptions = {},
+  options: ProfileGuardHandlerOptions,
 ) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return json({ code: 'METHOD_NOT_ALLOWED' }, 405);
@@ -373,6 +377,18 @@ export const handleProfileGuardRequest = async (
   }
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
+  const assertMaintenance = createChatMaintenanceFence(url, admin);
+  const storage = createChatMaintenanceStorage(
+    url,
+    admin,
+    assertMaintenance,
+    options.maintenanceRoute,
+  );
+  try {
+    await assertMaintenance();
+  } catch {
+    return json({ code: 'PROFILE_GUARD_UNAVAILABLE', retryable: true }, 503);
+  }
   if (onboardingV2) {
     const { data: receipt, error: receiptError } = await admin
       .from('profile_onboarding_completion_receipts_v2')
@@ -472,13 +488,13 @@ export const handleProfileGuardRequest = async (
       if (heldBucket !== 'moderation-quarantine' || !heldPath.startsWith(`${authData.user.id}/`)) {
         return json({ code: 'PROFILE_MEDIA_REVIEW_EVIDENCE_MISSING' }, 503);
       }
-      const { data: held, error: heldError } = await admin.storage.from(heldBucket).download(heldPath);
+      const { data: held, error: heldError } = await storage.from(heldBucket).download(heldPath);
       if (heldError || !held) return json({ code: 'PROFILE_MEDIA_REVIEW_EVIDENCE_MISSING' }, 503);
       const bytes = new Uint8Array(await held.arrayBuffer());
       const metadata = imageMetadata(heldMime);
       try {
         const approvedUrl = await publishApprovedProfileMedia(
-          admin,
+          storage,
           authData.user.id,
           bytes,
           metadata.mime,
@@ -508,7 +524,7 @@ export const handleProfileGuardRequest = async (
 
     let inspection: Awaited<ReturnType<typeof prepareProfileMediaInspection>>;
     try {
-      inspection = await prepareProfileMediaInspection(admin, imageUrl, authData.user.id);
+      inspection = await prepareProfileMediaInspection(storage, imageUrl, authData.user.id);
     } catch {
       return json({ code: 'PROFILE_MEDIA_MODERATION_UNAVAILABLE' }, 503);
     }
@@ -520,7 +536,7 @@ export const handleProfileGuardRequest = async (
     if (imageAssessment.decision === 'ALLOW') {
       try {
         const approvedUrl = await publishApprovedProfileMedia(
-          admin,
+          storage,
           authData.user.id,
           inspection.bytes,
           inspection.mime,
@@ -528,10 +544,10 @@ export const handleProfileGuardRequest = async (
         );
         replaceProfileMediaUrl(writableUpdates, imageUrl, approvedUrl);
         sourceMediaToRemove.push(ownedMedia);
-        await admin.storage.from(inspection.bucket).remove([inspection.path]);
+        await storage.from(inspection.bucket).remove([inspection.path]);
         continue;
       } catch {
-        await admin.storage.from(inspection.bucket).remove([inspection.path]);
+        await storage.from(inspection.bucket).remove([inspection.path]);
         return json({ code: 'PROFILE_MEDIA_MODERATION_UNAVAILABLE' }, 503);
       }
     }
@@ -560,15 +576,15 @@ export const handleProfileGuardRequest = async (
       p_failure_reason: imageAssessment.failureReason,
     });
     if (recordError) {
-      await admin.storage.from(inspection.bucket).remove([inspection.path]);
+      await storage.from(inspection.bucket).remove([inspection.path]);
       return json({ code: 'PROFILE_GUARD_UNAVAILABLE' }, 503);
     }
     if (imageAssessment.failureReason) {
       return json({ code: 'PROFILE_MEDIA_MODERATION_UNAVAILABLE' }, 503);
     }
     if (imageAssessment.decision !== 'REVIEW') {
-      await admin.storage.from(inspection.bucket).remove([inspection.path]);
-      await admin.storage.from(ownedMedia.bucket).remove([ownedMedia.path]);
+      await storage.from(inspection.bucket).remove([inspection.path]);
+      await storage.from(ownedMedia.bucket).remove([ownedMedia.path]);
     }
     return json({
       ok: false,
@@ -824,7 +840,7 @@ export const handleProfileGuardRequest = async (
   }
   if (data.ok === false) return json({ ...data, semantic_used: semanticInvoked });
   for (const source of sourceMediaToRemove) {
-    await admin.storage.from(source.bucket).remove([source.path]);
+    await storage.from(source.bucket).remove([source.path]);
   }
   return json({ ...data, semantic_used: semanticInvoked });
 };

@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
-import { Upload, type PreviousUpload, type UrlStorage } from 'tus-js-client';
+import { Upload, defaultOptions, type PreviousUpload, type UrlStorage } from 'tus-js-client';
+import { CHAT_MAINTENANCE_HELD, hasStagingChatMaintenance, isChatMaintenanceBody, isChatMaintenanceError } from '@/lib/chat/chat-maintenance';
 
 import {
   buildChatUploadFingerprint,
@@ -12,33 +13,59 @@ import {
 
 const TUS_URL_STORAGE_KEY = 'chat:tus-upload-urls:v1';
 const TUS_RETRY_DELAYS_MS = [0, 2_000, 5_000, 10_000, 20_000];
+const TUS_ENDPOINT_PATH = '/storage/v1/upload/resumable';
+
+const isUploadUrlForOrigin = (uploadUrl: string | null | undefined, origin: string) => {
+  if (!uploadUrl) return false;
+  try {
+    const url = new URL(uploadUrl);
+    return url.origin === origin && !url.username && !url.password &&
+      (url.pathname === TUS_ENDPOINT_PATH || url.pathname.startsWith(`${TUS_ENDPOINT_PATH}/`));
+  } catch {
+    return false;
+  }
+};
+
+type TusErrorDetails = {
+  originalRequest?: unknown;
+  originalResponse?: { getStatus?: () => number; getBody?: () => string };
+  causingError?: { message?: string };
+};
 
 const isImmutableObjectAlreadyPresentError = (error: unknown) => {
-  const text = [
-    (error as { message?: unknown } | null)?.message,
-    (error as { originalResponse?: { getStatus?: () => unknown; getBody?: () => unknown } } | null)
-      ?.originalResponse?.getStatus?.(),
-    (error as { originalResponse?: { getBody?: () => unknown } } | null)
-      ?.originalResponse?.getBody?.(),
-    error,
-  ]
-    .map((value) => {
-      if (typeof value === 'string' || typeof value === 'number') return String(value);
-      try {
-        return value ? JSON.stringify(value) : '';
-      } catch {
-        return '';
-      }
-    })
-    .join(' ')
-    .toLowerCase();
+  const response = (error as TusErrorDetails | null)?.originalResponse;
+  const status = response?.getStatus?.();
+  if (status !== 400 && status !== 409) return false;
+  const body = response?.getBody?.() ?? '';
+  // TUS also returns 409 for an upload offset conflict. Only a Storage
+  // response identifying an existing immutable object can skip another upload.
+  return /\b(resource|object|asset) already exists\b/i.test(body) ||
+    /"(?:error|code)"\s*:\s*"duplicate"/i.test(body);
+};
 
-  return (
-    /(?:response code|status)[^0-9]*409\b/.test(text) ||
-    text.includes('resource already exists') ||
-    text.includes('object already exists') ||
-    text.includes('duplicate')
-  );
+const sanitizeTusError = (error: unknown) => {
+  const details = error as TusErrorDetails | null;
+  if (!details?.originalRequest && !details?.originalResponse) return error;
+  const status = details.originalResponse?.getStatus?.() ?? 0;
+  const body = details.originalResponse?.getBody?.() ?? '';
+  if (isChatMaintenanceBody(status, body)) {
+    return Object.assign(new Error(CHAT_MAINTENANCE_HELD), {
+      code: CHAT_MAINTENANCE_HELD, status, retryable: true,
+    });
+  }
+  let code = status >= 400 && status <= 599 ? `chat_upload_http_${status}` : 'chat_upload_network_interrupted';
+  const source = details.causingError?.message;
+  if (source === 'chat_unauthenticated' || source === 'chat_upload_cancelled' || source === 'chat_upload_origin_mismatch') {
+    code = source;
+  } else if (status === 401 || status === 403 || /row-level security/i.test(body)) {
+    code = 'attachment_upload_not_authorized';
+  } else if (status === 413) {
+    code = 'attachment_size_invalid';
+  } else if (status === 415) {
+    code = 'attachment_content_mismatch';
+  }
+  // DetailedError.message includes the resumable URL and provider response.
+  return Object.assign(new Error(code), { code, status });
 };
 
 type StoredUploadEntry = PreviousUpload & {
@@ -62,6 +89,7 @@ export type ChatUploadRequest = {
   contentType: string;
   byteSize?: number | null;
   accessToken: string;
+  getAccessToken?: () => string;
   anonKey: string;
   supabaseUrl: string;
   ownerUserId?: string;
@@ -75,8 +103,16 @@ export type ChatUploadResult = {
   resumed: boolean;
 };
 
-const activeUploads = new Map<string, Upload>();
-const activeUploadPromises = new Map<string, Promise<ChatUploadResult>>();
+type ActiveUpload = {
+  ownerUserId: string;
+  origin: string;
+  bucket: string;
+  objectPath: string;
+  promise: Promise<ChatUploadResult>;
+  stop: (terminate: boolean) => Promise<void>;
+};
+
+const activeUploads = new Map<string, ActiveUpload>();
 let storageMutation: Promise<void> = Promise.resolve();
 
 const queueStorageMutation = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -108,7 +144,10 @@ const writeStoredUploads = async (entries: StoredUploadMap) => {
 };
 
 class ChatTusUrlStorage implements UrlStorage {
-  constructor(private readonly ownerUserId?: string) {}
+  constructor(
+    private readonly ownerUserId?: string,
+    private readonly origin?: string,
+  ) {}
   async findAllUploads(): Promise<PreviousUpload[]> {
     const entries = await readStoredUploads();
     return Object.values(entries);
@@ -129,7 +168,7 @@ class ChatTusUrlStorage implements UrlStorage {
   }
 
   async addUpload(fingerprint: string, upload: PreviousUpload): Promise<string> {
-    const urlStorageKey = `chat-tus:${fingerprint}`;
+    const urlStorageKey = `chat-tus:${this.origin ?? ''}:${fingerprint}`;
     await queueStorageMutation(async () => {
       const entries = await readStoredUploads();
       entries[urlStorageKey] = {
@@ -159,9 +198,10 @@ const tusUrlStorage = new ChatTusUrlStorage();
 
 const resolveByteSize = async (request: ChatUploadRequest) => {
   const info = await FileSystem.getInfoAsync(request.localUri);
+  if (!info.exists || info.isDirectory) return null;
   return resolveChatUploadByteSize({
     stagedFileSize:
-      info.exists && 'size' in info && typeof info.size === 'number'
+      'size' in info && typeof info.size === 'number'
         ? info.size
         : null,
     declaredByteSize: request.byteSize,
@@ -179,16 +219,19 @@ const uploadTus = async (
     byteSize,
     contentType: request.contentType,
   });
+  const activeKey = `${directOrigin}:${fingerprint}`;
   let resumed = false;
   // Attachment paths are deterministic idempotency keys and staging is
   // intentionally immutable. Never request UPDATE permission by default.
   const upsert = request.upsert ?? false;
-  const existingPromise = activeUploadPromises.get(fingerprint);
-  if (existingPromise) return existingPromise;
-  const requestUrlStorage = new ChatTusUrlStorage(
-    request.ownerUserId ?? request.objectPath.split('/')[0],
-  );
+  const existing = activeUploads.get(activeKey);
+  if (existing) return existing.promise;
 
+  const ownerUserId = request.ownerUserId ?? request.objectPath.split('/')[0];
+  const requestUrlStorage = new ChatTusUrlStorage(ownerUserId, directOrigin);
+  let cancelled = false;
+  let allowTermination = false;
+  let stop!: ActiveUpload['stop'];
   const operation = new Promise<ChatUploadResult>((resolve, reject) => {
     const upload = new Upload(
       {
@@ -197,15 +240,33 @@ const uploadTus = async (
         type: request.contentType,
       } as unknown as File,
       {
-        endpoint: `${directOrigin}/storage/v1/upload/resumable`,
+        endpoint: `${directOrigin}${TUS_ENDPOINT_PATH}`,
         chunkSize: CHAT_RESUMABLE_UPLOAD_CHUNK_BYTES,
         retryDelays: TUS_RETRY_DELAYS_MS,
         uploadSize: byteSize,
-        headers: {
-          authorization: `Bearer ${request.accessToken}`,
-          apikey: request.anonKey,
-          ...(upsert ? { 'x-upsert': 'true' } : {}),
+        headers: upsert ? { 'x-upsert': 'true' } : {},
+        onBeforeRequest: (httpRequest) => {
+          if (cancelled && !(allowTermination && httpRequest.getMethod() === 'DELETE')) {
+            throw new Error('chat_upload_cancelled');
+          }
+          if (!isUploadUrlForOrigin(httpRequest.getURL(), directOrigin)) {
+            throw new Error('chat_upload_origin_mismatch');
+          }
+          const accessToken = request.getAccessToken?.() ?? request.accessToken;
+          httpRequest.setHeader('Authorization', `Bearer ${accessToken}`);
+          httpRequest.setHeader('apikey', request.anonKey);
         },
+        ...(request.getAccessToken ? {
+          onShouldRetry: (error, attempt, options) => {
+            if (hasStagingChatMaintenance() && isChatMaintenanceError(sanitizeTusError(error))) return false;
+            try {
+              request.getAccessToken?.();
+            } catch {
+              return false;
+            }
+            return defaultOptions.onShouldRetry?.(error, attempt, options) ?? false;
+          },
+        } : {}),
         metadata: {
           bucketName: request.bucket,
           objectName: request.objectPath,
@@ -218,6 +279,7 @@ const uploadTus = async (
         removeFingerprintOnSuccess: true,
         uploadDataDuringCreation: false,
         onProgress: (bytesUploaded, bytesTotal) => {
+          if (cancelled) return;
           request.onProgress?.({
             bytesUploaded,
             bytesTotal,
@@ -225,7 +287,7 @@ const uploadTus = async (
           });
         },
         onError: (error) => {
-          activeUploads.delete(fingerprint);
+          if (cancelled) return;
           if (!upsert && isImmutableObjectAlreadyPresentError(error)) {
             // A prior attempt completed the immutable upload but lost the
             // response or failed during finalisation. Reuse that exact path;
@@ -234,79 +296,82 @@ const uploadTus = async (
             resolve({ objectPath: request.objectPath, transport: 'tus', resumed });
             return;
           }
-          reject(error);
+          reject(sanitizeTusError(error));
         },
         onSuccess: () => {
-          activeUploads.delete(fingerprint);
+          if (cancelled) return;
           resolve({ objectPath: request.objectPath, transport: 'tus', resumed });
         },
       },
     );
 
-    activeUploads.set(fingerprint, upload);
+    stop = (terminate) => {
+      // tus abort does not call onError or onSuccess. Retire the promise first
+      // so caller cancellation can release the owner's outbox flush.
+      cancelled = true;
+      allowTermination = terminate;
+      reject(new Error('chat_upload_cancelled'));
+      return upload.abort(terminate);
+    };
     void upload.findPreviousUploads()
       .then((previousUploads) => {
-        const previous = previousUploads[0];
+        if (cancelled) return;
+        const previous = previousUploads.find((item) =>
+          isUploadUrlForOrigin(item.uploadUrl, directOrigin));
         if (previous) {
           resumed = true;
           upload.resumeFromPreviousUpload(previous);
         }
         upload.start();
       })
-      .catch((error) => {
-        activeUploads.delete(fingerprint);
-        reject(error);
-      });
+      .catch(reject);
   });
-  activeUploadPromises.set(fingerprint, operation);
-  return operation.finally(() => {
-    activeUploadPromises.delete(fingerprint);
-  });
+  const active = {
+    ownerUserId,
+    origin: directOrigin,
+    bucket: request.bucket,
+    objectPath: request.objectPath,
+    promise: operation,
+    stop,
+  };
+  activeUploads.set(activeKey, active);
+  const forget = () => {
+    if (activeUploads.get(activeKey) === active) activeUploads.delete(activeKey);
+  };
+  void operation.then(forget, forget);
+  return operation;
 };
 
 export const ChatUploadTransport = {
   async upload(request: ChatUploadRequest): Promise<ChatUploadResult> {
     const byteSize = await resolveByteSize(request);
+    request.getAccessToken?.();
     if (byteSize == null || byteSize <= 0) {
       throw new Error('chat_upload_source_unavailable');
     }
     // Expo FileSystem's legacy background uploader can raise an uncaught
     // NSURLSession Objective-C exception on iOS. Keep every attachment on the
     // same resumable transport so failures remain recoverable in JavaScript.
-    return uploadTus(request, byteSize);
+    const result = await uploadTus(request, byteSize);
+    request.getAccessToken?.();
+    return result;
   },
 
   async cancel(request: Pick<ChatUploadRequest, 'bucket' | 'objectPath' | 'byteSize' | 'contentType'>) {
-    const size = Number(request.byteSize ?? 0);
-    const fingerprint = buildChatUploadFingerprint({
-      bucket: request.bucket,
-      objectPath: request.objectPath,
-      byteSize: size,
-      contentType: request.contentType,
-    });
-    const direct = activeUploads.get(fingerprint);
-    const fallbackEntry = !direct
-      ? [...activeUploads.entries()].find(([key]) =>
-          key.includes(`:${request.bucket}:${request.objectPath}:`),
-        )
-      : null;
-    const upload = direct ?? fallbackEntry?.[1];
-    if (!upload) return false;
-    await upload.abort(false);
-    activeUploads.delete(fingerprint);
-    if (fallbackEntry) activeUploads.delete(fallbackEntry[0]);
-    return true;
+    const origin = process.env.EXPO_PUBLIC_SUPABASE_URL;
+    const directOrigin = origin ? createDirectStorageOrigin(origin) : null;
+    const matching = [...activeUploads.values()].filter((active) =>
+      active.bucket === request.bucket && active.objectPath === request.objectPath &&
+      (!directOrigin || active.origin === directOrigin));
+    await Promise.all(matching.map((active) => active.stop(false)));
+    return matching.length > 0;
   },
 
   async clearForOwner(ownerUserId: string) {
     if (!ownerUserId) return;
-    const matching = [...activeUploads.entries()].filter(([fingerprint]) =>
-      fingerprint.includes(`:${ownerUserId}/`),
-    );
-    await Promise.all(matching.map(async ([fingerprint, upload]) => {
-      await upload.abort(true).catch(() => undefined);
-      activeUploads.delete(fingerprint);
-      activeUploadPromises.delete(fingerprint);
+    const matching = [...activeUploads.values()].filter((active) => active.ownerUserId === ownerUserId);
+    await Promise.all(matching.map(async (active) => {
+      await active.stop(true).catch(() => undefined);
     }));
     await tusUrlStorage.clearForOwner(ownerUserId);
   },

@@ -1,12 +1,14 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "expo-router";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { MessageType } from "@/components/chat/types";
 import { subscribeChatOptionsPrefsPreview } from "@/lib/chat-options-bus";
 import { ChatRepository } from "@/lib/chat/local/chat-db";
 import { ChatThreadRemoteService } from "@/lib/chat/chat-thread-remote-service";
+import { beginChatOutboxDispatch } from '@/lib/chat/outbox/chat-outbox-dispatch';
+import { captureOrdinaryChatRealtimeScope } from '@/lib/chat/sync/chat-realtime-admission';
 import {
   buildViewOnceStatusFromReceipts,
   mergeViewOnceStatusMaps,
@@ -85,11 +87,21 @@ export const useChatThreadStateSync = ({
   const chatPrefsStateRef = useRef({ muted: false, pinned: false });
   const pendingChatPrefsOverrideRef = useRef<{ muted: boolean; pinned: boolean } | null>(null);
   const chatPrefsSignatureRef = useRef("");
+  const projectionScope = useMemo(() => ({ userId, conversationId, routeId }), [userId, conversationId, routeId]);
+  const projectionScopeRef = useRef<typeof projectionScope | null>(null);
+  useLayoutEffect(() => {
+    projectionScopeRef.current = projectionScope;
+    viewOnceStatusRef.current = {};
+    setViewOnceStatus({});
+    return () => { projectionScopeRef.current = null; };
+  }, [projectionScope, setViewOnceStatus, viewOnceStatusRef]);
+  const isCurrentProjection = useCallback(() => projectionScopeRef.current === projectionScope, [projectionScope]);
 
   const applyViewOnceStatuses = useCallback((incoming: ViewOnceStatusMap) => {
+    if (!isCurrentProjection()) return;
     viewOnceStatusRef.current = mergeViewOnceStatusMaps(viewOnceStatusRef.current, incoming);
-    setViewOnceStatus((prev) => mergeViewOnceStatusMaps(prev, incoming));
-  }, [setViewOnceStatus, viewOnceStatusRef]);
+    setViewOnceStatus((prev) => isCurrentProjection() ? mergeViewOnceStatusMaps(prev, incoming) : prev);
+  }, [isCurrentProjection, setViewOnceStatus, viewOnceStatusRef]);
 
   const persistChatPrefsLocalSnapshot = useCallback(
     async (nextMuted: boolean, nextPinned: boolean) => {
@@ -167,7 +179,12 @@ export const useChatThreadStateSync = ({
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id),
     );
     if (uniqueIds.length === 0) return;
-    const { data, error } = await ChatThreadRemoteService.fetchMessageReactions({ messageIds: uniqueIds });
+    const dispatch = beginChatOutboxDispatch(userId);
+    if (!dispatch || !isCurrentProjection()) return;
+    const { data, error } = await ChatThreadRemoteService.fetchMessageReactions({
+      messageIds: uniqueIds, client: dispatch.client,
+    });
+    if (!dispatch.isCurrent() || !isCurrentProjection()) return;
     if (error) {
       console.log("[chat] fetch reactions error", error);
       return;
@@ -187,9 +204,10 @@ export const useChatThreadStateSync = ({
     });
     const idSet = new Set(uniqueIds);
     setMessages((prev) => {
+      if (!dispatch.isCurrent() || !isCurrentProjection()) return prev;
       let changed = false;
       const next = prev.map((msg) => {
-        if (!idSet.has(msg.id)) return msg;
+        if (!idSet.has(msg.id) || msg.authoritativeReactions) return msg;
         const nextReactions = grouped.get(msg.id) ?? [];
         if (areReactionListsEqual(msg.reactions, nextReactions)) return msg;
         changed = true;
@@ -197,7 +215,7 @@ export const useChatThreadStateSync = ({
       });
       return changed ? next : prev;
     });
-  }, [setMessages, userId]);
+  }, [isCurrentProjection, setMessages, userId]);
 
   const hydrateLocalViewOnceStatus = useCallback(async (messageIds: string[]) => {
     if (!userId || messageIds.length === 0) return;
@@ -227,9 +245,14 @@ export const useChatThreadStateSync = ({
     const uniqueIds = Array.from(new Set(messageIds)).filter(Boolean);
     if (uniqueIds.length === 0) return;
 
+    const dispatch = beginChatOutboxDispatch(userId);
     await hydrateLocalViewOnceStatus(uniqueIds);
+    if (!dispatch?.isCurrent() || !isCurrentProjection()) return;
 
-    const { data, error } = await ChatThreadRemoteService.fetchViewOnceStatus({ messageIds: uniqueIds });
+    const { data, error } = await ChatThreadRemoteService.fetchViewOnceStatus({
+      messageIds: uniqueIds, client: dispatch.client,
+    });
+    if (!dispatch.isCurrent() || !isCurrentProjection()) return;
     if (error) {
       console.log("[chat] fetch view-once status error", error);
       return;
@@ -251,7 +274,7 @@ export const useChatThreadStateSync = ({
         console.log("[chat] persist view-once status error", localError);
       });
     }
-  }, [applyViewOnceStatuses, conversationId, hydrateLocalViewOnceStatus, userId]);
+  }, [applyViewOnceStatuses, conversationId, hydrateLocalViewOnceStatus, isCurrentProjection, userId]);
 
   const applyReactionUpdate = useCallback((row: ReactionRow, mode: "upsert" | "delete") => {
     if (!row?.message_id || !row.user_id) return;
@@ -278,10 +301,13 @@ export const useChatThreadStateSync = ({
 
   const fetchBlockStatus = useCallback(async () => {
     if (!userId || !conversationId) return;
+    const isCurrentScope = captureOrdinaryChatRealtimeScope(userId);
+    if (!isCurrentScope) return;
     const { data, error } = await ChatThreadRemoteService.fetchBlockStatus({
       currentUserId: userId,
       peerUserId: conversationId,
     });
+    if (!isCurrentScope()) return;
     if (error) {
       console.log("[chat] fetch block status error", error);
       setBlockStatus(null);
@@ -400,6 +426,9 @@ export const useChatThreadStateSync = ({
 
   useEffect(() => {
     if (!userId || !activePeerMessageUserId) return;
+    const isCurrentScope = captureOrdinaryChatRealtimeScope(userId);
+    if (!isCurrentScope) return;
+    let cancelled = false;
     const channel = supabase
       .channel(`message_hides:${userId}`)
       .on(
@@ -411,6 +440,7 @@ export const useChatThreadStateSync = ({
           filter: `user_id=eq.${userId}`,
         },
         (payload) => {
+          if (cancelled || !isCurrentScope()) return;
           const row = payload.new as { message_id: string; peer_id?: string | null };
           if (row.peer_id && row.peer_id !== activePeerMessageUserId) return;
           const nextSet = new Set(hiddenMessageIdsRef.current);
@@ -425,12 +455,16 @@ export const useChatThreadStateSync = ({
       .subscribe();
 
     return () => {
+      cancelled = true;
       supabase.removeChannel(channel);
     };
   }, [activePeerMessageUserId, hiddenMessageIdsRef, setMessages, updateHiddenMessageIds, userId]);
 
   useEffect(() => {
     if (!userId || !conversationId) return;
+    const isCurrentScope = captureOrdinaryChatRealtimeScope(userId);
+    if (!isCurrentScope) return;
+    let cancelled = false;
     const channel = supabase
       .channel(`blocks:${userId}`)
       .on(
@@ -442,6 +476,7 @@ export const useChatThreadStateSync = ({
           filter: `blocker_id=eq.${userId}`,
         },
         (payload) => {
+          if (cancelled || !isCurrentScope()) return;
           const row = payload.new as { blocker_id: string; blocked_id: string };
           if (row.blocked_id !== conversationId) return;
           setBlockStatus(blockedByMeValue);
@@ -456,6 +491,7 @@ export const useChatThreadStateSync = ({
           filter: `blocked_id=eq.${userId}`,
         },
         (payload) => {
+          if (cancelled || !isCurrentScope()) return;
           const row = payload.new as { blocker_id: string; blocked_id: string };
           if (row.blocker_id !== conversationId) return;
           setBlockStatus(blockedByThemValue);
@@ -470,6 +506,7 @@ export const useChatThreadStateSync = ({
           filter: `blocker_id=eq.${userId}`,
         },
         (payload) => {
+          if (cancelled || !isCurrentScope()) return;
           const row = payload.old as { blocker_id: string; blocked_id: string };
           if (row.blocked_id !== conversationId) return;
           void fetchBlockStatus();
@@ -484,6 +521,7 @@ export const useChatThreadStateSync = ({
           filter: `blocked_id=eq.${userId}`,
         },
         (payload) => {
+          if (cancelled || !isCurrentScope()) return;
           const row = payload.old as { blocker_id: string; blocked_id: string };
           if (row.blocker_id !== conversationId) return;
           void fetchBlockStatus();
@@ -492,12 +530,16 @@ export const useChatThreadStateSync = ({
       .subscribe();
 
     return () => {
+      cancelled = true;
       supabase.removeChannel(channel);
     };
   }, [blockedByMeValue, blockedByThemValue, conversationId, fetchBlockStatus, userId]);
 
   useEffect(() => {
     if (!userId || !chatPrefsPeerUserId) return;
+    const isCurrentScope = captureOrdinaryChatRealtimeScope(userId);
+    if (!isCurrentScope) return;
+    let cancelled = false;
     const channel = supabase
       .channel(`chat_prefs:${userId}:${chatPrefsPeerUserId}`)
       .on(
@@ -509,6 +551,7 @@ export const useChatThreadStateSync = ({
           filter: `user_id=eq.${userId}`,
         },
         (payload) => {
+          if (cancelled || !isCurrentScope()) return;
           const row = (payload.new || payload.old) as { peer_id?: string; muted?: boolean; pinned?: boolean } | undefined;
           if (!row || row.peer_id !== chatPrefsPeerUserId) return;
           if (typeof row.muted === "boolean") {
@@ -528,6 +571,7 @@ export const useChatThreadStateSync = ({
       .subscribe();
 
     return () => {
+      cancelled = true;
       supabase.removeChannel(channel);
     };
   }, [chatPrefsPeerUserId, conversationId, isChatMuted, isChatPinned, userId]);

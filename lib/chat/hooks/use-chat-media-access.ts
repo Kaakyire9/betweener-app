@@ -8,6 +8,7 @@ import {
   type ChatMediaResolver,
 } from '@/lib/chat/media/chat-media-access';
 import { getChatVisualMediaPaths } from '@/lib/chat/media/chat-media-paths';
+import type { PrivateMediaOwner } from '@/lib/offline/private-media-cache';
 
 type MediaAccessState = {
   uri?: string;
@@ -17,6 +18,7 @@ type MediaAccessState = {
 };
 
 type UseChatMediaAccessOptions = {
+  owner: PrivateMediaOwner | null;
   messages: readonly MessageType[];
   online: boolean;
   signUrl: (storagePath: string) => Promise<string | null>;
@@ -25,6 +27,8 @@ type UseChatMediaAccessOptions = {
   /** Reads an already-primed local manifest without delaying first render. */
   peekLocalUri?: (storagePath: string) => string | null;
 };
+
+const EMPTY_PATH_STATE: Record<string, MediaAccessState> = {};
 
 const resultToState = (
   result: ChatMediaAccessResult,
@@ -45,27 +49,35 @@ const resultToState = (
  * persisted/reconciled thread model.
  */
 export const useChatMediaAccess = ({
+  owner,
   messages,
   online,
   signUrl,
   findLocalUri,
   peekLocalUri,
 }: UseChatMediaAccessOptions) => {
-  const resolverRef = useRef<ChatMediaResolver>(new CachedChatMediaResolver());
-  const [stateByPath, setStateByPath] = useState<Record<string, MediaAccessState>>({});
-  const [locallyHydratedPathKey, setLocallyHydratedPathKey] = useState('');
+  const resolver = useMemo<ChatMediaResolver | null>(
+    () => owner ? new CachedChatMediaResolver() : null,
+    [owner],
+  );
+  const [snapshot, setSnapshot] = useState<{
+    owner: PrivateMediaOwner | null;
+    values: Record<string, MediaAccessState>;
+  }>({ owner: null, values: EMPTY_PATH_STATE });
+  const stateByPath = snapshot.owner === owner && owner?.isCurrent() ? snapshot.values : EMPTY_PATH_STATE;
+  const [hydrated, setHydrated] = useState<{ owner: PrivateMediaOwner; pathKey: string } | null>(null);
   const paths = useMemo(() => getChatVisualMediaPaths(messages), [messages]);
   const pathKey = paths.join('\u001f');
   const pathsRef = useRef(paths);
   pathsRef.current = paths;
 
   const applyResult = useCallback((path: string, result: ChatMediaAccessResult) => {
-    const nextState = resultToState(
-      result,
-      resolverRef.current.getRefreshAt(path),
-    );
-    setStateByPath((current) => {
-      const previous = current[path];
+    if (!owner?.isCurrent() || !resolver || !pathsRef.current.includes(path)) return;
+    const nextState = resultToState(result, resolver.getRefreshAt(path));
+    setSnapshot((current) => {
+      if (!owner.isCurrent() || !pathsRef.current.includes(path)) return current;
+      const values = current.owner === owner ? current.values : EMPTY_PATH_STATE;
+      const previous = values[path];
       if (
         previous?.uri === nextState.uri &&
         previous?.failure === nextState.failure &&
@@ -74,18 +86,19 @@ export const useChatMediaAccess = ({
       ) {
         return current;
       }
-      return { ...current, [path]: nextState };
+      return { owner, values: { ...values, [path]: nextState } };
     });
-  }, []);
+  }, [owner, resolver]);
 
   const resolvePath = useCallback(
     async (
       path: string,
       options?: { force?: boolean; bypassBackoff?: boolean },
     ) => {
-      if (!path.trim()) return null;
+      if (!path.trim() || !owner?.isCurrent() || !resolver) return null;
       if (!options?.force && findLocalUri) {
         const localUri = await findLocalUri(path).catch(() => null);
+        if (!owner.isCurrent()) return null;
         if (localUri) {
           const result = { status: 'ready', uri: localUri, source: 'cache' } as const;
           applyResult(path, result);
@@ -93,19 +106,21 @@ export const useChatMediaAccess = ({
         }
       }
       if (!online) return null;
-      const result = await resolverRef.current.resolve(path, signUrl, options);
+      const result = await resolver.resolve(path, signUrl, options);
+      if (!owner.isCurrent()) return null;
       applyResult(path, result);
       return result;
     },
-    [applyResult, findLocalUri, online, signUrl],
+    [applyResult, findLocalUri, online, owner, resolver, signUrl],
   );
 
   useEffect(() => {
+    if (!owner?.isCurrent() || !resolver) return;
     let cancelled = false;
 
     const hydrate = async () => {
       if (paths.length === 0) {
-        setLocallyHydratedPathKey(pathKey);
+        setHydrated({ owner, pathKey });
         return;
       }
 
@@ -116,7 +131,7 @@ export const useChatMediaAccess = ({
           const localUri = findLocalUri
             ? await findLocalUri(path).catch(() => null)
             : null;
-          const knownUri = localUri ? null : resolverRef.current.getKnownUri(path);
+          const knownUri = localUri ? null : resolver.getKnownUri(path);
           const uri = localUri ?? knownUri;
           return uri
             ? {
@@ -126,11 +141,11 @@ export const useChatMediaAccess = ({
             : null;
         }),
       );
-      if (cancelled) return;
+      if (cancelled || !owner.isCurrent()) return;
       localEntries.forEach((entry) => {
         if (entry) applyResult(entry.path, entry.result);
       });
-      setLocallyHydratedPathKey(pathKey);
+      setHydrated({ owner, pathKey });
 
       if (!online) return;
       const locallyReadyPaths = new Set(
@@ -143,10 +158,10 @@ export const useChatMediaAccess = ({
           .filter((path) => !locallyReadyPaths.has(path))
           .map(async (path) => ({
             path,
-            result: await resolverRef.current.resolve(path, signUrl),
+            result: await resolver.resolve(path, signUrl),
           })),
       );
-      if (cancelled) return;
+      if (cancelled || !owner.isCurrent()) return;
       remoteEntries.forEach((entry) => applyResult(entry.path, entry.result));
     };
 
@@ -155,7 +170,7 @@ export const useChatMediaAccess = ({
     return () => {
       cancelled = true;
     };
-  }, [applyResult, findLocalUri, online, pathKey, signUrl]);
+  }, [applyResult, findLocalUri, online, owner, pathKey, paths, resolver, signUrl]);
 
   useEffect(() => {
     if (!online) return;
@@ -200,30 +215,31 @@ export const useChatMediaAccess = ({
 
   useEffect(() => {
     const activePaths = new Set(pathKey ? pathKey.split('\u001f') : []);
-    setStateByPath((current) => {
-      const entries = Object.entries(current).filter(([path]) => activePaths.has(path));
-      return entries.length === Object.keys(current).length
+    setSnapshot((current) => {
+      if (current.owner !== owner) return { owner, values: EMPTY_PATH_STATE };
+      const entries = Object.entries(current.values).filter(([path]) => activePaths.has(path));
+      return entries.length === Object.keys(current.values).length
         ? current
-        : Object.fromEntries(entries);
+        : { owner, values: Object.fromEntries(entries) };
     });
-  }, [pathKey]);
+  }, [owner, pathKey]);
 
   const reportLoadError = useCallback(
     (path: string | null | undefined, cause?: unknown) => {
-      if (!path?.trim()) return;
-      const result = resolverRef.current.invalidate(path, cause);
+      if (!path?.trim() || !owner?.isCurrent() || !resolver) return;
+      const result = resolver.invalidate(path, cause);
       applyResult(path, result);
     },
-    [applyResult],
+    [applyResult, owner, resolver],
   );
 
   const retry = useCallback(
     async (path: string | null | undefined) => {
-      if (!path?.trim() || !online) return null;
-      resolverRef.current.forget(path);
+      if (!path?.trim() || !online || !owner?.isCurrent() || !resolver) return null;
+      resolver.forget(path);
       return resolvePath(path, { force: true, bypassBackoff: true });
     },
-    [online, resolvePath],
+    [online, owner, resolvePath, resolver],
   );
 
   const urisByPath = useMemo(() => {
@@ -235,7 +251,7 @@ export const useChatMediaAccess = ({
       });
     }
     Object.entries(stateByPath).forEach(([path, state]) => {
-      if (state.uri) next[path] = state.uri;
+      if (state.uri && paths.includes(path)) next[path] = state.uri;
     });
     return next;
   }, [paths, peekLocalUri, stateByPath]);
@@ -243,15 +259,15 @@ export const useChatMediaAccess = ({
   const failuresByPath = useMemo(() => {
     const next: Record<string, ChatMediaAccessFailure> = {};
     Object.entries(stateByPath).forEach(([path, state]) => {
-      if (state.failure) next[path] = state.failure;
+      if (state.failure && paths.includes(path)) next[path] = state.failure;
     });
     return next;
-  }, [stateByPath]);
+  }, [paths, stateByPath]);
 
   return {
     urisByPath,
     failuresByPath,
-    localHydrationComplete: locallyHydratedPathKey === pathKey,
+    localHydrationComplete: hydrated?.owner === owner && hydrated.pathKey === pathKey,
     visualPathCount: paths.length,
     reportLoadError,
     retry,

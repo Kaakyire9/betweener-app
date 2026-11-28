@@ -62,7 +62,7 @@ test('normal and view-once moderation rejections converge on sender-only transie
 
   assert.match(outbox, /getModerationRejectionError\(error\)[\s\S]*discardModerationRejectedOutboxItem/);
   assert.match(outbox, /purgeLegacyModerationRejectedItems/);
-  assert.match(screen, /moderateEncryptAndSendViewOnceImage[\s\S]*publishChatMediaRejectionNotice/);
+  assert.match(outbox, /mediaType: `view_once_\$\{payload\.attachmentType\}`[\s\S]*getModerationRejectionError\(error\)[\s\S]*discardModerationRejectedOutboxItem/);
   assert.match(screen, /subscribeChatMediaRejectionNotices[\s\S]*setMessages/);
   assert.match(screen, /isChatMediaModerationRejection\(message\.sendErrorCode\)/);
 });

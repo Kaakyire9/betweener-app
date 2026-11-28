@@ -2404,9 +2404,9 @@ export const createChatScreenStyles = (
       flexShrink: 0,
     },
     inlineMetaRowTextMy: {
-      paddingHorizontal: isDark ? 0 : 4,
-      paddingVertical: isDark ? 0 : 1,
-      backgroundColor: isDark ? 'transparent' : 'rgba(255,255,255,0.10)',
+      paddingHorizontal: 0,
+      paddingVertical: 0,
+      backgroundColor: 'transparent',
       borderWidth: 0,
       borderColor: 'transparent',
       borderRadius: isDark ? 0 : 999,
@@ -2579,17 +2579,15 @@ export const createChatScreenStyles = (
       letterSpacing: 0.15,
     },
     messageMetaTextInlineMy: {
-      color: isDark
-        ? withAlpha(Colors.light.background, 0.84)
-        : withAlpha(Colors.light.background, 0.76),
+      color: '#FAF9F6',
       fontFamily: 'Manrope_500Medium',
-      fontSize: 8,
+      fontSize: 10,
       letterSpacing: 0.08,
     },
     messageMetaTextInlineTheir: {
-      color: withAlpha(theme.textMuted, 0.88),
+      color: theme.textMuted,
       fontFamily: 'Manrope_500Medium',
-      fontSize: 9,
+      fontSize: 10,
       letterSpacing: 0.06,
     },
     messageMetaTextTheir: {

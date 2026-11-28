@@ -7,6 +7,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { getSupabaseAdminKey } from '../_shared/supabase-admin-key.ts'
 import { getSupabasePublicApiKey } from '../_shared/supabase-public-key.ts'
+import { ChatWorkerRecoveryHold, chatRecoveryHoldResponse, createLegacyChatWorkerFence } from '../_shared/chat-recovery-route-gate.ts'
+import { chatMaintenanceHoldResponse, createChatMaintenanceFence, isChatMaintenanceError } from '../_shared/chat-maintenance-route-gate.ts'
+import { createChatMaintenanceStorage } from '../_shared/chat-maintenance-storage.ts'
 
 type SignedUrlRequest = {
   message_id: string
@@ -44,6 +47,14 @@ serve(async (req) => {
     }
 
     const service = createClient(supabaseUrl, supabaseServiceKey)
+    const assertRecovery = createLegacyChatWorkerFence(service)
+    const assertMaintenance = createChatMaintenanceFence(supabaseUrl, service)
+    const assertSameGeneration = async () => {
+      await assertRecovery()
+      await assertMaintenance()
+    }
+    const storage = createChatMaintenanceStorage(supabaseUrl, service, assertSameGeneration, 'get_signed_viewonce_url')
+    await assertSameGeneration()
     const { data: message, error: messageError } = await service
       .from('messages')
       .select('id,sender_id,receiver_id,storage_path,view_once,e2ee,enc,status,message_type')
@@ -85,7 +96,8 @@ serve(async (req) => {
       })
     }
 
-    const { data: signed, error: signedError } = await service.storage
+    await assertSameGeneration()
+    const { data: signed, error: signedError } = await storage
       .from('chat-media')
       .createSignedUrl(message.storage_path, 60)
 
@@ -96,6 +108,7 @@ serve(async (req) => {
       })
     }
 
+    await assertSameGeneration()
     return new Response(
       JSON.stringify({
         signed_url: signed.signedUrl,
@@ -104,10 +117,12 @@ serve(async (req) => {
       }),
       {
         status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
       }
     )
   } catch (error) {
+    if (error instanceof ChatWorkerRecoveryHold) return chatRecoveryHoldResponse(error.state, corsHeaders)
+    if (isChatMaintenanceError(error)) return chatMaintenanceHoldResponse(corsHeaders)
     console.error('get_signed_viewonce_url error', error)
     return new Response(JSON.stringify({ error: 'Server error' }), {
       status: 500,

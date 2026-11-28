@@ -12,6 +12,8 @@ import {
   reasonFromHarmAssessment,
 } from '../_shared/profile-media-policy-v1-2.ts';
 import { decodeQrPayloads } from '../_shared/qr-decoder.ts';
+import { createChatMaintenanceFence } from '../_shared/chat-maintenance-route-gate.ts';
+import { createChatMaintenanceStorage } from '../_shared/chat-maintenance-storage.ts';
 
 const QUARANTINE_BUCKET = 'moderation-quarantine';
 const SOURCE_BUCKETS = new Set(['profiles', 'profile-photos']);
@@ -73,7 +75,7 @@ const resolveJob = async (admin, job, outcome: string, details: Record<string, u
   return data;
 };
 
-const processJob = async (admin, job, supabaseUrl: string) => {
+const processJob = async (admin, storage, job, supabaseUrl: string) => {
   const source = parseOwnedSource(job.source_url, job.user_id, supabaseUrl);
   if (!source) {
     await resolveJob(admin, job, 'RETRY', { error: 'LEGACY_SOURCE_URL_INVALID' });
@@ -81,7 +83,7 @@ const processJob = async (admin, job, supabaseUrl: string) => {
   }
 
   if (job.needs_source_cleanup === true) {
-    const { error } = await admin.storage.from(source.bucket).remove([source.path]);
+    const { error } = await storage.from(source.bucket).remove([source.path]);
     if (error) {
       await resolveJob(admin, job, 'RETRY', { error: 'LEGACY_SOURCE_CLEANUP_FAILED' });
       return 'retry';
@@ -93,7 +95,7 @@ const processJob = async (admin, job, supabaseUrl: string) => {
   let quarantinePath: string | null = null;
   let evidenceRecorded = false;
   try {
-    const { data: blob, error: downloadError } = await admin.storage
+    const { data: blob, error: downloadError } = await storage
       .from(source.bucket)
       .download(source.path);
     if (downloadError || !blob) throw new Error('LEGACY_SOURCE_DOWNLOAD_FAILED');
@@ -110,10 +112,10 @@ const processJob = async (admin, job, supabaseUrl: string) => {
     if (hashError || hashMatch?.authorized !== true) throw new Error('HASH_MATCH_UNAVAILABLE');
 
     quarantinePath = `legacy-profile-remediation/${job.user_id}/${job.id}-${sha256}.${media.extension}`;
-    const { error: uploadError } = await admin.storage.from(QUARANTINE_BUCKET)
+    const { error: uploadError } = await storage.from(QUARANTINE_BUCKET)
       .upload(quarantinePath, bytes, { contentType: media.mime, upsert: true });
     if (uploadError) throw new Error('REMEDIATION_QUARANTINE_FAILED');
-    const { data: signed, error: signedError } = await admin.storage.from(QUARANTINE_BUCKET)
+    const { data: signed, error: signedError } = await storage.from(QUARANTINE_BUCKET)
       .createSignedUrl(quarantinePath, 300);
     if (signedError || !signed?.signedUrl) throw new Error('REMEDIATION_SIGNING_FAILED');
 
@@ -168,7 +170,7 @@ const processJob = async (admin, job, supabaseUrl: string) => {
     }
 
     if (decision === 'ALLOW') {
-      await admin.storage.from(QUARANTINE_BUCKET).remove([quarantinePath]);
+      await storage.from(QUARANTINE_BUCKET).remove([quarantinePath]);
       quarantinePath = null;
       await resolveJob(admin, job, 'SAFE', { sha256, categories });
       return 'safe';
@@ -207,7 +209,7 @@ const processJob = async (admin, job, supabaseUrl: string) => {
     return 'cleanup_pending';
   } catch (error) {
     if (quarantinePath && !evidenceRecorded) {
-      await admin.storage.from(QUARANTINE_BUCKET).remove([quarantinePath]).catch(() => undefined);
+      await storage.from(QUARANTINE_BUCKET).remove([quarantinePath]).catch(() => undefined);
     }
     await resolveJob(admin, job, 'RETRY', {
       error: String(error?.message || error || 'REMEDIATION_FAILED').slice(0, 500),
@@ -232,6 +234,18 @@ serve(async (request) => {
   const admin = createClient(supabaseUrl, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const assertMaintenance = createChatMaintenanceFence(supabaseUrl, admin);
+  const storage = createChatMaintenanceStorage(
+    supabaseUrl,
+    admin,
+    assertMaintenance,
+    'profile-media-remediation-v1-2',
+  );
+  try {
+    await assertMaintenance();
+  } catch {
+    return json(503, { ok: false, code: 'REMEDIATION_HELD', retryable: true });
+  }
   const { data: jobs, error } = await admin.rpc(
     'rpc_service_claim_profile_media_remediation',
     { p_limit: MAX_BATCH },
@@ -240,7 +254,7 @@ serve(async (request) => {
 
   const outcomes = { safe: 0, removed: 0, cleanup_pending: 0, retry: 0 };
   for (const job of jobs ?? []) {
-    const outcome = await processJob(admin, job, supabaseUrl);
+    const outcome = await processJob(admin, storage, job, supabaseUrl);
     outcomes[outcome] += 1;
   }
   return json(200, { ok: true, claimed: jobs?.length ?? 0, outcomes });

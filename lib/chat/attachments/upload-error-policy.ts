@@ -27,6 +27,9 @@ export const isRetryableUploadError = (error: unknown) => {
 export const getAttachmentUploadErrorMessage = (error: unknown) => {
   const { message: rawMessage } = errorDetails(error);
   const message = rawMessage.toLowerCase();
+  if (message === 'chat_media_enqueue_outcome_uncertain') {
+    return 'We could not confirm whether this media was queued. Check this conversation before trying again.';
+  }
   if (message.includes('could not be reduced enough') || message.includes('2 minutes or shorter')) {
     return rawMessage;
   }

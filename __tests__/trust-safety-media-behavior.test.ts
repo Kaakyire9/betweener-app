@@ -129,6 +129,26 @@ test('content-addressed profile publication reuses only byte-identical immutable
   assert.deepEqual(await store.read('moderated-profile-media', finalPath), exact);
 });
 
+test('chat retains a shared immutable path when its verification read disagrees', async () => {
+  const store = new MemoryMediaStore();
+  const capturedBytes = new Uint8Array([0xff, 0xd8, 0xff, 1]);
+  const finalPath = `sender/receiver/message/photo-${'a'.repeat(64)}.jpg`;
+  await assert.rejects(publishCapturedBytes({
+    store: {
+      read: async () => new Uint8Array([0xff, 0xd8, 0xff, 2]),
+      write: store.write.bind(store),
+      remove: store.remove.bind(store),
+    },
+    capturedBytes,
+    finalBucket: 'chat-media',
+    finalPath,
+    mime: 'image/jpeg',
+    allowExistingExact: true,
+    retainOnVerificationFailure: true,
+  }), /immutable_publication_verification_failed/);
+  assert.deepEqual(await store.read('chat-media', finalPath), capturedBytes);
+});
+
 test('view-once exact hash matcher runs and a match prevents later encryption', async () => {
   const calls: string[] = [];
   let encrypted = false;

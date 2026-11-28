@@ -1,4 +1,5 @@
 import type { MessageType } from "@/components/chat/types";
+import { getCanonicalReceiptStatus, mergeCanonicalReceipts } from './canonical-receipts.ts';
 import {
   mergeOutgoingMessageLifecycleState,
   transitionChatLifecycle,
@@ -125,7 +126,31 @@ export const transitionMessageLifecycleRecord = ({
 export const mergeMessageWithMonotonicReceipt = (
   previous: MessageType,
   next: MessageType,
+  ownerUserId?: string | null,
 ): MessageType => {
+  if (ownerUserId && next.senderId === ownerUserId) {
+    const matchingCanonicalMessage = previous.id === next.id && previous.senderId === next.senderId;
+    const isTemporary = String(next.id).startsWith('temp-');
+    const canonicalReceipt = !isTemporary && !next.deletedForAll
+      ? mergeCanonicalReceipts(matchingCanonicalMessage ? previous.canonicalReceipt : undefined, next.canonicalReceipt)
+      : undefined;
+    const projectStatus = (status: MessageType['status']) => status === 'delivered' || status === 'read' || status === 'sent'
+      ? isTemporary ? 'failed' : getCanonicalReceiptStatus(canonicalReceipt)
+      : status;
+    const status = canonicalReceipt
+      ? getCanonicalReceiptStatus(canonicalReceipt)
+      : fromOutgoingLifecycleState(mergeOutgoingMessageLifecycleState(
+          toOutgoingLifecycleState(matchingCanonicalMessage ? projectStatus(previous.status) : undefined),
+          toOutgoingLifecycleState(projectStatus(next.status)),
+        ));
+    return {
+      ...next,
+      canonicalReceipt,
+      status,
+      readAt: canonicalReceipt?.readAt ? new Date(canonicalReceipt.readAt) : undefined,
+    };
+  }
+
   const status = fromOutgoingLifecycleState(mergeOutgoingMessageLifecycleState(
     toOutgoingLifecycleState(previous.status),
     toOutgoingLifecycleState(next.status),
@@ -136,6 +161,9 @@ export const mergeMessageWithMonotonicReceipt = (
     ...next,
     status,
     readAt,
+    canonicalReceipt: previous.id === next.id && previous.senderId === next.senderId && !next.deletedForAll
+      ? mergeCanonicalReceipts(previous.canonicalReceipt, next.canonicalReceipt)
+      : next.canonicalReceipt,
   };
 };
 
@@ -200,92 +228,4 @@ export const markIncomingMessageRead = ({
     return { ...msg, status: fromOutgoingLifecycleState(nextState), readAt };
   });
   return changed ? next : items;
-};
-
-export const markOutgoingMessageDelivered = ({
-  items,
-  messageId,
-  currentUserId,
-}: {
-  items: MessageType[];
-  messageId: string;
-  currentUserId?: string | null;
-}) => {
-  let changed = false;
-  const next = items.map((msg) => {
-    if (msg.id !== messageId || msg.senderId !== (currentUserId || '')) return msg;
-    if (msg.status === 'read' || msg.status === 'delivered' || msg.status === 'failed') {
-      return msg;
-    }
-    const nextState = transitionOutgoingMessageState(toOutgoingLifecycleState(msg.status), 'delivery_confirmed');
-    changed = true;
-    return { ...msg, status: fromOutgoingLifecycleState(nextState) };
-  });
-  return changed ? next : items;
-};
-
-export const markAllOutgoingMessagesDelivered = ({
-  items,
-  currentUserId,
-}: {
-  items: MessageType[];
-  currentUserId?: string | null;
-}) => {
-  let changed = false;
-  const next = items.map((msg) => {
-    if (msg.senderId !== (currentUserId || '')) return msg;
-    if (msg.status === 'read' || msg.status === 'delivered' || msg.status === 'failed') {
-      return msg;
-    }
-    const nextState = transitionOutgoingMessageState(toOutgoingLifecycleState(msg.status), 'delivery_confirmed');
-    changed = true;
-    return { ...msg, status: fromOutgoingLifecycleState(nextState) };
-  });
-  return changed ? next : items;
-};
-
-export const applySyncedOutgoingReceiptState = ({
-  items,
-  messageId,
-  currentUserId,
-  isRead,
-  deliveredAt,
-  readAt = new Date(),
-}: {
-  items: MessageType[];
-  messageId: string;
-  currentUserId?: string | null;
-  isRead: boolean;
-  deliveredAt?: string | Date | null;
-  readAt?: Date;
-}) => {
-  let resolvedStatus: MessageType["status"] | null = null;
-  let changed = false;
-  const next = items.map((msg) => {
-    if (msg.id !== messageId || msg.senderId !== (currentUserId || '')) return msg;
-    const resolvedFromServer: MessageType["status"] = isRead
-      ? 'read'
-      : deliveredAt
-      ? 'delivered'
-      : msg.status === 'failed'
-      ? 'failed'
-      : 'sent';
-    const nextStatus = fromOutgoingLifecycleState(mergeOutgoingMessageLifecycleState(
-      toOutgoingLifecycleState(msg.status),
-      toOutgoingLifecycleState(resolvedFromServer),
-    ));
-    resolvedStatus = nextStatus;
-    const nextReadAt = isRead ? (msg.readAt ?? readAt) : msg.readAt;
-    if (msg.status === nextStatus && msg.readAt === nextReadAt) return msg;
-    changed = true;
-    return {
-      ...msg,
-      status: nextStatus,
-      readAt: nextReadAt,
-    };
-  });
-  return {
-    items: changed ? next : items,
-    resolvedStatus,
-  };
 };

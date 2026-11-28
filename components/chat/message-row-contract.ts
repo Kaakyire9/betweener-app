@@ -23,11 +23,7 @@ export type MessageRowItemProps = {
   onViewVideo: (message: MessageType, renderedUrl: string, albumIndex?: number) => void;
   onManageAlbumItem: (message: MessageType, albumIndex: number) => void;
   onOpenDocument: (message: MessageType) => void; onRefreshMedia: (message: MessageType) => void;
-  onMediaLoadSuccess: (
-    message: MessageType,
-    renderedUri: string,
-    nativeCacheUri?: string | null,
-  ) => void;
+  onMediaLoadSuccess: (message: MessageType, renderedUri: string) => void;
   onRetryMedia: (message: MessageType) => void;
   onOpenLink: (url: string) => void;
   onOpenLocation: (message: MessageType) => void; onStopLiveShare: (messageId: string) => void;

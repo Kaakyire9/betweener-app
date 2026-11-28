@@ -28,6 +28,8 @@ export const getChatMessageRowRevisionKey = (row: ChatMessageRow) =>
     row.body ?? '',
     row.message_type,
     row.status,
+    row.recipient_delivered_at ?? '',
+    row.recipient_read_at ?? '',
     row.direction,
     row.created_at,
     row.server_created_at ?? '',
@@ -38,6 +40,7 @@ export const getChatMessageRowRevisionKey = (row: ChatMessageRow) =>
     row.local_only,
     row.error_code ?? '',
     row.metadata_json ?? '',
+    row.mutation_cursor ?? '',
     row.remote_updated_at ?? '',
     row.local_updated_at,
   ].join('\u001f');

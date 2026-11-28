@@ -68,6 +68,8 @@ export const ChatDocumentViewer = ({
               key={`${uri}:${retryKey}`}
               source={{ uri }}
               style={styles.webView}
+              cacheEnabled={false}
+              incognito={Platform.OS === 'ios'}
               originWhitelist={['file://*', 'content://*', 'https://*', 'http://*']}
               allowFileAccess
               allowingReadAccessToURL={readAccessRoot}

@@ -1,7 +1,86 @@
 import type { ChatExpressionMediaKind } from '@/lib/chat/expressions/chat-gif-provider';
+import { CHAT_OUTBOX_RECOVERY_SCHEMA_SQL } from '@/lib/chat/local/chat-outbox-recovery';
+import { CHAT_READ_OBSERVATION_SCHEMA_SQL } from '@/lib/chat/local/chat-read-observation-schema';
+import { CHAT_OUTBOX_SEQUENCE_SCHEMA_SQL } from '@/lib/chat/local/chat-outbox-sequence';
+import { CHAT_READ_PREFERENCE_SNAPSHOT_SCHEMA_SQL } from '@/lib/chat/local/chat-read-preference-snapshot-schema';
+import { CHAT_PRIVATE_UNREAD_SCHEMA_SQL } from '@/lib/chat/local/chat-private-unread-schema';
 
 export const CHAT_DB_NAME = 'betweener_chat.db';
-export const CHAT_SCHEMA_VERSION = 9;
+export const CHAT_SCHEMA_VERSION = 22;
+
+export type ChatGenerationIdentity = { generationId: string; targetId: string };
+export type ChatMutationGenerationPhase =
+  | 'NORMAL'
+  | 'GENERATION_MISMATCH'
+  | 'RECONCILING'
+  | 'RECOVERY_BLOCKED'
+  | 'RECOVERED';
+export type ChatMutationGenerationUpdate = {
+  phase: ChatMutationGenerationPhase;
+  active: ChatGenerationIdentity | null;
+  observed: ChatGenerationIdentity | null;
+};
+export type ChatMutationGenerationState = ChatMutationGenerationUpdate & {
+  cursor: string;
+  persisted: boolean;
+};
+
+export type ChatHistoricalRecoveryStage = 'manifest' | 'archive' | 'catchup' | 'complete';
+export type ChatHistoricalRecoveryCheckpoint = ChatGenerationIdentity & {
+  recoveryId: string;
+  pageIndex: number;
+  stage: ChatHistoricalRecoveryStage;
+  pageAck: string | null;
+  proof: string | null;
+  resumeCursor: string | null;
+};
+export type ChatHistoricalRecoveryEntry = {
+  messageId: string;
+  kind: 'upsert' | 'remove';
+  messageJson: string | null;
+};
+
+export type ChatRecoveryLiveCheckpoint = ChatGenerationIdentity & {
+  recoveryId: string;
+  proof: string;
+  pageIndex: number;
+  pageAck: string | null;
+  eventKeys: string | null;
+  idleCursor: string | null;
+};
+
+export type ChatRecoveryLivePage = Omit<ChatRecoveryLiveCheckpoint, 'pageAck' | 'eventKeys' | 'idleCursor'> & {
+  pageAck: string;
+  eventKeys: string;
+};
+
+export type ChatRecoveredConversation = {
+  peerId: string;
+  latestMessageId: string | null;
+  latestAt: string | null;
+  unreadCount: number;
+  peerName: string | null;
+  canSend: boolean;
+  muted: boolean;
+  pinned: boolean;
+  archived: boolean;
+  blockedByMe: boolean;
+  blockedMe: boolean;
+};
+
+export type ChatRecoverySnapshotCheckpoint = ChatGenerationIdentity & {
+  recoveryId: string;
+  proof: string;
+  checkpointCursor: string;
+  pageIndex: number;
+  pageAck: string;
+};
+
+export type ChatRecoveredFeed = ChatGenerationIdentity & {
+  permit: string;
+  cursor: string;
+  shareReadReceipts: boolean;
+};
 
 export type ChatThreadLocalStatus = 'active' | 'hidden' | 'deleted';
 export type ChatThreadType = 'direct';
@@ -20,7 +99,17 @@ export type ChatMessageType =
   | 'system';
 export type ChatMediaUploadStatus = 'none' | 'pending' | 'uploading' | 'uploaded' | 'failed';
 export type ChatOutboxStatus = 'queued' | 'sending' | 'sent' | 'failed' | 'cancelled';
-export type ChatSyncScope = 'global_threads' | 'thread_messages' | 'realtime';
+export type ChatSyncScope =
+  | 'global_threads'
+  | 'thread_messages'
+  | 'realtime'
+  | 'conversation_mutations'
+  | 'conversation_mutations_baseline';
+
+export type ChatHistoryCursor = {
+  createdAt: string;
+  id: string;
+};
 
 export type ChatThreadRow = {
   id: string;
@@ -57,6 +146,8 @@ export type ChatThreadRow = {
   remote_updated_at: string | null;
   local_updated_at: string;
   created_at: string | null;
+  last_message_recipient_delivered_at?: string | null;
+  last_message_recipient_read_at?: string | null;
 };
 
 export type ChatMessageRow = {
@@ -81,6 +172,9 @@ export type ChatMessageRow = {
   metadata_json: string | null;
   remote_updated_at: string | null;
   local_updated_at: string;
+  recipient_delivered_at?: string | null;
+  recipient_read_at?: string | null;
+  mutation_cursor?: string | null;
 };
 
 export type ChatPendingOutboxRow = {
@@ -97,6 +191,8 @@ export type ChatPendingOutboxRow = {
   error_message: string | null;
   created_at: string;
   updated_at: string;
+  recovery_quarantined?: 0 | 1;
+  enqueue_sequence?: number;
 };
 
 export type ChatSyncStateRow = {
@@ -118,6 +214,145 @@ export type ChatViewOnceStatusRow = {
   viewed_by_peer: number;
   updated_at: string;
 };
+
+// Both PostgREST's UTC timestamps and legacy ISO cache timestamps use this key,
+// with fractional seconds normalized to six digits before comparing an ID tie.
+const historyTime = 'coalesce(server_created_at, created_at)';
+export const CHAT_HISTORY_TIME_SQL = `
+  substr(${historyTime}, 1, 19) || '.' ||
+  case when substr(${historyTime}, 20, 1) = '.'
+    then substr(replace(replace(substr(${historyTime}, 21), '+00:00', ''), 'Z', '') || '000000', 1, 6)
+    else '000000'
+  end
+`;
+
+export const CHAT_MUTATION_SCHEMA_SQL = `
+create table if not exists chat_mutation_hidden (
+  owner_user_id text not null,
+  thread_id text not null,
+  message_id text not null,
+  primary key(owner_user_id, thread_id, message_id)
+);
+create index if not exists idx_chat_messages_history_tuple
+  on chat_messages(owner_user_id, thread_id, (${CHAT_HISTORY_TIME_SQL}) desc, id desc);
+
+create trigger if not exists ignore_hidden_chat_message_insert
+before insert on chat_messages
+when exists (
+  select 1 from chat_mutation_hidden hidden
+  where hidden.owner_user_id = new.owner_user_id
+    and hidden.thread_id = new.thread_id and hidden.message_id = new.id
+)
+begin
+  select raise(ignore);
+end;
+`;
+
+export const CHAT_MUTATION_GENERATION_SCHEMA_SQL = `
+create table if not exists chat_mutation_generation (
+  owner_user_id text primary key not null,
+  phase text not null check (phase in (
+    'NORMAL', 'GENERATION_MISMATCH', 'RECONCILING', 'RECOVERY_BLOCKED', 'RECOVERED'
+  )),
+  active_generation_id text null,
+  active_target_id text null,
+  observed_generation_id text null,
+  observed_target_id text null,
+  check ((active_generation_id is null) = (active_target_id is null)),
+  check ((observed_generation_id is null) = (observed_target_id is null)),
+  check (phase <> 'NORMAL' or (
+    active_generation_id is not null and observed_generation_id is not null
+    and active_generation_id = observed_generation_id and active_target_id = observed_target_id
+  ))
+);
+`;
+
+export const CHAT_HISTORICAL_RECOVERY_SCHEMA_SQL = `
+create table if not exists chat_historical_recovery (
+  owner_user_id text primary key not null,
+  generation_id text not null,
+  target_id text not null,
+  recovery_id text not null,
+  page_index integer not null check (page_index >= 0),
+  stage text not null check (stage in ('manifest', 'archive', 'catchup', 'complete')),
+  page_ack text null,
+  proof text null,
+  resume_cursor text null,
+  check (
+    (stage = 'complete' and page_ack is null and proof is not null and resume_cursor is not null)
+    or (stage <> 'complete' and page_ack is not null and proof is null and resume_cursor is null)
+  )
+);
+create table if not exists chat_historical_recovery_projection (
+  owner_user_id text not null references chat_historical_recovery(owner_user_id) on delete cascade,
+  page_index integer not null check (page_index >= 0),
+  message_id text not null,
+  message_json text null,
+  primary key(owner_user_id, page_index, message_id)
+);
+`;
+
+export const CHAT_RECOVERY_LIVE_SCHEMA_SQL = `
+create table if not exists chat_recovery_live (
+  owner_user_id text primary key not null references chat_historical_recovery(owner_user_id) on delete cascade,
+  generation_id text not null,
+  target_id text not null,
+  recovery_id text not null,
+  proof text not null,
+  page_index integer not null check (page_index >= 0),
+  page_ack text null,
+  event_keys text null,
+  idle_cursor text null,
+  check ((page_ack is null) = (event_keys is null)),
+  check (page_ack is not null or idle_cursor is not null)
+);
+`;
+
+export const CHAT_RECOVERED_PROJECTION_SCHEMA_SQL = `
+create table if not exists chat_recovery_snapshot (
+  owner_user_id text primary key not null references chat_historical_recovery(owner_user_id) on delete cascade,
+  generation_id text not null,
+  target_id text not null,
+  recovery_id text not null,
+  proof text not null,
+  checkpoint_cursor text not null,
+  page_index integer not null,
+  page_ack text not null
+);
+create table if not exists chat_recovery_snapshot_conversations (
+  owner_user_id text not null references chat_recovery_snapshot(owner_user_id) on delete cascade,
+  peer_id text not null,
+  page_index integer not null,
+  conversation_json text not null,
+  primary key (owner_user_id, peer_id)
+);
+create table if not exists chat_recovered_feed (
+  owner_user_id text primary key not null references chat_mutation_generation(owner_user_id) on delete cascade,
+  generation_id text not null,
+  target_id text not null,
+  permit text not null,
+  cursor text not null,
+  share_read_receipts integer not null check (share_read_receipts in (0,1))
+);
+create table if not exists chat_recovered_conversations (
+  owner_user_id text not null references chat_recovered_feed(owner_user_id) on delete cascade,
+  peer_id text not null,
+  conversation_json text not null,
+  primary key (owner_user_id, peer_id)
+);
+create table if not exists chat_recovered_messages (
+  owner_user_id text not null,
+  peer_id text not null,
+  message_id text not null,
+  created_at text not null,
+  message_json text not null,
+  primary key (owner_user_id, message_id),
+  foreign key (owner_user_id, peer_id) references chat_recovered_conversations(owner_user_id, peer_id) on delete cascade
+);
+create index if not exists idx_chat_recovered_history on chat_recovered_messages(
+  owner_user_id, peer_id, created_at desc, message_id desc
+);
+`;
 
 export const CHAT_SCHEMA_SQL = `
 create table if not exists local_schema_meta (
@@ -161,6 +396,8 @@ create table if not exists chat_threads (
   remote_updated_at text null,
   local_updated_at text not null,
   created_at text null,
+  last_message_recipient_delivered_at text null,
+  last_message_recipient_read_at text null,
   primary key(owner_user_id, id)
 );
 
@@ -200,6 +437,9 @@ create table if not exists chat_messages (
   metadata_json text null,
   remote_updated_at text null,
   local_updated_at text not null,
+  recipient_delivered_at text null,
+  recipient_read_at text null,
+  mutation_cursor text null,
   primary key(owner_user_id, id)
 );
 
@@ -329,4 +569,14 @@ create index if not exists idx_chat_sync_state_owner_scope_thread
   on chat_sync_state(owner_user_id, scope, thread_id);
 create index if not exists idx_chat_view_once_status_thread
   on chat_view_once_status(owner_user_id, thread_id);
+${CHAT_MUTATION_SCHEMA_SQL}
+${CHAT_MUTATION_GENERATION_SCHEMA_SQL}
+${CHAT_HISTORICAL_RECOVERY_SCHEMA_SQL}
+${CHAT_RECOVERY_LIVE_SCHEMA_SQL}
+${CHAT_RECOVERED_PROJECTION_SCHEMA_SQL}
+${CHAT_OUTBOX_RECOVERY_SCHEMA_SQL}
+${CHAT_READ_OBSERVATION_SCHEMA_SQL}
+${CHAT_READ_PREFERENCE_SNAPSHOT_SCHEMA_SQL}
+${CHAT_OUTBOX_SEQUENCE_SCHEMA_SQL}
+${CHAT_PRIVATE_UNREAD_SCHEMA_SQL}
 `;

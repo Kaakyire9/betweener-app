@@ -24,7 +24,7 @@ export const useChatListLocalState = <TConversation>({
   threadToConversation,
   mergeLocalThreads,
 }: UseChatListLocalStateArgs<TConversation>) => {
-  const [initialHydratedConversations, setInitialHydratedConversations] = useState<TConversation[] | null>(null);
+  const [initialHydration, setInitialHydration] = useState<{ ownerUserId: string; conversations: TConversation[] | null } | null>(null);
   const [lastSyncedAtMs, setLastSyncedAtMs] = useState<number | null>(null);
   const [hasCompletedInitialHydration, setHasCompletedInitialHydration] = useState(false);
 
@@ -46,7 +46,7 @@ export const useChatListLocalState = <TConversation>({
 
   useEffect(() => {
     if (!cacheKey || !ownerUserId) {
-      setInitialHydratedConversations(null);
+      setInitialHydration(null);
       setLastSyncedAtMs(null);
       setHasCompletedInitialHydration(false);
       return;
@@ -112,14 +112,14 @@ export const useChatListLocalState = <TConversation>({
 
       try {
         if (localThreads.length > 0) {
-          setInitialHydratedConversations(localThreads.map(threadToConversation));
+          setInitialHydration({ ownerUserId, conversations: localThreads.map(threadToConversation) });
           return;
         }
 
         const cached = await readOfflineSnapshot<unknown[]>(cacheKey).catch(() => null);
         if (cancelled) return;
         const hydrated = cached ? deserializeCache(cached) : [];
-        setInitialHydratedConversations(hydrated.length > 0 ? hydrated : null);
+        setInitialHydration({ ownerUserId, conversations: hydrated.length > 0 ? hydrated : null });
       } finally {
         if (!cancelled) setHasCompletedInitialHydration(true);
       }
@@ -131,12 +131,13 @@ export const useChatListLocalState = <TConversation>({
   }, [cacheKey, deserializeCache, ownerUserId, threadToConversation]);
 
   const mergedLocalConversations = useMemo(() => {
-    if (!hasLoadedLocalThreads || localObservedThreads.length === 0) return null;
-    return mergeLocalThreads(currentConversations, localObservedThreads);
-  }, [currentConversations, hasLoadedLocalThreads, localObservedThreads, mergeLocalThreads]);
+    if (!ownerUserId || !hasLoadedLocalThreads) return null;
+    const ownerThreads = localObservedThreads.filter((row) => row.owner_user_id === ownerUserId);
+    return ownerThreads.length ? mergeLocalThreads(currentConversations, ownerThreads) : null;
+  }, [currentConversations, hasLoadedLocalThreads, localObservedThreads, mergeLocalThreads, ownerUserId]);
 
   return {
-    initialHydratedConversations,
+    initialHydratedConversations: initialHydration?.ownerUserId === ownerUserId ? initialHydration?.conversations ?? null : null,
     hasCompletedInitialHydration,
     mergedLocalConversations,
     lastSyncedAtMs,

@@ -295,6 +295,8 @@ export function ChatConversationRow({
                     size={16}
                     color={receiptIcon?.color || theme.textMuted}
                     style={styles.readReceiptIcon}
+                    accessible
+                    accessibilityLabel={receiptIcon?.label}
                   />
                 ) : null}
                 <Text
@@ -312,7 +314,11 @@ export function ChatConversationRow({
               </View>
 
               <View style={styles.conversationMeta}>
-                {item.unreadCount > 0 ? (
+                {item.unreadKnown === false ? (
+                  <View accessible accessibilityLabel="Checking unread messages" style={styles.unreadBadge}>
+                    <Text style={styles.unreadCount}>…</Text>
+                  </View>
+                ) : item.unreadCount > 0 ? (
                   <View style={styles.unreadBadge}>
                     <Text style={styles.unreadCount}>{item.unreadCount > 9 ? '9+' : item.unreadCount}</Text>
                   </View>

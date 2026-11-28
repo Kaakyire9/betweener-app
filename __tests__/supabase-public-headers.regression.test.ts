@@ -114,6 +114,7 @@ test('storage upload keeps API key and user JWT in separate headers', () => {
     path.join(process.cwd(), 'lib/chat/transfer/chat-upload-transport.ts'),
     'utf8',
   );
-  assert.match(source, /authorization:\s*`Bearer \$\{request\.accessToken\}`/);
-  assert.match(source, /apikey:\s*request\.anonKey/);
+  assert.match(source, /request\.getAccessToken\?\.\(\) \?\? request\.accessToken/);
+  assert.match(source, /setHeader\('Authorization',\s*`Bearer \$\{accessToken\}`\)/);
+  assert.match(source, /setHeader\('apikey',\s*request\.anonKey\)/);
 });

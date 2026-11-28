@@ -1,6 +1,19 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-import { CHAT_SCHEMA_SQL, CHAT_SCHEMA_VERSION } from '@/lib/chat/local/chat-schema';
+import {
+  CHAT_HISTORICAL_RECOVERY_SCHEMA_SQL,
+  CHAT_MUTATION_GENERATION_SCHEMA_SQL,
+  CHAT_MUTATION_SCHEMA_SQL,
+  CHAT_RECOVERED_PROJECTION_SCHEMA_SQL,
+  CHAT_RECOVERY_LIVE_SCHEMA_SQL,
+  CHAT_SCHEMA_SQL,
+  CHAT_SCHEMA_VERSION,
+} from '@/lib/chat/local/chat-schema';
+import { CHAT_OUTBOX_RECOVERY_SCHEMA_SQL } from '@/lib/chat/local/chat-outbox-recovery';
+import { CHAT_OUTBOX_SEQUENCE_SCHEMA_SQL } from '@/lib/chat/local/chat-outbox-sequence';
+import { CHAT_READ_OBSERVATION_SCHEMA_SQL } from '@/lib/chat/local/chat-read-observation-schema';
+import { CHAT_READ_PREFERENCE_SNAPSHOT_SCHEMA_SQL } from '@/lib/chat/local/chat-read-preference-snapshot-schema';
+import { CHAT_PRIVATE_UNREAD_SCHEMA_SQL } from '@/lib/chat/local/chat-private-unread-schema';
 import { captureException, captureMessage } from '@/lib/telemetry/sentry';
 
 const SCHEMA_VERSION_KEY = 'chat_schema_version';
@@ -165,6 +178,46 @@ async function runV9Migration(db: SQLiteDatabase): Promise<void> {
   });
 }
 
+async function runV10Migration(db: SQLiteDatabase): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await addColumnIfMissing(db, 'chat_messages', 'recipient_delivered_at', 'text null');
+    await addColumnIfMissing(db, 'chat_messages', 'recipient_read_at', 'text null');
+    await addColumnIfMissing(db, 'chat_threads', 'last_message_recipient_delivered_at', 'text null');
+    await addColumnIfMissing(db, 'chat_threads', 'last_message_recipient_read_at', 'text null');
+    await setChatSchemaVersion(db, 10);
+  });
+}
+
+async function runV11Migration(db: SQLiteDatabase): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await addColumnIfMissing(db, 'chat_messages', 'mutation_cursor', 'text null');
+    await db.execAsync(CHAT_MUTATION_SCHEMA_SQL);
+    await setChatSchemaVersion(db, 11);
+  });
+}
+
+async function runV12Migration(db: SQLiteDatabase): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await db.execAsync(CHAT_MUTATION_GENERATION_SCHEMA_SQL);
+    await setChatSchemaVersion(db, 12);
+  });
+}
+
+async function runV13Migration(db: SQLiteDatabase): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await db.execAsync(CHAT_HISTORICAL_RECOVERY_SCHEMA_SQL);
+    await setChatSchemaVersion(db, 13);
+  });
+}
+
+async function runV14Migration(db: SQLiteDatabase): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await db.execAsync(CHAT_RECOVERY_LIVE_SCHEMA_SQL);
+    await db.execAsync(CHAT_OUTBOX_RECOVERY_SCHEMA_SQL);
+    await setChatSchemaVersion(db, 14);
+  });
+}
+
 export async function runChatMigrations(db: SQLiteDatabase): Promise<void> {
   try {
     const currentVersion = await getChatSchemaVersion(db);
@@ -201,6 +254,79 @@ export async function runChatMigrations(db: SQLiteDatabase): Promise<void> {
     }
     if (currentVersion < 9) {
       await runV9Migration(db);
+    }
+    if (currentVersion < 10) {
+      await runV10Migration(db);
+    }
+    if (currentVersion < 11) {
+      await runV11Migration(db);
+    }
+    if (currentVersion < 12) {
+      await runV12Migration(db);
+    }
+    if (currentVersion < 13) {
+      await runV13Migration(db);
+    }
+    if (currentVersion < 14) {
+      await runV14Migration(db);
+    }
+    if (currentVersion < 15) {
+      await db.withTransactionAsync(async () => {
+        await db.execAsync(CHAT_RECOVERED_PROJECTION_SCHEMA_SQL);
+        await setChatSchemaVersion(db, 15);
+      });
+    }
+    if (currentVersion < 16) {
+      await db.withTransactionAsync(async () => {
+        await db.execAsync(CHAT_READ_OBSERVATION_SCHEMA_SQL);
+        await setChatSchemaVersion(db, 16);
+      });
+    }
+    if (currentVersion < 17) {
+      await db.withTransactionAsync(async () => {
+        await db.execAsync(CHAT_READ_OBSERVATION_SCHEMA_SQL);
+        await addColumnIfMissing(db, 'chat_qualified_read_observations', 'state', "text not null default 'pending'");
+        await addColumnIfMissing(db, 'chat_qualified_read_observations', 'observed_online',
+          'integer null check (observed_online is null or observed_online in (0, 1))');
+        await db.execAsync(CHAT_OUTBOX_SEQUENCE_SCHEMA_SQL);
+        await setChatSchemaVersion(db, 17);
+      });
+    }
+    if (currentVersion < 18) {
+      await db.withTransactionAsync(async () => {
+        await db.execAsync(CHAT_READ_PREFERENCE_SNAPSHOT_SCHEMA_SQL);
+        await addColumnIfMissing(db, 'chat_qualified_read_observations', 'observed_preference_revision', 'text null');
+        await setChatSchemaVersion(db, 18);
+      });
+    }
+    if (currentVersion < 19) {
+      await db.withTransactionAsync(async () => {
+        await addColumnIfMissing(db, 'chat_qualified_read_observations', 'public_state', "text not null default 'pending'");
+        await addColumnIfMissing(db, 'chat_qualified_read_observations', 'public_attempts', 'integer not null default 0');
+        await addColumnIfMissing(db, 'chat_qualified_read_observations', 'public_next_attempt_at', 'integer not null default 0');
+        await db.execAsync(`create index if not exists idx_chat_public_read_due on chat_qualified_read_observations
+          (owner_user_id, generation_id, target_id, public_state, public_next_attempt_at, qualified_at)`);
+        await setChatSchemaVersion(db, 19);
+      });
+    }
+    if (currentVersion < 20) {
+      await db.withTransactionAsync(async () => {
+        await db.execAsync(CHAT_PRIVATE_UNREAD_SCHEMA_SQL);
+        await setChatSchemaVersion(db, 20);
+      });
+    }
+    if (currentVersion < 21) {
+      await db.withTransactionAsync(async () => {
+        await addColumnIfMissing(db, 'chat_read_preference_snapshots', 'desired_enabled',
+          'integer null check (desired_enabled is null or desired_enabled in (0, 1))');
+        await setChatSchemaVersion(db, 21);
+      });
+    }
+    if (currentVersion < 22) {
+      await db.withTransactionAsync(async () => {
+        await addColumnIfMissing(db, 'chat_read_preference_snapshots', 'opt_in_base_revision', 'text null');
+        await setChatSchemaVersion(db, 22);
+      });
     }
 
     captureMessage('chat_db_migration_succeeded', {

@@ -1,9 +1,9 @@
 import type { ChatMessageRow } from '@/lib/chat/local/chat-schema';
+import { CHAT_HISTORY_TIME_SQL } from '@/lib/chat/local/chat-schema';
 import { parseChatExpressionMediaKind } from '@/lib/chat/expressions/chat-expression-presentation';
 import { getChatMessagePreviewText } from '@/lib/message-preview';
-import { getChatDb } from '@/lib/storage/sqlite';
-
-type ChatDb = Awaited<ReturnType<typeof getChatDb>>;
+import type { ChatSQLiteDatabase as ChatDb } from '@/lib/storage/sqlite';
+import { CHAT_THREAD_RECEIPT_UPSERT_CLAUSE } from '@/lib/chat/local/chat-repository-mappers';
 const nowIso = () => new Date().toISOString();
 
 type ChatThreadSummaryMessage = Pick<
@@ -19,6 +19,8 @@ type ChatThreadSummaryMessage = Pick<
   | 'created_at'
   | 'remote_updated_at'
   | 'local_updated_at'
+  | 'recipient_delivered_at'
+  | 'recipient_read_at'
 >;
 
 const getStoredMediaKind = (metadataJson: string | null) => {
@@ -43,18 +45,19 @@ const getThreadMessagePreview = (message: ChatThreadSummaryMessage) => {
   );
 };
 export const refreshThreadSummaryFromMessages = async (
-  db: Awaited<ReturnType<typeof getChatDb>>,
+  db: ChatDb,
   ownerUserId: string,
   threadId: string,
 ) => {
   const latest = await db.getFirstAsync<ChatThreadSummaryMessage>(
     `
-      select id, body, sender_user_id, message_type, status, is_view_once, metadata_json, edited_at, created_at, remote_updated_at, local_updated_at
+      select id, body, sender_user_id, message_type, status, is_view_once, metadata_json, edited_at, created_at, remote_updated_at, local_updated_at,
+             recipient_delivered_at, recipient_read_at
       from chat_messages
       where owner_user_id = ?
         and thread_id = ?
         and status <> 'deleted'
-      order by created_at desc, local_updated_at desc
+      order by (${CHAT_HISTORY_TIME_SQL}) desc, id desc
       limit 1
     `,
     ownerUserId,
@@ -83,6 +86,8 @@ export const refreshThreadSummaryFromMessages = async (
             last_message_preview = '',
             last_message_sender_id = null,
             last_message_status = null,
+            last_message_recipient_delivered_at = null,
+            last_message_recipient_read_at = null,
             last_message_media_kind = null,
             last_message_edited_at = null,
             last_message_reaction_emoji = null,
@@ -118,9 +123,9 @@ export const refreshThreadSummaryFromMessages = async (
         last_message_reaction_target_type, last_activity_kind, last_activity_message_id,
         last_activity_preview, last_activity_at, last_message_at, unread_count,
         is_muted, is_pinned, is_archived, local_status, remote_updated_at,
-        local_updated_at, created_at
+        local_updated_at, created_at, last_message_recipient_delivered_at, last_message_recipient_read_at
       )
-      values (?, ?, ?, null, null, null, 0, null, null, null, 'direct', ?, ?, ?, ?, ?, ?, null, null, null, null, null, null, null, null, ?, ?, 0, 0, 0, 'active', ?, ?, ?)
+      values (?, ?, ?, null, null, null, 0, null, null, null, 'direct', ?, ?, ?, ?, ?, ?, null, null, null, null, null, null, null, null, ?, ?, 0, 0, 0, 'active', ?, ?, ?, ?, ?)
       on conflict(owner_user_id, id) do update set
         last_message_id = excluded.last_message_id,
         last_message_preview = excluded.last_message_preview,
@@ -167,7 +172,8 @@ export const refreshThreadSummaryFromMessages = async (
         last_message_at = excluded.last_message_at,
         unread_count = excluded.unread_count,
         remote_updated_at = coalesce(excluded.remote_updated_at, chat_threads.remote_updated_at),
-        local_updated_at = excluded.local_updated_at
+        local_updated_at = excluded.local_updated_at,
+        ${CHAT_THREAD_RECEIPT_UPSERT_CLAUSE}
     `,
     threadId,
     ownerUserId,
@@ -183,6 +189,8 @@ export const refreshThreadSummaryFromMessages = async (
     latest.remote_updated_at,
     now,
     latest.created_at,
+    latest.recipient_delivered_at ?? null,
+    latest.recipient_read_at ?? null,
   );
 };
 
@@ -193,12 +201,13 @@ export const refreshThreadSummaryFromMessagesSync = (
 ) => {
   const latest = db.getFirstSync<ChatThreadSummaryMessage>(
     `
-      select id, body, sender_user_id, message_type, status, is_view_once, metadata_json, edited_at, created_at, remote_updated_at, local_updated_at
+      select id, body, sender_user_id, message_type, status, is_view_once, metadata_json, edited_at, created_at, remote_updated_at, local_updated_at,
+             recipient_delivered_at, recipient_read_at
       from chat_messages
       where owner_user_id = ?
         and thread_id = ?
         and status <> 'deleted'
-      order by created_at desc, local_updated_at desc
+      order by (${CHAT_HISTORY_TIME_SQL}) desc, id desc
       limit 1
     `,
     ownerUserId,
@@ -226,6 +235,8 @@ export const refreshThreadSummaryFromMessagesSync = (
             last_message_preview = '',
             last_message_sender_id = null,
             last_message_status = null,
+            last_message_recipient_delivered_at = null,
+            last_message_recipient_read_at = null,
             last_message_media_kind = null,
             last_message_edited_at = null,
             last_message_reaction_emoji = null,
@@ -261,9 +272,9 @@ export const refreshThreadSummaryFromMessagesSync = (
         last_message_reaction_target_type, last_activity_kind, last_activity_message_id,
         last_activity_preview, last_activity_at, last_message_at, unread_count,
         is_muted, is_pinned, is_archived, local_status, remote_updated_at,
-        local_updated_at, created_at
+        local_updated_at, created_at, last_message_recipient_delivered_at, last_message_recipient_read_at
       )
-      values (?, ?, ?, null, null, null, 0, null, null, null, 'direct', ?, ?, ?, ?, ?, ?, null, null, null, null, null, null, null, null, ?, ?, 0, 0, 0, 'active', ?, ?, ?)
+      values (?, ?, ?, null, null, null, 0, null, null, null, 'direct', ?, ?, ?, ?, ?, ?, null, null, null, null, null, null, null, null, ?, ?, 0, 0, 0, 'active', ?, ?, ?, ?, ?)
       on conflict(owner_user_id, id) do update set
         last_message_id = excluded.last_message_id,
         last_message_preview = excluded.last_message_preview,
@@ -310,7 +321,8 @@ export const refreshThreadSummaryFromMessagesSync = (
         last_message_at = excluded.last_message_at,
         unread_count = excluded.unread_count,
         remote_updated_at = coalesce(excluded.remote_updated_at, chat_threads.remote_updated_at),
-        local_updated_at = excluded.local_updated_at
+        local_updated_at = excluded.local_updated_at,
+        ${CHAT_THREAD_RECEIPT_UPSERT_CLAUSE}
     `,
     threadId,
     ownerUserId,
@@ -326,5 +338,7 @@ export const refreshThreadSummaryFromMessagesSync = (
     latest.remote_updated_at,
     now,
     latest.created_at,
+    latest.recipient_delivered_at ?? null,
+    latest.recipient_read_at ?? null,
   );
 };

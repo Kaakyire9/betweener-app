@@ -5,8 +5,9 @@ export const upsertPeerVisibilityPref = async (
   userId: string,
   peerUserId: string,
   next: { archived: boolean; hidden: boolean },
+  client = supabase,
 ) => {
-  return supabase
+  return client
     .from('peer_visibility_prefs')
     .upsert(
       {

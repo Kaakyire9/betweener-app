@@ -2,6 +2,7 @@ import type {
   ChatExpressionMediaKind,
   ChatProviderMediaReference,
 } from '@/lib/chat/expressions/chat-gif-provider';
+import type { CanonicalReceipt } from '@/lib/chat/canonical-receipts';
 
 export type DatePlanStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'countered';
 export type DatePlanResponseKind = 'initial' | 'counter_time' | 'counter_place' | 'counter_both';
@@ -64,7 +65,10 @@ export type MessageType = {
   /** Durable provider identity. It intentionally never contains provider media URLs. */
   providerMedia?: ChatProviderMediaReference | null;
   reactions: { userId: string; emoji: string; }[];
+  authoritativeReactions?: boolean;
+  serverCreatedAt?: string;
   status?: 'queued' | 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
+  canonicalReceipt?: CanonicalReceipt;
   sendErrorCode?: string | null;
   readAt?: Date;
   deletedForAll?: boolean;

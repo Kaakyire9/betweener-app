@@ -1,10 +1,13 @@
 import type { MessageType } from "@/components/chat/types";
 import type { ChatMessageRow } from "@/lib/chat/local/chat-db";
 import {
+  isStaleCanonicalChatProjection,
+  mergeCanonicalChatProjections,
   preserveUnchangedMessageReferences,
   removeSupersededOptimisticMessages,
 } from "@/lib/chat/message-list-reconciliation";
 import { mergeMessageWithMonotonicReceipt } from "@/lib/chat/message-state";
+import { compareChatHistoryItems } from '@/lib/chat/sync/chat-history-cursor';
 import {
   buildChatThreadLocalRevision,
   getChatMessageRowRevisionKey,
@@ -13,27 +16,32 @@ import { useMemo } from "react";
 
 type UseChatThreadLocalStateArgs = {
   rows: ChatMessageRow[];
+  ownerUserId?: string | null;
+  threadId?: string | null;
   hasLoadedLocal: boolean;
   pageSize: number;
   currentMessages: MessageType[];
   mapRow: (row: ChatMessageRow) => MessageType;
   mergeOfflineMediaIntoMessage: (nextMessage: MessageType, previous?: MessageType | null) => MessageType;
   linkReplies: (messages: MessageType[]) => MessageType[];
-  reconcileDeliveredFallback: (messages: MessageType[]) => MessageType[];
   getMessageRevisionKey: (message: MessageType) => string;
 };
 
 export const buildChatThreadLocalState = ({
-  rows,
+  rows: observedRows,
+  ownerUserId,
+  threadId,
   hasLoadedLocal,
   pageSize,
   currentMessages,
   mapRow,
   mergeOfflineMediaIntoMessage,
   linkReplies,
-  reconcileDeliveredFallback,
   getMessageRevisionKey,
 }: UseChatThreadLocalStateArgs) => {
+  const rows = ownerUserId && threadId
+    ? observedRows.filter((row) => row.owner_user_id === ownerUserId && row.thread_id === threadId)
+    : [];
   if (!hasLoadedLocal || rows.length === 0) {
     return {
       mergedMessages: null as MessageType[] | null,
@@ -48,13 +56,20 @@ export const buildChatThreadLocalState = ({
   const localIds = new Set(localMessages.map((message) => message.id));
 
   const mergedLocal = localMessages.map((message) => {
-    const previous = previousById.get(message.id);
+    const existing = previousById.get(message.id);
+    const previous = existing?.senderId === message.senderId ? existing : undefined;
+    if (previous && isStaleCanonicalChatProjection(previous, message)) {
+      return mergeCanonicalChatProjections(previous, message, ownerUserId);
+    }
+    if (message.deletedForAll) return message;
     const withOfflineMedia = mergeOfflineMediaIntoMessage(message, previous);
     if (!previous) return withOfflineMedia;
-    const withReceipt = mergeMessageWithMonotonicReceipt(previous, withOfflineMedia);
+    const withReceipt = mergeMessageWithMonotonicReceipt(previous, withOfflineMedia, ownerUserId);
     return {
       ...withReceipt,
-      reactions: previous.reactions?.length ? previous.reactions : withReceipt.reactions,
+      reactions: withReceipt.authoritativeReactions
+        ? withReceipt.reactions
+        : previous.reactions?.length ? previous.reactions : withReceipt.reactions,
       replyTo: previous.replyTo,
       offlineImageUri: withReceipt.offlineImageUri ?? previous.offlineImageUri,
       offlineVideoUri: withReceipt.offlineVideoUri ?? previous.offlineVideoUri,
@@ -69,11 +84,9 @@ export const buildChatThreadLocalState = ({
   });
 
   const preserved = currentMessages.filter((message) => !localIds.has(message.id));
-  const mergedMessages = reconcileDeliveredFallback(
-    linkReplies(
-      [...removeSupersededOptimisticMessages([...mergedLocal, ...preserved])]
-        .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime()),
-    ),
+  const mergedMessages = linkReplies(
+    [...removeSupersededOptimisticMessages([...mergedLocal, ...preserved])]
+      .sort(compareChatHistoryItems),
   );
 
   const reconciledMessages = preserveUnchangedMessageReferences(
@@ -110,8 +123,9 @@ export const useChatThreadLocalState = (args: UseChatThreadLocalStateArgs) => {
     args.linkReplies,
     args.mapRow,
     args.mergeOfflineMediaIntoMessage,
+    args.ownerUserId,
     args.pageSize,
-    args.reconcileDeliveredFallback,
     args.rows,
+    args.threadId,
   ]);
 };

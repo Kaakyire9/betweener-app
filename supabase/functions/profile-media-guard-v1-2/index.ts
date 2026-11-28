@@ -12,6 +12,8 @@ import {
 } from '../_shared/profile-media-policy-v1-2.ts';
 import { assessMediaExtractedText } from '../_shared/media-extracted-text-policy.ts';
 import { decodeQrPayloads } from '../_shared/qr-decoder.ts';
+import { createChatMaintenanceFence } from '../_shared/chat-maintenance-route-gate.ts';
+import { createChatMaintenanceStorage } from '../_shared/chat-maintenance-storage.ts';
 import {
   publishCapturedBytes,
   type ImmutableMediaStore,
@@ -65,8 +67,8 @@ const sha256Hex = async (bytes: Uint8Array) => {
   return [...digest].map((value) => value.toString(16).padStart(2, '0')).join('');
 };
 
-const getPublicUrl = (admin, path: string) =>
-  admin.storage.from(APPROVED_BUCKET).getPublicUrl(path).data.publicUrl;
+const getPublicUrl = (storage, path: string) =>
+  storage.from(APPROVED_BUCKET).getPublicUrl(path).data.publicUrl;
 
 serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -104,6 +106,18 @@ serve(async (request) => {
     auth: { persistSession: false },
   });
   const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+  const assertMaintenance = createChatMaintenanceFence(supabaseUrl, admin);
+  const storage = createChatMaintenanceStorage(
+    supabaseUrl,
+    admin,
+    assertMaintenance,
+    'profile-media-guard-v1-2',
+  );
+  try {
+    await assertMaintenance();
+  } catch {
+    return json(503, { ok: false, code: 'PROFILE_MEDIA_SCAN_UNAVAILABLE', retryable: true });
+  }
   const { data: userData, error: userError } = await auth.auth.getUser();
   const user = userData.user;
   if (userError || !user) return json(401, { ok: false, code: 'UNAUTHENTICATED' });
@@ -164,9 +178,9 @@ serve(async (request) => {
 
   const cleanup = async (removeStaging: boolean) => {
     await Promise.all([
-      quarantinePaths.length ? admin.storage.from(QUARANTINE_BUCKET).remove(quarantinePaths) : null,
+      quarantinePaths.length ? storage.from(QUARANTINE_BUCKET).remove(quarantinePaths) : null,
       removeStaging && stagedPaths.length
-        ? admin.storage.from(STAGING_BUCKET).remove(stagedPaths)
+        ? storage.from(STAGING_BUCKET).remove(stagedPaths)
         : null,
     ]);
   };
@@ -174,7 +188,7 @@ serve(async (request) => {
   try {
     for (const path of stagedPaths) {
       const downloadStartedAt = Date.now();
-      const { data, error } = await admin.storage.from(STAGING_BUCKET).download(path);
+      const { data, error } = await storage.from(STAGING_BUCKET).download(path);
       if (error || !data) throw new Error('PROFILE_MEDIA_STAGING_DOWNLOAD_FAILED');
       const bytes = new Uint8Array(await data.arrayBuffer());
       timingsMs.image_download += Date.now() - downloadStartedAt;
@@ -199,7 +213,7 @@ serve(async (request) => {
       }
       if (hashMatch.matched === true) {
         const evidencePath = `child-safety-hold/${user.id}/${clientRequestId}-${sha256}.${media.extension}`;
-        const { error: evidenceUploadError } = await admin.storage.from(QUARANTINE_BUCKET)
+        const { error: evidenceUploadError } = await storage.from(QUARANTINE_BUCKET)
           .upload(evidencePath, bytes, { contentType: media.mime, upsert: false });
         if (evidenceUploadError) {
           await cleanup(true);
@@ -232,7 +246,7 @@ serve(async (request) => {
           },
         );
         if (evidenceRecordError) {
-          await admin.storage.from(QUARANTINE_BUCKET).remove([evidencePath]);
+          await storage.from(QUARANTINE_BUCKET).remove([evidencePath]);
           await cleanup(true);
           return json(503, { ok: false, code: 'PROFILE_MEDIA_SCAN_UNAVAILABLE', retryable: true });
         }
@@ -257,7 +271,7 @@ serve(async (request) => {
             metadata: { contract_version: CONTRACT_VERSION },
           }, { onConflict: 'user_id,client_request_id,slot,item_index' });
         }
-        if (stagedPaths.length) await admin.storage.from(STAGING_BUCKET).remove(stagedPaths);
+        if (stagedPaths.length) await storage.from(STAGING_BUCKET).remove(stagedPaths);
         return json(422, withTimings({
           ok: false,
           code: 'PROFILE_MEDIA_REPLACE_REQUIRED',
@@ -266,11 +280,11 @@ serve(async (request) => {
       }
       const quarantineStartedAt = Date.now();
       const quarantinePath = `${user.id}/${clientRequestId}-${sha256}.${media.extension}`;
-      const { error: uploadError } = await admin.storage.from(QUARANTINE_BUCKET)
+      const { error: uploadError } = await storage.from(QUARANTINE_BUCKET)
         .upload(quarantinePath, bytes, { contentType: media.mime, upsert: true });
       if (uploadError) throw new Error('PROFILE_MEDIA_QUARANTINE_FAILED');
       quarantinePaths.push(quarantinePath);
-      const { data: signed, error: signedError } = await admin.storage.from(QUARANTINE_BUCKET)
+      const { data: signed, error: signedError } = await storage.from(QUARANTINE_BUCKET)
         .createSignedUrl(quarantinePath, 300);
       if (signedError || !signed?.signedUrl) throw new Error('PROFILE_MEDIA_QUARANTINE_FAILED');
       prepared.set(path, {
@@ -321,7 +335,7 @@ serve(async (request) => {
         scanWidth = Math.max(1, Math.round(originalWidth * scale));
         scanHeight = Math.max(1, Math.round(originalHeight * scale));
         const derivativeStartedAt = Date.now();
-        const { data: derivative, error: derivativeError } = await admin.storage
+        const { data: derivative, error: derivativeError } = await storage
           .from(QUARANTINE_BUCKET)
           .createSignedUrl(media.quarantinePath, 300, {
             transform: {
@@ -525,24 +539,24 @@ serve(async (request) => {
     const published = new Map<string, string>();
     const publicationStore: ImmutableMediaStore = {
       read: async (bucket, path) => {
-        const { data, error } = await admin.storage.from(bucket).download(path);
+        const { data, error } = await storage.from(bucket).download(path);
         if (error || !data) throw error ?? new Error('PROFILE_MEDIA_PUBLISH_VERIFY_FAILED');
         return new Uint8Array(await data.arrayBuffer());
       },
       write: async (bucket, path, bytes, mime) => {
-        const { error } = await admin.storage.from(bucket)
+        const { error } = await storage.from(bucket)
           .upload(path, bytes, { contentType: mime, upsert: false });
         if (error) throw error;
       },
       remove: async (bucket, paths) => {
-        const { error } = await admin.storage.from(bucket).remove(paths);
+        const { error } = await storage.from(bucket).remove(paths);
         if (error) throw error;
       },
     };
     for (const [path, media] of prepared) {
       const publicationStartedAt = Date.now();
       const approvedPath = `${user.id}/${media.sha256}.${media.extension}`;
-      const approvedUrl = getPublicUrl(admin, approvedPath);
+      const approvedUrl = getPublicUrl(storage, approvedPath);
       const { data: existingProvenance, error: provenanceReadError } = await admin
         .from('approved_profile_media_objects')
         .select('object_path')
@@ -628,7 +642,7 @@ serve(async (request) => {
         .delete().in('object_path', [...new Set(provenancePathsToRollback)]);
     }
     if (!profileMediaApplied && publishedPathsToRollback.length) {
-      await admin.storage.from(APPROVED_BUCKET).remove([...new Set(publishedPathsToRollback)]);
+      await storage.from(APPROVED_BUCKET).remove([...new Set(publishedPathsToRollback)]);
     }
     await cleanup(true);
     console.error('[profile-media-guard-v1-2]', error);

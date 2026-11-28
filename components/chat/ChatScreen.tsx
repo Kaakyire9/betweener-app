@@ -4,6 +4,8 @@ import { ChatBackground } from '@/components/chat/ChatBackground';
 import ChatComposer from "@/components/chat/ChatComposer";
 import ChatExpressionTray from '@/components/chat/ChatExpressionTray';
 import ChatMediaSafetyNotice from '@/components/chat/ChatMediaSafetyNotice';
+import ChatRecoveredMediaRejection from '@/components/chat/ChatRecoveredMediaRejection';
+import { RecoveredChatThread } from '@/components/chat/RecoveredChatProjection';
 import { ChatMessageList } from "@/components/chat/ChatMessageList";
 import { ChatThreadView } from "@/components/chat/ChatThreadView";
 import { createChatScreenStyles } from '@/components/chat/styles/chat-screen.styles';
@@ -13,6 +15,7 @@ import { ChatVideoViewer } from "@/components/chat/media/ChatVideoViewer";
 import { ChatDocumentViewer } from '@/components/chat/media/ChatDocumentViewer';
 import { ChatImmersiveVideoViewer } from '@/components/chat/media/ChatImmersiveVideoViewer';
 import { ChatImageViewer } from '@/components/chat/media/ChatImageViewer';
+import { ChatRecoveryStatus } from '@/components/chat/ChatRecoveryStatus';
 import { ChatAlbumCaptionEditor } from '@/components/chat/media/ChatAlbumCaptionEditor';
 import { ChatLocationPicker } from '@/components/chat/location/ChatLocationPicker';
 import { ChatLocationViewer } from '@/components/chat/location/ChatLocationViewer';
@@ -34,28 +37,24 @@ import {
   CHAT_PREFS_STORAGE_KEY,
   CHAT_SAFETY_SEEN_KEY,
   CONCIERGE_SERVICE_OPTIONS,
-  DATE_PLAN_TEXT_PREFIX,
   DEFAULT_VOICE_WAVEFORM,
-  DOCUMENT_TEXT_PREFIX,
   FALLBACK_BETWEENER_DATE_PICKS,
   GOOGLE_MAPS_WEB_API_KEY,
   HEADER_HINT_STORAGE_KEY,
   LEGACY_MESSAGE_SELECT_FIELDS,
   LOCAL_CHAT_OPERATION_TIMEOUT_MS,
-  LOCATION_LIVE_PREFIX,
-  LOCATION_TEXT_PREFIX,
   MESSAGE_SELECT_FIELDS,
   PAGE_SIZE,
   PICKER_MEDIA_TYPES_ALL,
   REPORT_REASONS,
-  VIDEO_TEXT_PREFIX,
 } from '@/constants/chat';
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useMoments } from "@/hooks/useMoments";
 import { useAuth } from "@/lib/auth-context";
+import { getApplicationChatSession } from "@/lib/auth/application-chat-owner";
+import { capturePrivateMediaOwner, type PrivateMediaOwner } from '@/lib/offline/private-media-cache';
 import {
   clearActiveChatThread,
-  markChatThreadOptimisticallyRead,
   setActiveChatThread,
 } from "@/lib/chat/active-thread";
 import { ChatThreadActionsService } from "@/lib/chat/chat-thread-actions-service";
@@ -71,7 +70,6 @@ import {
   buildLocationMessageText,
   buildMapsLink,
   getStaticMapUrl,
-  parseLocationMessage,
   type PlaceResult,
   type PlaceSuggestion,
 } from '@/lib/chat/location/chat-location-payload';
@@ -94,11 +92,11 @@ import {
   removeChatAttachmentPreview,
 } from "@/lib/chat/attachments/chat-attachment-preview";
 import {
+  CHAT_MEDIA_OUTCOME_UNRESOLVED,
   getChatAttachmentFailurePresentation,
   isChatMediaModerationRejection,
 } from '@/lib/chat/attachments/chat-attachment-error';
 import {
-  publishChatMediaRejectionNotice,
   subscribeChatMediaRejectionNotices,
   type ChatMediaRejectionNotice,
 } from '@/lib/chat/moderation/chat-media-rejection-notice';
@@ -112,12 +110,10 @@ import {
   getViewOnceUploadErrorMessage,
 } from "@/lib/chat/attachments/view-once-attachment";
 import { prepareDurableViewOnceAttachment } from "@/lib/chat/attachments/view-once-send-service";
-import { moderateEncryptAndSendViewOnceImage } from "@/lib/chat/attachments/view-once-pre-encryption-service";
 import { prepareChatVideo } from "@/lib/chat/video-preparation";
 import {
   getMessageMediaItems,
   getStableChatImageFrame,
-  normalizeChatMediaItems,
 } from "@/lib/chat/media-album";
 import { mapChatAlbumItemsBounded } from '@/lib/chat/album/chat-media-album';
 import { selectChatImageGalleryItem } from '@/lib/chat/media/chat-image-gallery';
@@ -129,18 +125,29 @@ import {
 } from '@/lib/chat/expressions/chat-expression-catalog';
 import {
   buildChatProviderMediaReference,
-  parseChatProviderMediaReference,
   type ChatProviderExpressionSelection,
 } from '@/lib/chat/expressions/chat-gif-provider';
 import {
   getChatExpressionFrame,
-  parseChatExpressionMediaKind,
 } from '@/lib/chat/expressions/chat-expression-presentation';
 import {
   prepareChatImageForSend,
   type ChatImageSendQuality,
 } from '@/lib/chat/media/chat-image-preparation';
-import { acknowledgeIncomingMessagesDelivered } from "@/lib/chat/delivery-receipts";
+import {
+  classifyChatReceiptError,
+  isCanonicalReceiptMessageId,
+  isVisibleReadReceiptCandidate,
+  selectWithCanonicalReceipts,
+} from "@/lib/chat/delivery-receipts";
+import { ChatVisibleReadRetryQueue } from '@/lib/chat/read-state/chat-visible-read-retry';
+import { captureReadPreferenceBeforeDwell, persistQualifiedReadObservation } from '@/lib/chat/read-state/persist-qualified-read-observation';
+import { wakePrivateSeenReplay } from '@/lib/chat/read-state/private-seen-replay';
+import { wakePublicReadReplay } from '@/lib/chat/read-state/public-read-replay';
+import {
+  getCanonicalOutgoingReceiptStatus,
+  getCanonicalReceipt,
+} from "@/lib/chat/canonical-receipts";
 import { useChatMessages } from "@/lib/chat/hooks/use-chat-messages";
 import { useChatThreadBrowseUi } from "@/lib/chat/hooks/use-chat-thread-browse-ui";
 import { useChatThreadMessageUi } from "@/lib/chat/hooks/use-chat-thread-message-ui";
@@ -148,9 +155,17 @@ import { useChatThreadScreenUi } from "@/lib/chat/hooks/use-chat-thread-screen-u
 import { useChatThreadStateSync } from "@/lib/chat/hooks/use-chat-thread-state-sync";
 import { useChatThreadLocalState } from "@/lib/chat/hooks/use-chat-thread-local-state";
 import { useChatThreadController } from "@/lib/chat/hooks/use-chat-thread-controller";
+import { useChatRecoveryAdmission } from '@/lib/chat/hooks/use-chat-recovery-admission';
+import { captureOrdinaryChatRealtimeScope } from '@/lib/chat/sync/chat-realtime-admission';
+import { getChatGenerationAdmission, getRecoveredChatGeneration } from '@/lib/chat/sync/chat-generation-admission';
 import { useChatMediaAccess } from "@/lib/chat/hooks/use-chat-media-access";
 import { useChatAlbumActions } from '@/lib/chat/hooks/use-chat-album-actions';
-import { ChatRepository, type ChatMessageRow } from "@/lib/chat/local/chat-db";
+import { ChatRepository } from "@/lib/chat/local/chat-db";
+import {
+  beginMediaPreparation, beginMediaReservationInsertion, isMediaPreparationActive,
+  isMediaReservationEnabled, isMediaReservationInserting,
+  type ChatMediaReservationScope,
+} from '@/lib/chat/local/chat-media-reservation';
 import { ChatThreadRemoteService } from "@/lib/chat/chat-thread-remote-service";
 import { mergeViewOnceStatus } from '@/lib/chat/view-once-status';
 import {
@@ -164,17 +179,14 @@ import {
 } from "@/lib/chat/message-actions";
 import {
   appendMessage,
-  applySyncedOutgoingReceiptState,
-  markAllOutgoingMessagesDelivered,
-  markIncomingMessageRead,
-  markOutgoingMessageDelivered,
   mergeMessageWithMonotonicReceipt,
-  reconcileMessageWithServer,
-  transitionMessageLifecycle,
   transitionMessageLifecycleRecord,
 } from "@/lib/chat/message-state";
 import {
+  dedupeChatThreadMessages,
   getChatMessageRevisionKey,
+  getOptimisticChatClientId,
+  mergeCanonicalChatProjections,
   preserveUnchangedMessageReferences,
 } from "@/lib/chat/message-list-reconciliation";
 import { reconcileFetchedThreadRows } from "@/lib/chat/loading/thread-fetch-reconciler";
@@ -184,31 +196,24 @@ import {
   mergeOfflineMediaIntoMessage,
 } from '@/lib/chat/loading/chat-thread-local-merge';
 import {
-  buildRetryFailedTextPayload,
+  isTextOutboxMessage,
   CHAT_READ_RECEIPT_DELAY_MS,
   createDatePlanDraftFromInvite,
   type DatePlannerMode,
-  markLoadedIncomingMessagesRead,
   resolveDatePlanResponseKind,
-  shouldScheduleMessageRead,
 } from "@/lib/chat/thread-behavior";
 import { ChatOutboxService } from "@/lib/chat/outbox/chat-outbox-service";
+import { CHAT_GUARDED_RECONCILE_ONLY } from '@/lib/chat/outbox/chat-guarded-status';
+import { beginChatGenerationProbe, beginChatOutboxDispatch, type ChatOutboxDispatch } from '@/lib/chat/outbox/chat-outbox-dispatch';
 import {
   buildVoiceOutboxRow,
-  flushLocalTextOutbox,
-  markLocalTextOutboxStatus,
-  persistLocalTextOutboxState,
+  enqueueLocalTextMessage,
 } from '@/lib/chat/outbox/chat-outbox-drafts';
 import {
   chronologicalIndexToListIndex,
   getChronologicalListDistanceToBottom,
 } from '@/lib/chat/message-list-order';
 import { resolveChatVoiceRecordingMetadata } from "@/lib/chat/attachments/chat-voice-recording";
-import {
-  ChatThreadReadCoordinator,
-  getLatestIncomingMessageTimestamp,
-} from "@/lib/chat/read-state/chat-thread-read-coordinator";
-import { ChatReadReceiptBatcher } from "@/lib/chat/read-state/chat-read-receipt-batcher";
 import { processThreadRealtimeMessage } from "@/lib/chat/realtime/thread-realtime-message-processor";
 import {
   createTextRetryPlan,
@@ -232,10 +237,6 @@ import {
 import {
   buildStickerPayload,
   type ChatStickerDefinition,
-  parseStickerFallback,
-  parseStickerPayload,
-  STICKER_COLORS,
-  STICKER_TEXT_PREFIX,
 } from "@/lib/chat-stickers";
 import {
   THREAD_ACTIVITY_LEASE_MS,
@@ -250,8 +251,12 @@ import { flushThreadOutboxAndRefresh, startThreadSyncCoordinator } from "@/lib/c
 import { fetchRemoteSystemMessages, fetchRemoteThreadMessages } from "@/lib/chat/sync/chat-sync-service";
 import { resolveChatImageViewerUri } from "@/lib/chat/media-uri";
 import type { ChatMediaAccessFailure } from "@/lib/chat/media/chat-media-access";
-import { getLegacyChatMediaStoragePath } from "@/lib/chat/media/chat-media-storage-paths";
-import { encryptMediaBytes, getOrCreateDeviceKeypair } from "@/lib/e2ee";
+import { mapCanonicalChatMessage } from "@/lib/chat/sync/chat-canonical-message";
+import { compareChatHistoryItems, getChatHistoryCursor, isChatCanonicalId, type ChatHistoryCursor } from "@/lib/chat/sync/chat-history-cursor";
+import {
+  hasOrderedChatMutationFeed, recordPrivateChatSeen, subscribeChatMutationProjection, wakeOwnerChatMutationSync,
+} from "@/lib/chat/sync/chat-owner-mutation-sync";
+import { ENCRYPTED_MEDIA_OVERHEAD_BYTES, encryptMediaBytes, getOrCreateDeviceKeypair } from "@/lib/e2ee";
 import { decideIntentRequestOfflineSafe } from "@/lib/intents/offline-actions";
 import { computeConversationSignalLabel, computeFirstReplyHours, computeInterestOverlapRatio } from "@/lib/match/match-score";
 import { isLikelyNetworkError } from "@/lib/network";
@@ -264,7 +269,6 @@ import { fetchViewedMomentIds } from "@/lib/moments-views";
 import {
   cacheOfflineImage,
   getOfflineImageUri,
-  persistOfflineImageCopy,
   peekOfflineImageUri,
   rememberOfflineImageUri,
   removeOfflineImage,
@@ -275,7 +279,6 @@ import {
 } from "@/lib/offline/attachment-file-store";
 import {
   buildChatPeerStoreKey,
-  patchChatConversationReadSnapshot,
   buildChatThreadStoreKey,
   migrateLegacyChatThreadSnapshot,
   peekOfflineSnapshot,
@@ -328,7 +331,7 @@ import * as WebBrowser from "expo-web-browser";
 import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Location from "expo-location";
-import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import type { FlashListRef } from "@shopify/flash-list";
 import type { ComponentProps } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -394,6 +397,9 @@ type PreparingMediaBubble = {
   mediaGroupId: string | null;
 };
 
+const isGuardedPendingMessage = (message: MessageType) =>
+  message.id.startsWith('temp-') && !message.isViewOnce && isTextOutboxMessage(message);
+
 const getReportEvidencePreview = (message?: MessageType | null) => {
   if (!message) return null;
   if (message.deletedForAll) return 'Deleted message';
@@ -438,23 +444,7 @@ type ReactionRow = {
   created_at?: string | null;
 };
 
-// Quick reactions
-
-const dedupeMessagesById = (items: MessageType[]) => {
-  if (items.length <= 1) return items;
-  const seen = new Set<string>();
-  const deduped: MessageType[] = [];
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const item = items[index];
-    const idKey = `id:${item.id}`;
-    const clientKey = item.clientMessageId ? `client:${item.clientMessageId}` : null;
-    if (seen.has(idKey) || (clientKey && seen.has(clientKey))) continue;
-    seen.add(idKey);
-    if (clientKey) seen.add(clientKey);
-    deduped.unshift(item);
-  }
-  return deduped;
-};
+const EMPTY_THREAD_MESSAGES: MessageType[] = [];
 
 type MessageRenderMeta = {
   isMyMessage: boolean;
@@ -476,9 +466,26 @@ type MessageRenderMeta = {
 
 
 
-export default function ConversationScreen() {
+// SQLite owns local outgoing state. Older snapshots can contain provisional
+// bubbles or an interrupted enqueue from before the atomic write existed.
+const canonicalThreadSnapshot = <T extends Pick<MessageType, 'id' | 'status'>,>(messages: T[]) =>
+  messages.filter((message) => typeof message.id === 'string' && !message.id.startsWith('temp-') &&
+    message.status !== 'queued' && message.status !== 'sending' && message.status !== 'failed');
+
+export default function ChatScreen() {
+  const { user } = useAuth();
+  return <ConversationScreen key={user?.id ?? 'signed-out'} />;
+}
+
+function ConversationScreen() {
   const insets = useSafeAreaInsets();
-  const { user, profile } = useAuth();
+  const { user: signedInUser, profile: signedInProfile } = useAuth();
+  const admission = useChatRecoveryAdmission(signedInUser?.id);
+  const usesLegacyChatProjection = admission.permitted && admission.phase === 'NORMAL';
+  // Keep the composer mounted across a hold. Withhold the Chat owner and peer
+  // from the legacy data hooks during a hold and after recovered promotion.
+  const user = usesLegacyChatProjection ? signedInUser : null;
+  const profile = usesLegacyChatProjection ? signedInProfile : null;
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme ?? 'light'];
   const isDark = (colorScheme ?? 'light') === 'dark';
@@ -542,6 +549,7 @@ export default function ConversationScreen() {
   }, [routeId, routePeerProfileId, routePeerUserId, routeRequiresProfileResolution]);
 
   useEffect(() => {
+    if (!user?.id) return;
     if (routePeerUserId) return;
     if (!routeId) return;
     let cancelled = false;
@@ -604,7 +612,7 @@ export default function ConversationScreen() {
   }, [routeId, routePeerProfileId, routePeerUserId, routeRequiresProfileResolution, user?.id]);
 
   // For historical readability, most of this screen uses `conversationId` for the peer auth user id.
-  const conversationId = peerUserId;
+  const conversationId = user?.id ? peerUserId : '';
   const chatPrefsPeerUserId = peerResolved && conversationId ? conversationId : null;
   const resolvedPeerAuthUserId = chatPrefsPeerUserId;
   const activePeerMessageUserId = routeRequiresProfileResolution ? resolvedPeerAuthUserId : conversationId;
@@ -650,6 +658,7 @@ export default function ConversationScreen() {
       message.senderId === user.id &&
       message.status === 'failed' &&
       (message.type === 'image' || message.type === 'video') &&
+      message.sendErrorCode !== CHAT_MEDIA_OUTCOME_UNRESOLVED &&
       !isChatMediaModerationRejection(message.sendErrorCode),
     );
     if (!attachmentFailureAlertsReadyRef.current) {
@@ -667,22 +676,39 @@ export default function ConversationScreen() {
     );
     Alert.alert(failure.title, failure.message);
   }, [messages, messagesLoaded, user?.id]);
+  const mediaSessionOwner = getApplicationChatSession().owner;
+  const mediaSession = useSyncExternalStore(mediaSessionOwner.subscribe, mediaSessionOwner.snapshot, () => null);
+  const mediaOwner = useMemo(() => {
+    const owner = user?.id && mediaSession?.userId === user.id ? capturePrivateMediaOwner(user.id) : null;
+    if (!owner) return null;
+    return {
+      ...owner,
+      isCurrent: () => owner.isCurrent() && getChatGenerationAdmission(owner.userId) === admission,
+    };
+  }, [admission, mediaSession, user?.id]);
   const signChatMediaUrl = useCallback(async (storagePath: string) => {
-    const { data, error } = await supabase.storage
+    if (!mediaOwner?.isCurrent()) return null;
+    const dispatch = beginChatOutboxDispatch(mediaOwner.userId);
+    if (!dispatch) return null;
+    const { data, error } = await dispatch.client.storage
       .from(CHAT_MEDIA_BUCKET)
       .createSignedUrl(storagePath, 3600);
+    if (!mediaOwner.isCurrent()) return null;
     if (error) throw error;
     return data?.signedUrl ?? null;
-  }, []);
+  }, [mediaOwner]);
   const findOfflineChatMediaUri = useCallback(async (storagePath: string) => {
-    const imageUri = await getOfflineImageUri(storagePath);
+    if (!mediaOwner?.isCurrent()) return null;
+    const imageUri = await getOfflineImageUri(storagePath, mediaOwner);
+    if (!mediaOwner.isCurrent()) return null;
     if (imageUri) return imageUri;
-    return getOfflineVideoUri(storagePath);
-  }, []);
+    return getOfflineVideoUri(storagePath, mediaOwner);
+  }, [mediaOwner]);
   const peekOfflineChatMediaUri = useCallback((storagePath: string) => (
-    peekOfflineImageUri(user?.id, storagePath) ??
-    peekOfflineVideoUri(user?.id, storagePath)
-  ), [user?.id]);
+    mediaOwner?.isCurrent()
+      ? peekOfflineImageUri(mediaOwner.userId, storagePath) ?? peekOfflineVideoUri(mediaOwner.userId, storagePath)
+      : null
+  ), [mediaOwner]);
   const {
     urisByPath: chatMediaUrisByPath,
     failuresByPath: chatMediaFailures,
@@ -690,6 +716,7 @@ export default function ConversationScreen() {
     retry: retryChatMediaPath,
     resolvePath: resolveChatMediaPath,
   } = useChatMediaAccess({
+    owner: mediaOwner,
     messages,
     online: networkReady,
     signUrl: signChatMediaUrl,
@@ -700,10 +727,12 @@ export default function ConversationScreen() {
   const [peerThreadActive, setPeerThreadActive] = useState(false);
   const peerThreadActiveRef = useRef(false);
   const networkReadyRef = useRef(true);
+  // Public-read provenance treats unknown reachability as unverified.
+  const readConnectivityVerifiedRef = useRef(false);
   const refreshOutgoingReceiptStatesRef = useRef<() => void>(() => {});
   const [peerLastSeen, setPeerLastSeen] = useState<Date | null>(initialLastSeen);
   const peerLastSeenRef = useRef<Date | null>(initialLastSeen);
-  const [peerProfile, setPeerProfile] = useState<{
+  const [resolvedPeerProfile, setPeerProfile] = useState<{
     id: string;
     user_id: string;
     verification_level?: number | null;
@@ -717,6 +746,7 @@ export default function ConversationScreen() {
     account_state?: string | null;
     deleted_at?: string | null;
   } | null>(null);
+  const peerProfile = user ? resolvedPeerProfile : null;
   useEffect(() => {
     if (!peerProfile?.id) return;
     setPeerProfileId((prev) => (prev === peerProfile.id ? prev : peerProfile.id));
@@ -760,7 +790,15 @@ export default function ConversationScreen() {
     hasAcceptedConnectIntent: false,
     hasGuessInterest: false,
   });
-  const [inputText, setInputText] = useState('');
+  const [inputText, setInputTextState] = useState('');
+  const inputTextRef = useRef('');
+  const inputTextRevisionRef = useRef(0);
+  const setInputText = useCallback((value: string | ((previous: string) => string)) => {
+    const next = typeof value === 'function' ? value(inputTextRef.current) : value;
+    if (next !== inputTextRef.current) inputTextRevisionRef.current += 1;
+    inputTextRef.current = next;
+    setInputTextState(next);
+  }, []);
   const prefillConsumedRef = useRef(false);
   const [isTyping, setIsTyping] = useState(false);
   const chatSafetyThreadKey = conversationId || routeId;
@@ -796,20 +834,18 @@ export default function ConversationScreen() {
 
   useLayoutEffect(() => {
     // When switching threads, allow the safety prompt to re-evaluate (but it will still be deduped via AsyncStorage).
-    const hasWarmThreadSnapshot = Boolean(warmThreadSnapshot && warmThreadSnapshot.length > 0);
-    if (!hasWarmThreadSnapshot) {
-      setMessages([]);
-      setHasMore(false);
-      setOldestTimestamp(null);
-    }
-    setMessagesLoaded(hasWarmThreadSnapshot);
-    setThreadBootstrapSettled(hasWarmThreadSnapshot);
+    setMessages([]);
+    setHasMore(false);
+    setOldestTimestamp(null);
+    historyPagingRef.current = null;
+    setMessagesLoaded(false);
+    setThreadBootstrapSettled(false);
     setRemoteMessagesChecked(false);
     setChatSafetyVisible(false);
     setMediaSafetyNotice(null);
     seededMessageAnimationsRef.current = false;
     animatedMessageIdsRef.current.clear();
-  }, [routeId]);
+  }, [activePeerMessageUserId, routeId, user?.id]);
 
   useEffect(() => {
     if (prefillConsumedRef.current) return;
@@ -825,6 +861,8 @@ export default function ConversationScreen() {
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [isUploadingVoice, setIsUploadingVoice] = useState(false);
   const [mediaUploadStatus, setMediaUploadStatus] = useState<MediaUploadStatus | null>(null);
+  const [mediaPreparationRecoveryScan, setMediaPreparationRecoveryScan] = useState(0);
+  const mediaPreparationPromptedRef = useRef(new Set<string>());
   const [mediaSafetyNotice, setMediaSafetyNotice] = useState<ChatMediaRejectionNotice | null>(null);
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
@@ -838,7 +876,9 @@ export default function ConversationScreen() {
   const [focusTick, setFocusTick] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
-  const [oldestTimestamp, setOldestTimestamp] = useState<Date | null>(null);
+  const [, setOldestTimestamp] = useState<Date | null>(null);
+  const historyPagingRef = useRef<{ key: string; before: ChatHistoryCursor | null; hasMore: boolean } | null>(null);
+  const mutationHiddenIdsRef = useRef(new Set<string>());
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
   const [keyboardInset, setKeyboardInset] = useState(0);
   const [imageViewerUrl, setImageViewerUrl] = useState<string | null>(null);
@@ -848,14 +888,6 @@ export default function ConversationScreen() {
   const [imageViewerAlbumIndex, setImageViewerAlbumIndex] = useState(0);
   const [imageViewerAlbumCount, setImageViewerAlbumCount] = useState(1);
   const [videoViewerUrl, setVideoViewerUrl] = useState<string | null>(null);
-  useEffect(() => subscribeChatMediaRejectionNotices((notice) => {
-    if (notice.ownerUserId !== user?.id || notice.threadId !== activePeerMessageUserId) return;
-    setMessages((current) => current.filter((message) =>
-      message.id !== notice.localMessageId &&
-      message.clientMessageId !== notice.localMessageId,
-    ));
-    setMediaSafetyNotice(notice);
-  }), [activePeerMessageUserId, user?.id]);
   const [cachedImageUris, setCachedImageUris] = useState<Record<string, string>>({});
   const [cachedVideoUris, setCachedVideoUris] = useState<Record<string, string>>({});
   const [documentViewer, setDocumentViewer] = useState<
@@ -890,20 +922,153 @@ export default function ConversationScreen() {
   const [reactionProfiles, setReactionProfiles] = useState<Record<string, { name: string; avatar?: string | null }>>({});
   const [reactionProfilesLoading, setReactionProfilesLoading] = useState(false);
   const pendingReadTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-  const readReceiptBatcherRef = useRef(new ChatReadReceiptBatcher({
-    markRemoteRead: async (messageIds, currentUserId) =>
-      await ChatThreadActionsService.markMessagesRead({ messageIds, currentUserId }),
-    persistThreadRead: (currentUserId, peerUserId) => ChatRepository.markThreadRead(currentUserId, peerUserId),
-    onError: (scope, error) => console.log(`[chat] ${scope} read receipt error`, error),
-  }));
-  const focusedThreadReadActionRef = useRef<
-    (options?: { forceRemote?: boolean }) => Promise<void>
-  >(async () => {});
-  const focusedThreadReadCoordinatorRef = useRef(new ChatThreadReadCoordinator());
+  const visibleReadInFlightRef = useRef(new Map<string, ChatOutboxDispatch>());
+  // Legacy RPC submission counts are ambiguous and never establish public Read.
+  const unresolvedVisibleReadIdsRef = useRef(new Set<string>());
+  const privateSeenVisibleIdsRef = useRef(new Set<string>());
+  const visibleReadRetryRef = useRef<ChatVisibleReadRetryQueue | null>(null);
+  // Only currently viewable, already-dwelled reads can wait for a retry slot.
+  const visibleReadRetryOverflowRef = useRef(new Map<string, () => Promise<'done' | 'retry'>>());
   const viewableReadCandidateIdsRef = useRef<Set<string>>(new Set());
   const pendingReceiptSyncTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-  const pendingDeliveredHintTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const textSendInFlightRef = useRef(false);
+  const voiceSendInFlightRef = useRef(false);
+  const sendThreadScope = useMemo(() => ({ ownerUserId: user?.id, activePeerMessageUserId, routeId, admission }), [
+    activePeerMessageUserId,
+    admission,
+    routeId,
+    user?.id,
+  ]);
+  const committedSendThreadScopeRef = useRef<typeof sendThreadScope | null>(null);
+  useLayoutEffect(() => {
+    committedSendThreadScopeRef.current = sendThreadScope;
+    return () => {
+      committedSendThreadScopeRef.current = null;
+    };
+  }, [sendThreadScope]);
+  const isCurrentSendThread = useCallback(
+    () => Boolean(sendThreadScope.ownerUserId) &&
+      committedSendThreadScopeRef.current === sendThreadScope &&
+      getChatGenerationAdmission(sendThreadScope.ownerUserId) === sendThreadScope.admission,
+    [sendThreadScope],
+  );
+
+  useLayoutEffect(() => setMediaSafetyNotice(null), [mediaOwner]);
+
+  const [recoveredMediaRejection, setRecoveredMediaRejection] = useState<{
+    id: string;
+    owner: typeof mediaOwner;
+    scope: typeof sendThreadScope;
+  } | null>(null);
+  const dismissedRecoveredMediaRejectionRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    dismissedRecoveredMediaRejectionRef.current = null;
+    setRecoveredMediaRejection(null);
+  }, [activePeerMessageUserId, isCurrentSendThread, mediaOwner]);
+
+  useEffect(() => {
+    mediaPreparationPromptedRef.current.clear();
+  }, [activePeerMessageUserId, user?.id]);
+
+  useEffect(() => {
+    if (!mediaOwner?.isCurrent() || !activePeerMessageUserId) return;
+    let retired = false;
+    let read = 0;
+    const refreshRecoveredMediaRejection = () => {
+      const currentRead = ++read;
+      void ChatRepository.getLatestRecoveredMediaRejection(mediaOwner.userId, activePeerMessageUserId)
+        .then((row) => {
+          if (retired || currentRead !== read || !mediaOwner.isCurrent() || !isCurrentSendThread()) return;
+          const id = row?.local_message_id ?? null;
+          setRecoveredMediaRejection(id && id !== dismissedRecoveredMediaRejectionRef.current
+            ? { id, owner: mediaOwner, scope: sendThreadScope }
+            : null);
+        }).catch(() => undefined);
+    };
+    const unsubscribe = ChatRepository.observeMessages(mediaOwner.userId, activePeerMessageUserId, refreshRecoveredMediaRejection);
+    refreshRecoveredMediaRejection();
+    return () => {
+      retired = true;
+      unsubscribe();
+    };
+  }, [activePeerMessageUserId, isCurrentSendThread, mediaOwner, sendThreadScope]);
+
+  useEffect(() => subscribeChatMediaRejectionNotices((notice) => {
+    const isNoticeCurrent = () => mediaOwner?.isCurrent() &&
+      notice.ownerUserId === mediaOwner.userId &&
+      notice.threadId === activePeerMessageUserId && isCurrentSendThread();
+    if (!isNoticeCurrent()) return;
+    setMessages((current) => {
+      if (!isNoticeCurrent()) return current;
+      const remaining = current.filter((message) => !(
+        message.senderId === notice.ownerUserId && message.type === notice.attachmentType &&
+        (message.status === 'sending' || message.status === 'queued' || message.status === 'failed') &&
+        getOptimisticChatClientId(message) === notice.localMessageId
+      ));
+      return remaining.length === current.length ? current : remaining;
+    });
+    setMediaSafetyNotice((current) => isNoticeCurrent() ? notice : current);
+  }), [activePeerMessageUserId, isCurrentSendThread, mediaOwner]);
+
+  const showDurableOutgoingMessage = useCallback((message: MessageType, replacesId = message.id) => {
+    if (!isCurrentSendThread()) return;
+    setMessages((current) => {
+      const sameOperation = (entry: MessageType) => entry.id === replacesId || (
+        Boolean(message.clientMessageId) && entry.clientMessageId === message.clientMessageId &&
+        entry.senderId === message.senderId
+      );
+      if (current.some((entry) => sameOperation(entry) && !entry.id.startsWith('temp-') && (
+        entry.status === 'sent' || entry.status === 'delivered' || entry.status === 'read'
+      ))) return current;
+      const existing = current.find(sameOperation);
+      if (!existing) return appendMessage(current, message);
+      return current.map((entry) => entry === existing ? message : entry);
+    });
+  }, [isCurrentSendThread]);
+
+  const flushQueuedSend = useCallback((ownerUserId: string) => {
+    if (!networkReady) return;
+    void ChatOutboxService.flushPending(ownerUserId).catch((error) => {
+      if (!isLikelyNetworkError(error)) console.log('[chat] flush send outbox error', error);
+    });
+  }, [networkReady]);
+
+  const commitOutgoingText = useCallback(async (message: MessageType, retryMessageId?: string) => {
+    if (!user?.id || !activePeerMessageUserId || !isCurrentSendThread() || textSendInFlightRef.current) return false;
+    if (isMediaReservationInserting(user.id, activePeerMessageUserId)) {
+      Alert.alert('Preparing photo', 'Please wait a moment while the photo is added to the send queue.');
+      return false;
+    }
+    textSendInFlightRef.current = true;
+    try {
+      const localMessageId = message.clientMessageId ?? message.id;
+      const existingRetry = retryMessageId ? await ChatRepository.getOutboxItem(user.id, localMessageId) : null;
+      let committed: MessageType;
+      if (existingRetry) {
+        if (existingRetry.thread_id !== activePeerMessageUserId || !isCurrentSendThread()) return false;
+        const { requeued } = await ChatOutboxService.retryMessage(user.id, localMessageId, { flush: false });
+        if (!requeued) return false;
+        committed = { ...message, status: 'queued', sendErrorCode: undefined };
+      } else {
+        if (!isCurrentSendThread()) return false;
+        committed = await enqueueLocalTextMessage({
+          ownerUserId: user.id,
+          threadId: activePeerMessageUserId,
+          message,
+        });
+      }
+      showDurableOutgoingMessage(committed, retryMessageId);
+      flushQueuedSend(user.id);
+      return isCurrentSendThread();
+    } catch {
+      if (isCurrentSendThread()) {
+        Alert.alert('Message could not be saved', 'Your message did not send. Please try again.');
+      }
+      return false;
+    } finally {
+      textSendInFlightRef.current = false;
+    }
+  }, [activePeerMessageUserId, flushQueuedSend, isCurrentSendThread, showDurableOutgoingMessage, user?.id]);
   const chatActionToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showLocationLoading = locationLoading && !currentCoords && !locationError;
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
@@ -988,12 +1153,16 @@ export default function ConversationScreen() {
       const state = await fetchNetInfo();
       if (!cancelled) {
         const nextReady = Boolean(state.isConnected) && state.isInternetReachable !== false;
+        const readVerified = Boolean(state.isConnected) && state.isInternetReachable === true;
+        readConnectivityVerifiedRef.current = readVerified;
         networkReadyRef.current = nextReady;
         setNetworkReady(nextReady);
       }
     })();
     const unsubscribe = addNetInfoListener((state) => {
       const nextReady = Boolean(state.isConnected) && state.isInternetReachable !== false;
+      const readVerified = Boolean(state.isConnected) && state.isInternetReachable === true;
+      readConnectivityVerifiedRef.current = readVerified;
       const wasReady = networkReadyRef.current;
       networkReadyRef.current = nextReady;
       setNetworkReady(nextReady);
@@ -1083,7 +1252,10 @@ export default function ConversationScreen() {
   }, [applyBackendPresence, chatPeerStoreKey, resolvedPeerAuthUserId]);
 
   useEffect(() => {
-    if (!resolvedPeerAuthUserId) return;
+    if (!user?.id || !resolvedPeerAuthUserId) return;
+    const isCurrentScope = captureOrdinaryChatRealtimeScope(user.id);
+    if (!isCurrentScope) return;
+    let cancelled = false;
 
     if (peerProfile) {
       applyBackendPresence(peerProfile);
@@ -1100,15 +1272,17 @@ export default function ConversationScreen() {
           filter: `user_id=eq.${resolvedPeerAuthUserId}`,
         },
         (payload) => {
+          if (cancelled || !isCurrentScope()) return;
           applyBackendPresence(payload.new as { online?: boolean | null; last_active?: string | null });
         },
       )
       .subscribe();
 
     return () => {
+      cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [applyBackendPresence, peerProfile, resolvedPeerAuthUserId]);
+  }, [applyBackendPresence, peerProfile, resolvedPeerAuthUserId, user?.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1148,6 +1322,7 @@ export default function ConversationScreen() {
   }, [peerProfile?.id, profile?.id]);
 
   useEffect(() => {
+    if (!usesLegacyChatProjection) return;
     let cancelled = false;
     const loadBetweenerVenues = async () => {
       const { data, error } = await supabase
@@ -1185,7 +1360,7 @@ export default function ConversationScreen() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [usesLegacyChatProjection]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1399,14 +1574,15 @@ export default function ConversationScreen() {
   }, [betweenerVenues, peerProfile?.city, peerProfile?.location, peerProfile?.region]);
 
   const renderedMessages = useMemo(
-    () => dedupeMessagesById(messages).filter(
+    () => dedupeChatThreadMessages(messages, user?.id).filter(
       (message) => !(
-        message.status === 'failed' &&
+        message.senderId === user?.id && message.status === 'failed' &&
+        getOptimisticChatClientId(message) !== null &&
         (message.type === 'image' || message.type === 'video') &&
         isChatMediaModerationRejection(message.sendErrorCode)
       ),
     ),
-    [messages],
+    [messages, user?.id],
   );
   const shouldDismissMediaSafetyNotice = useMemo(
     () => Boolean(mediaSafetyNotice && renderedMessages.some((message) =>
@@ -1526,16 +1702,22 @@ export default function ConversationScreen() {
   const messagesRef = useRef<MessageType[]>([]);
   const activePeerMessageUserIdRef = useRef<string | null>(null);
   const activeThreadTokenRef = useRef<symbol | null>(null);
-  const fetchMessagesInFlightRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  const fetchMessagesInFlightRef = useRef<{
+    key: string;
+    promise: Promise<void>;
+    isCurrent: () => boolean;
+  } | null>(null);
   const isScreenFocusedRef = useRef(false);
   const flatListRef = useRef<FlashListRef<MessageType>>(null);
-  const messageListViewabilityConfig = useRef({ itemVisiblePercentThreshold: 50 }).current;
+  const messageListViewabilityConfig = useRef({ viewAreaCoveragePercentThreshold: 50 }).current;
   const animatedMessageIdsRef = useRef<Set<string>>(new Set());
   const seededMessageAnimationsRef = useRef(false);
   const imageScaleBase = useRef(new Animated.Value(1)).current;
   const imagePinchScale = useRef(new Animated.Value(1)).current;
   const imageScaleRef = useRef(1);
   const imageViewerRequestRef = useRef(0);
+  const voicePlaybackRequestRef = useRef(0);
+  const documentViewerRequestRef = useRef(0);
   const imageViewerSourceRef = useRef<{
     message: MessageType;
     renderedUrl: string;
@@ -1548,7 +1730,7 @@ export default function ConversationScreen() {
   const typingAnimation = useRef(new Animated.Value(0)).current;
   const recordingAnimation = useRef(new Animated.Value(0)).current;
   const recordingRef = useRef<AudioRecorder | null>(null);
-  const recordingDraftRef = useRef<{ uri: string; durationSeconds: number } | null>(null);
+  const recordingDraftRef = useRef<{ uri: string; durationSeconds: number; preserveOnDiscard?: boolean } | null>(null);
   const recordingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordingPulseRef = useRef<Animated.CompositeAnimation | null>(null);
   const voiceButtonScale = useRef(new Animated.Value(1)).current;
@@ -1699,6 +1881,7 @@ export default function ConversationScreen() {
     handleLongPress,
   } = useChatThreadMessageUi({
     currentUserId: user?.id,
+    isChatProjectionCurrent: isCurrentSendThread,
     conversationId,
     renderedMessages,
     pinnedMessageIds,
@@ -1732,13 +1915,14 @@ export default function ConversationScreen() {
 const resolveQueuedVideoUri = async (
   url: string,
   networkReady: boolean,
+  owner: PrivateMediaOwner,
 ): Promise<string> => {
   if (!url) return url;
   if (url.startsWith('file://')) return url;
-  const cached = await getOfflineVideoUri(url);
+  const cached = await getOfflineVideoUri(url, owner);
   if (cached) return cached;
   if (!networkReady || !url.startsWith('http')) return url;
-  const downloaded = await cacheOfflineVideo(url, url);
+  const downloaded = await cacheOfflineVideo(url, url, owner);
   return downloaded || url;
 };
   const latestPeerMessageAt = useMemo(() => {
@@ -1940,261 +2124,8 @@ const resolveQueuedVideoUri = async (
   );
 
   const mapRowToMessage = useCallback(
-    (row: MessageDatabaseRow): MessageType => {
-      const currentUserId = user?.id ?? '';
-      const isMine = row.sender_id === currentUserId;
-      const status: MessageType['status'] = isMine
-        ? row.is_read
-          ? 'read'
-          : row.delivered_at
-          ? 'delivered'
-          : 'sent'
-        : row.is_read
-        ? 'read'
-        : 'delivered';
-      const messageType = (row.message_type ?? 'text') as MessageType['type'];
-      const isViewOnce = Boolean(row.is_view_once);
-      const encryptedMedia = Boolean(row.encrypted_media);
-      const encryptedMediaPath = row.encrypted_media_path ?? null;
-      const encryptedKeySender = row.encrypted_key_sender ?? null;
-      const encryptedKeyReceiver = row.encrypted_key_receiver ?? null;
-      const encryptedKeyNonce = row.encrypted_key_nonce ?? null;
-      const encryptedMediaNonce = row.encrypted_media_nonce ?? null;
-      const encryptedMediaAlg = row.encrypted_media_alg ?? null;
-      const encryptedMediaMime = row.encrypted_media_mime ?? null;
-      const encryptedMediaSize = row.encrypted_media_size ?? null;
-      const statusValue = status;
-      const deletedForAll = Boolean(row.deleted_for_all);
-      const deletedAt = row.deleted_at ? new Date(row.deleted_at) : null;
-      const deletedBy = row.deleted_by ?? null;
-      const editedAt = row.edited_at ? new Date(row.edited_at) : null;
-      let waveform = DEFAULT_VOICE_WAVEFORM;
-      if (Array.isArray(row.audio_waveform)) {
-        waveform = row.audio_waveform;
-      } else if (typeof row.audio_waveform === 'string') {
-        try {
-          const parsed = JSON.parse(row.audio_waveform);
-          if (Array.isArray(parsed)) {
-            waveform = parsed;
-          }
-        } catch (error) {
-          console.log('[chat] audio_waveform parse error', error);
-        }
-      }
-
-      let imageUrl: string | undefined;
-      let videoUrl: string | undefined;
-      let documentName: string | undefined;
-      let documentUrl: string | undefined;
-      let documentSizeLabel: string | null | undefined;
-      let documentTypeLabel: string | null | undefined;
-      let messageText = row.text ?? '';
-      let storagePath = row.storage_path ?? null;
-      let mediaItems = normalizeChatMediaItems(row.media_items);
-      let location: MessageType['location'] | undefined;
-      let dateInvite: MessageType['dateInvite'] | undefined;
-      let sticker: MessageType['sticker'] | undefined;
-      const replyToId = row.reply_to_message_id ?? null;
-
-      let resolvedType = messageType;
-      if (deletedForAll) {
-        resolvedType = 'text';
-        messageText = 'Message deleted';
-      }
-      if (!deletedForAll) {
-        if (messageType === 'image') {
-          if (!encryptedMedia) {
-            const [firstLine, ...rest] = messageText.split('\n');
-            storagePath = storagePath ?? getLegacyChatMediaStoragePath(firstLine);
-            imageUrl = storagePath ? undefined : firstLine || undefined;
-            messageText = rest.join('\n');
-            storagePath = storagePath ?? mediaItems[0]?.storagePath ?? null;
-          }
-        } else if (messageType === 'video') {
-          if (!encryptedMedia) {
-            const [firstLine, ...rest] = messageText.split('\n');
-            storagePath = storagePath ?? getLegacyChatMediaStoragePath(firstLine);
-            videoUrl = storagePath ? undefined : firstLine || undefined;
-            messageText = rest.join('\n');
-          }
-        } else if (messageType === 'text' && messageText.startsWith(`${VIDEO_TEXT_PREFIX}\n`)) {
-          const [label, url, ...rest] = messageText.split('\n');
-          if (url) {
-            resolvedType = 'video';
-            videoUrl = url;
-            messageText = rest.join('\n');
-          } else {
-            messageText = label;
-          }
-        } else if (messageType === 'text' && messageText.startsWith('Video\n')) {
-          const [label, url, ...rest] = messageText.split('\n');
-          if (url) {
-            resolvedType = 'video';
-            videoUrl = url;
-            messageText = rest.join('\n');
-          } else {
-            messageText = label;
-          }
-        } else if (messageType === 'document' || (messageType === 'text' && (messageText.startsWith(DOCUMENT_TEXT_PREFIX) || messageText.startsWith('dY\"Z')))) {
-          const [label, url, ...rest] = messageText.split('\n');
-          const prefixPattern = messageText.startsWith('dY\"Z')
-            ? /^dY"Z\s*/
-            : new RegExp(`^${DOCUMENT_TEXT_PREFIX}\\s*`);
-          const cleanedLabel = label.replace(prefixPattern, '').trim();
-          const labelParts = cleanedLabel.split(' | ').map((part) => part.trim()).filter(Boolean);
-          const [namePart, sizePart, typePart] = labelParts;
-          storagePath = storagePath ?? getLegacyChatMediaStoragePath(url);
-          if (url || storagePath || messageType === 'document') {
-            resolvedType = 'document';
-            documentUrl = storagePath ? '' : url;
-            documentName = namePart || 'Document';
-            documentSizeLabel = sizePart ?? null;
-            documentTypeLabel = typePart ?? null;
-            if (!documentTypeLabel) {
-              documentTypeLabel = getFileTypeLabel(null, documentName ?? documentUrl ?? null);
-            }
-            messageText = rest.join('\n');
-          } else {
-            messageText = label;
-          }
-        }
-        if (
-          messageType === 'location' ||
-          (messageText.startsWith(LOCATION_TEXT_PREFIX) ||
-            messageText.startsWith(LOCATION_LIVE_PREFIX))
-        ) {
-          const parsedLocation = parseLocationMessage(messageText);
-          if (parsedLocation) {
-            resolvedType = 'location';
-            location = parsedLocation;
-            messageText = '';
-          }
-        }
-        if (messageType === 'text' && messageText.startsWith(DATE_PLAN_TEXT_PREFIX)) {
-          const parsedDateInvite = parseDateInviteMessage(messageText);
-          if (parsedDateInvite) {
-            resolvedType = 'date_plan';
-            dateInvite = parsedDateInvite;
-            messageText = '';
-          }
-        }
-        if (
-          messageType === 'mood_sticker' ||
-          messageText.startsWith(STICKER_TEXT_PREFIX)
-        ) {
-          const parsedSticker = parseStickerPayload(messageText) ?? parseStickerFallback(messageText);
-          if (parsedSticker) {
-            resolvedType = 'mood_sticker';
-            sticker = {
-              emoji: parsedSticker.emoji,
-              name: parsedSticker.name,
-              color: parsedSticker.color || STICKER_COLORS.mood,
-            };
-            messageText = '';
-          }
-        }
-      }
-
-      if (deletedForAll) {
-        imageUrl = undefined;
-        videoUrl = undefined;
-        documentName = undefined;
-        documentUrl = undefined;
-        documentSizeLabel = undefined;
-        documentTypeLabel = undefined;
-        location = undefined;
-        dateInvite = undefined;
-        sticker = undefined;
-      }
-
-      return {
-        id: row.id,
-        clientMessageId: row.client_message_id ?? null,
-        text: messageText,
-        senderId: row.sender_id,
-        timestamp: new Date(row.created_at),
-        type: resolvedType,
-        reactions: [],
-        status: statusValue,
-        deletedForAll,
-        deletedAt,
-        deletedBy,
-        editedAt,
-        isViewOnce,
-        encryptedMedia,
-        encryptedMediaPath,
-        encryptedKeySender,
-        encryptedKeyReceiver,
-        encryptedKeyNonce,
-        encryptedMediaNonce,
-        encryptedMediaAlg,
-        encryptedMediaMime,
-        encryptedMediaSize,
-        storagePath,
-        mediaItems,
-        mediaExpectedCount: row.media_expected_count ?? null,
-        mediaGroupId: row.media_group_id ?? null,
-        mediaCaption: row.media_caption ?? null,
-        mediaKind: parseChatExpressionMediaKind(row.media_kind),
-        providerMedia: parseChatProviderMediaReference(row.provider_media),
-        previewStoragePath: mediaItems[0]?.previewStoragePath ?? null,
-        imageUrl,
-        videoUrl,
-        document:
-          resolvedType === 'document' && (documentUrl || storagePath)
-            ? {
-                name: documentName || 'Document',
-                url: documentUrl || '',
-                sizeLabel: documentSizeLabel ?? null,
-                typeLabel: documentTypeLabel ?? null,
-              }
-            : undefined,
-        voiceMessage:
-          resolvedType === 'voice'
-            ? {
-                duration: Number(row.audio_duration ?? 0),
-                waveform,
-                isPlaying: false,
-                audioPath: row.audio_path ?? undefined,
-              }
-            : undefined,
-        location,
-        dateInvite,
-        replyToId,
-        sticker,
-      };
-    },
-    [user?.id]
-  );
-
-  const reconcileDeliveredFallback = useCallback(
-    (items: MessageType[]) => {
-      const currentUserId = user?.id ?? '';
-      let latestPeerMessageAt: number | null = null;
-      return items.map((item) => {
-        const isPeerMessage =
-          item.senderId !== currentUserId &&
-          item.type !== 'system' &&
-          !String(item.id).startsWith('system:');
-        if (isPeerMessage) {
-          latestPeerMessageAt = item.timestamp.getTime();
-          return item;
-        }
-        if (
-          item.senderId === currentUserId &&
-          item.status === 'sent' &&
-          latestPeerMessageAt !== null &&
-          item.timestamp.getTime() <= latestPeerMessageAt
-        ) {
-          return transitionMessageLifecycleRecord({
-            message: item,
-            event: 'delivery_confirmed',
-          });
-        }
-        return item;
-      });
-    },
-    [user?.id]
+    (row: MessageDatabaseRow) => mapCanonicalChatMessage(row, user?.id ?? ''),
+    [user?.id],
   );
 
   const mapSystemRowToMessage = useCallback((row: SystemMessageRow): MessageType => {
@@ -2218,21 +2149,26 @@ const resolveQueuedVideoUri = async (
     return items.map((msg) => {
       if (!msg.replyToId) return msg;
       const target = map.get(msg.replyToId);
-      if (!target) return msg;
-      if (msg.replyTo && msg.replyTo.id === target.id) return msg;
+      if (mutationHiddenIdsRef.current.has(msg.replyToId)) {
+        return msg.replyTo ? { ...msg, replyTo: undefined } : msg;
+      }
+      if (!target || msg.replyTo === target) return msg;
+      if (msg.replyTo && getChatMessageRevisionKey(msg.replyTo) === getChatMessageRevisionKey(target)) return msg;
       return { ...msg, replyTo: target };
     });
   }, []);
 
   const localThreadState = useChatThreadLocalState({
     rows: localObservedMessageRows,
+    ownerUserId: user?.id,
+    threadId: activePeerMessageUserId,
     hasLoadedLocal: hasLoadedLocalThreadRows,
     pageSize: PAGE_SIZE,
-    currentMessages: messages,
+    currentMessages: isCurrentSendThread() ? messages : EMPTY_THREAD_MESSAGES,
     mapRow: localRowToChatMessage,
     mergeOfflineMediaIntoMessage,
     linkReplies,
-    reconcileDeliveredFallback,
+
     getMessageRevisionKey: getChatMessageRevisionKey,
   });
   const localThreadStateRef = useRef(localThreadState);
@@ -2250,9 +2186,63 @@ const resolveQueuedVideoUri = async (
     fetchMessages: async () => {},
   });
 
+  useLayoutEffect(() => {
+    const ownerUserId = user?.id;
+    const peerId = activePeerMessageUserId;
+    mutationHiddenIdsRef.current = new Set();
+    if (!ownerUserId || !peerId) return;
+    const hidden = mutationHiddenIdsRef.current;
+    void ChatRepository.getMutationHiddenMessageIds(ownerUserId, peerId).then((ids) => {
+      if (!isCurrentSendThread() || hidden !== mutationHiddenIdsRef.current) return;
+      ids.forEach((id) => hidden.add(id));
+      if (ids.length) setMessages((previous) => linkReplies(previous.filter((message) => !hidden.has(message.id))));
+    }).catch(() => undefined);
+    return subscribeChatMutationProjection(ownerUserId, ({ upserts, removals }) => {
+      if (!isCurrentSendThread() || hidden !== mutationHiddenIdsRef.current) return;
+      const removed = removals.filter((row) => row.threadId === peerId);
+      const changed = upserts.filter((row) => row.thread_id === peerId);
+      if (!removed.length && !changed.length) return;
+      removed.forEach((row) => hidden.add(row.messageId));
+      const updatedById = new Map(changed.filter((row) => !hidden.has(row.id))
+        .map((row) => [row.id, localRowToChatMessage(row)]));
+      setMessages((previous) => {
+        if (!isCurrentSendThread()) return previous;
+        return linkReplies(previous.filter((message) => !hidden.has(message.id)).map((message) => {
+          const updated = updatedById.get(message.id);
+          if (!updated) return message;
+          if (updated.deletedForAll) return updated;
+          return mergeMessageWithMonotonicReceipt(
+            message, mergeOfflineMediaIntoMessage(updated, message), ownerUserId,
+          );
+        }));
+      });
+      setPinnedMessageMap((previous) => {
+        let next = previous;
+        for (const id of Object.keys(previous)) {
+          if (!hidden.has(id) && !updatedById.has(id)) continue;
+          if (next === previous) next = { ...previous };
+          if (hidden.has(id)) delete next[id];
+          else next[id] = updatedById.get(id)!;
+        }
+        return next;
+      });
+      const viewedIds = changed.filter((row) => row.is_view_once && !hidden.has(row.id)).map((row) => row.id);
+      if (viewedIds.length) void syncViewOnceStatus(viewedIds);
+    });
+  }, [activePeerMessageUserId, isCurrentSendThread, linkReplies, syncViewOnceStatus, user?.id]);
+
   const hydrateCachedThreadMessages = useCallback(
-    (cached: CachedMessageType[]) => {
-      const hydrated = reconcileDeliveredFallback(linkReplies(deserializeCachedMessages(cached)));
+    async (cached: CachedMessageType[]) => {
+      if (!user?.id || !activePeerMessageUserId) return false;
+      if (await ChatRepository.hasMutationBaseline(user.id).catch(() => true)) return false;
+      const fenced = await ChatRepository.getMutationHiddenMessageIds(user.id, activePeerMessageUserId).catch(() => null);
+      if (!fenced || !isCurrentSendThread()) return false;
+      const hidden = new Set([...fenced, ...mutationHiddenIdsRef.current]);
+      const hydrated = linkReplies(
+        deserializeCachedMessages(canonicalThreadSnapshot(cached), undefined, user.id)
+          .filter((message) => !hidden.has(message.id))
+          .map((message) => message.replyToId && hidden.has(message.replyToId) ? { ...message, replyTo: undefined } : message),
+      );
       if (hydrated.length === 0) {
         return false;
       }
@@ -2263,7 +2253,7 @@ const resolveQueuedVideoUri = async (
       setOldestTimestamp(hydrated[0]?.timestamp ?? null);
       return true;
     },
-    [linkReplies, reconcileDeliveredFallback],
+    [activePeerMessageUserId, isCurrentSendThread, linkReplies, user?.id],
   );
 
   useLayoutEffect(() => {
@@ -2330,7 +2320,7 @@ const resolveQueuedVideoUri = async (
     if (!chatThreadCacheKey) return;
     if (!warmThreadSnapshot || warmThreadSnapshot.length === 0) return;
     chatThreadCacheLoadedKeyRef.current = chatThreadCacheKey;
-    hydrateCachedThreadMessages(warmThreadSnapshot);
+    void hydrateCachedThreadMessages(warmThreadSnapshot);
   }, [chatThreadCacheKey, hydrateCachedThreadMessages, warmThreadSnapshot]);
 
   useEffect(() => {
@@ -2357,19 +2347,11 @@ const resolveQueuedVideoUri = async (
   useEffect(() => {
     if (!chatThreadCacheKey) return;
     if (!messagesLoaded) return;
-    void writeOfflineSnapshot(chatThreadCacheKey, serializeCachedMessages(messages));
+    void writeOfflineSnapshot(chatThreadCacheKey, serializeCachedMessages(canonicalThreadSnapshot(messages)));
   }, [chatThreadCacheKey, messages, messagesLoaded]);
 
   // Media is cached only when opened. Expo Image handles lightweight bubble
   // caching; eager full-thread downloads waste bandwidth and duplicate signed URLs.
-
-  const markLocalMessageFailed = useCallback((messageId: string) => {
-    setMessages((prev) => transitionMessageLifecycle({
-      items: prev,
-      messageId,
-      event: 'retryable_failure',
-    }));
-  }, []);
 
   const fetchPinnedMessages = useCallback(async () => {
     if (!user?.id || !conversationId) return;
@@ -2412,10 +2394,12 @@ const resolveQueuedVideoUri = async (
     });
   }, [conversationId, linkReplies, mapRowToMessage, updatePinnedMessageIds, user?.id]);
 
-  const fetchCanonicalRealtimeMessageRow = useCallback(async (row: MessageDatabaseRow) => {
+  const fetchCanonicalRealtimeMessageRow = useCallback(async (row: MessageDatabaseRow, dispatch: ChatOutboxDispatch) => {
     const requiresCanonicalHydration = Boolean(
       row?.id &&
         (
+          row.recipient_delivered_at ||
+          row.recipient_read_at ||
           row.is_view_once ||
           row.encrypted_media ||
           row.storage_path ||
@@ -2427,16 +2411,19 @@ const resolveQueuedVideoUri = async (
     if (!requiresCanonicalHydration) {
       return row;
     }
-    const { data, error } = await supabase
+    const { data, error } = await selectWithCanonicalReceipts(MESSAGE_SELECT_FIELDS, (fields) => dispatch.client
       .from('messages')
-      .select(MESSAGE_SELECT_FIELDS)
+      .select(fields)
       .eq('id', row.id)
-      .maybeSingle();
+      .maybeSingle());
     if (error) {
       console.log('[chat] canonical realtime hydration error', error);
-      return row;
     }
-    return (data as MessageDatabaseRow | null) ?? row;
+    return (data as unknown as MessageDatabaseRow | null) ?? {
+      ...row,
+      recipient_delivered_at: null,
+      recipient_read_at: null,
+    };
   }, []);
 
   const locationViewerMessage = useMemo(() => {
@@ -2773,7 +2760,7 @@ const resolveQueuedVideoUri = async (
       responseKind = resolvedResponseKind;
     }
     setDateSending(true);
-    const tempId = `temp-date-${Date.now()}`;
+    const tempId = `temp-date-${createChatAttachmentId()}`;
     const text = buildDateInvitePayload({
       parentPlanId: datePlannerParentPlanId,
       scheduledFor,
@@ -3206,92 +3193,6 @@ const resolveQueuedVideoUri = async (
     return { keypair, recipientPublicKey };
   }, [conversationId, ensureOwnKeypair, fetchPeerPublicKey, user?.id]);
 
-  const _sendImageAttachment = useCallback(async ({
-    imageUrl,
-    storagePath,
-    isViewOnce = false,
-    encryptedPayload,
-    encryptedPath,
-    mimeType,
-    size,
-  }: {
-    imageUrl?: string;
-    storagePath?: string | null;
-    isViewOnce?: boolean;
-    encryptedPayload?: {
-      encryptedKeySender: string;
-      encryptedKeyReceiver: string;
-      encryptedKeyNonce: string;
-      encryptedMediaNonce: string;
-    };
-    encryptedPath?: string | null;
-    mimeType?: string | null;
-    size?: number | null;
-  }) => {
-    if (isChatBlocked) {
-      Alert.alert('Messaging unavailable', isBlockedByMe ? 'Unblock to send messages.' : 'You can\'t message this user.');
-      return;
-    }
-    if (!user?.id || !conversationId) return;
-    const tempId = `temp-image-${Date.now()}`;
-    const clientMessageId = tempId;
-    const optimisticImageMessage: MessageType = {
-      id: tempId,
-      clientMessageId,
-      text: '',
-      senderId: user.id,
-      timestamp: new Date(),
-      type: 'image',
-      isViewOnce,
-      encryptedMedia: Boolean(encryptedPayload),
-      encryptedMediaPath: encryptedPath ?? null,
-      encryptedKeySender: encryptedPayload?.encryptedKeySender ?? null,
-      encryptedKeyReceiver: encryptedPayload?.encryptedKeyReceiver ?? null,
-      encryptedKeyNonce: encryptedPayload?.encryptedKeyNonce ?? null,
-      encryptedMediaNonce: encryptedPayload?.encryptedMediaNonce ?? null,
-      encryptedMediaAlg: encryptedPayload ? 'nacl-secretbox' : null,
-      encryptedMediaMime: mimeType ?? null,
-      encryptedMediaSize: size ?? null,
-      reactions: [],
-      status: 'sending',
-      imageUrl: isViewOnce ? undefined : imageUrl,
-      storagePath: storagePath ?? null,
-      replyToId: replyingTo?.id ?? null,
-      replyTo: replyingTo || undefined,
-    };
-    setMessages((prev) => [...prev, optimisticImageMessage]);
-    await persistLocalTextOutboxState({
-      ownerUserId: user.id,
-      threadId: activePeerMessageUserId,
-      message: optimisticImageMessage,
-      outboxStatus: 'queued',
-    }).catch((persistError) => console.log('[chat] persist image outbox error', persistError));
-    setReplyingTo(null);
-    setEditingMessage(null);
-    if (!networkReady) {
-      void persistLocalTextOutboxState({
-        ownerUserId: user.id,
-        threadId: activePeerMessageUserId,
-        message: transitionMessageLifecycleRecord({
-          message: optimisticImageMessage,
-          event: 'send_deferred',
-        }),
-        outboxStatus: 'queued',
-      }).catch((persistError) => console.log('[chat] persist queued image outbox error', persistError));
-      setMessages((prev) => transitionMessageLifecycle({
-        items: prev,
-        messageId: tempId,
-        event: 'send_deferred',
-      }));
-      return;
-    }
-    await flushLocalTextOutbox(user.id).catch((error) => {
-      if (!isLikelyNetworkError(error)) {
-        console.log('[chat] flush image outbox error', error);
-      }
-    });
-  }, [activePeerMessageUserId, conversationId, isBlockedByMe, isChatBlocked, networkReady, replyingTo, user?.id]);
-
   const sendEncryptedMediaAttachment = useCallback(async ({
     uri,
     fileName,
@@ -3312,7 +3213,7 @@ const resolveQueuedVideoUri = async (
       Alert.alert('Messaging unavailable', isBlockedByMe ? 'Unblock to send messages.' : 'You can\'t message this user.');
       return;
     }
-    if (!user?.id || !conversationId) {
+    if (!user?.id || !conversationId || !isCurrentSendThread()) {
       console.log('[chat][view-once-send] missing-user-or-conversation', {
         kind,
         hasUserId: Boolean(user?.id),
@@ -3320,14 +3221,6 @@ const resolveQueuedVideoUri = async (
       });
       return;
     }
-    if (kind === 'image' && !networkReady) {
-      Alert.alert(
-        'Connection required',
-        'View-once photos must be checked securely before encryption. Connect to the internet and try again.',
-      );
-      return;
-    }
-
     const startedAt = Date.now();
     console.log('[chat][view-once-send] start', {
       kind,
@@ -3340,7 +3233,7 @@ const resolveQueuedVideoUri = async (
     });
 
     const keys = await ensureViewOnceKeys();
-    if (!keys) {
+    if (!keys || !isCurrentSendThread()) {
       console.log('[chat][view-once-send] keys-unavailable', {
         kind,
         userId: user.id,
@@ -3357,7 +3250,7 @@ const resolveQueuedVideoUri = async (
       durationMs: Date.now() - startedAt,
     });
 
-    const tempId = `temp-viewonce-${Date.now()}`;
+    const tempId = `temp-viewonce-${createChatAttachmentId()}`;
     const clientMessageId = tempId;
     const attachmentId = createChatAttachmentId();
     const replyToMessage = replyingTo || undefined;
@@ -3368,65 +3261,10 @@ const resolveQueuedVideoUri = async (
       replyTo: replyToMessage,
     });
 
-    if (kind === 'image') {
-      try {
-        const fileInfo = await FileSystem.getInfoAsync(uri);
-        const byteSize = fileInfo.exists && 'size' in fileInfo && typeof fileInfo.size === 'number'
-          ? fileInfo.size
-          : 0;
-        if (byteSize <= 0) throw new Error('chat_upload_source_unavailable');
-        const canonical = await moderateEncryptAndSendViewOnceImage({
-          senderId: user.id,
-          receiverId: activePeerMessageUserId,
-          clientMessageId,
-          attachmentId,
-          localUri: uri,
-          fileName,
-          contentType,
-          byteSize,
-          replyToMessageId: replyToMessage?.id ?? null,
-        });
-        const mapped = mapRowToMessage(canonical as MessageDatabaseRow);
-        await ChatRepository.upsertMessages(user.id, activePeerMessageUserId, [
-          chatMessageToLocalRow(user.id, activePeerMessageUserId, mapped),
-        ]);
-        setMessages((prev) => appendMessage(prev, mapped));
-        setReplyingTo(null);
-        setEditingMessage(null);
-        setViewOnceMode(false);
-        console.log('[chat][view-once-send] pre-encryption-moderated', {
-          kind,
-          attachmentId,
-          clientMessageId,
-          durationMs: Date.now() - startedAt,
-        });
-      } catch (err) {
-        console.log('[chat][view-once-send] pre-encryption-error', {
-          attachmentId,
-          clientMessageId,
-          code: (err as { code?: string })?.code ?? null,
-          message: err instanceof Error ? err.message : String(err),
-        }, err);
-        if (
-          isChatMediaModerationRejection((err as { code?: string })?.code) ||
-          isChatMediaModerationRejection(err instanceof Error ? err.message : err)
-        ) {
-          publishChatMediaRejectionNotice({
-            ownerUserId: user.id,
-            threadId: activePeerMessageUserId,
-            localMessageId: tempId,
-            attachmentType: 'image',
-            reasonCategory: 'MEDIA_POLICY_REJECTED',
-            viewOnce: true,
-          });
-        } else {
-          Alert.alert('View once', getViewOnceUploadErrorMessage(kind, err));
-        }
-      }
-      return;
-    }
-
     let encryptedLocalUri: string | null = null;
+    // Once enqueue starts, its outcome can be uncertain even if the caller
+    // observes an error. A committed outbox row may still reference this file.
+    let enqueueMayHaveStarted = false;
     try {
       const prepared = await prepareDurableViewOnceAttachment({
         kind,
@@ -3434,7 +3272,7 @@ const resolveQueuedVideoUri = async (
         fileName,
         contentType,
         receiverPublicKey: recipientPublicKey,
-        imageLimitBytes: CHAT_ATTACHMENT_LIMITS.imageBytes,
+        imageLimitBytes: CHAT_ATTACHMENT_LIMITS.imageBytes - ENCRYPTED_MEDIA_OVERHEAD_BYTES,
         videoLimitBytes: CHAT_ATTACHMENT_LIMITS.viewOnceVideoBytes,
         getFileSize: async (sourceUri) => {
           const fileInfo = await FileSystem.getInfoAsync(sourceUri);
@@ -3447,12 +3285,16 @@ const resolveQueuedVideoUri = async (
           receiverPublicKeyB64: receiverPublicKey,
         }),
         persistCiphertext: ({ bytes, fileName: encryptedFileName }) =>
-          stageEncryptedOfflineChatUpload(bytes, encryptedFileName),
+          stageEncryptedOfflineChatUpload(user.id, bytes, encryptedFileName),
       });
       encryptedLocalUri = prepared.encryptedLocalUri;
+      if (!isCurrentSendThread()) {
+        await removeStagedOfflineChatUpload(encryptedLocalUri);
+        return;
+      }
       const optimistic: MessageType = {
         ...optimisticBase,
-        status: networkReady ? 'sending' : 'queued',
+        status: 'queued',
         encryptedKeySender: prepared.encryptedKeySenderB64,
         encryptedKeyReceiver: prepared.encryptedKeyReceiverB64,
         encryptedKeyNonce: prepared.keyNonceB64,
@@ -3461,6 +3303,7 @@ const resolveQueuedVideoUri = async (
         encryptedMediaMime: contentType,
         encryptedMediaSize: prepared.encryptedByteSize,
       };
+      enqueueMayHaveStarted = true;
       await ChatRepository.enqueueMessageWithOutbox(
         user.id,
         activePeerMessageUserId,
@@ -3484,8 +3327,10 @@ const resolveQueuedVideoUri = async (
           },
         }),
       );
-      setMessages((prev) => appendMessage(prev, optimistic));
-      setReplyingTo(null);
+      flushQueuedSend(user.id);
+      if (!isCurrentSendThread()) return;
+      showDurableOutgoingMessage(optimistic);
+      setReplyingTo((current) => current === replyingTo ? null : current);
       setEditingMessage(null);
       setViewOnceMode(false);
       console.log('[chat][view-once-send] queued', {
@@ -3494,17 +3339,11 @@ const resolveQueuedVideoUri = async (
         clientMessageId,
         durationMs: Date.now() - startedAt,
       });
-      if (networkReady) {
-        void ChatOutboxService.flushPending(user.id).catch((error) => {
-          if (!isLikelyNetworkError(error)) {
-            console.log('[chat][view-once-send] flush-error', error);
-          }
-        });
-      }
     } catch (err) {
-      if (encryptedLocalUri) {
+      if (encryptedLocalUri && !enqueueMayHaveStarted) {
         await removeStagedOfflineChatUpload(encryptedLocalUri);
       }
+      if (!isCurrentSendThread()) return;
       console.log('[chat][view-once-send] error', {
         kind,
         attachmentId,
@@ -3515,96 +3354,12 @@ const resolveQueuedVideoUri = async (
       }, err);
       Alert.alert(
         'View once',
-        getViewOnceUploadErrorMessage(kind, err),
+        enqueueMayHaveStarted
+          ? 'We could not confirm whether this media was queued. Check this conversation before trying again.'
+          : getViewOnceUploadErrorMessage(kind, err),
       );
     }
-  }, [activePeerMessageUserId, conversationId, ensureViewOnceKeys, isBlockedByMe, isChatBlocked, mapRowToMessage, networkReady, replyingTo, user?.id]);
-
-  const _sendVideoAttachment = useCallback(async ({
-    videoUrl,
-    storagePath,
-    isViewOnce = false,
-    encryptedPayload,
-    encryptedPath,
-    mimeType,
-    size,
-  }: {
-    videoUrl?: string;
-    storagePath?: string | null;
-    isViewOnce?: boolean;
-    encryptedPayload?: {
-      encryptedKeySender: string;
-      encryptedKeyReceiver: string;
-      encryptedKeyNonce: string;
-      encryptedMediaNonce: string;
-    };
-    encryptedPath?: string | null;
-    mimeType?: string | null;
-    size?: number | null;
-  }) => {
-    if (isChatBlocked) {
-      Alert.alert('Messaging unavailable', isBlockedByMe ? 'Unblock to send messages.' : 'You can\'t message this user.');
-      return;
-    }
-    if (!user?.id || !conversationId) return;
-    const tempId = `temp-video-${Date.now()}`;
-    const clientMessageId = tempId;
-    const optimisticVideoMessage: MessageType = {
-      id: tempId,
-      clientMessageId,
-      text: '',
-      senderId: user.id,
-      timestamp: new Date(),
-      type: 'video',
-      isViewOnce,
-      encryptedMedia: Boolean(encryptedPayload),
-      encryptedMediaPath: encryptedPath ?? null,
-      encryptedKeySender: encryptedPayload?.encryptedKeySender ?? null,
-      encryptedKeyReceiver: encryptedPayload?.encryptedKeyReceiver ?? null,
-      encryptedKeyNonce: encryptedPayload?.encryptedKeyNonce ?? null,
-      encryptedMediaNonce: encryptedPayload?.encryptedMediaNonce ?? null,
-      encryptedMediaAlg: encryptedPayload ? 'nacl-secretbox' : null,
-      encryptedMediaMime: mimeType ?? null,
-      encryptedMediaSize: size ?? null,
-      reactions: [],
-      status: 'sending',
-      videoUrl: isViewOnce ? undefined : videoUrl,
-      storagePath: storagePath ?? null,
-      replyToId: replyingTo?.id ?? null,
-      replyTo: replyingTo || undefined,
-    };
-    setMessages((prev) => [...prev, optimisticVideoMessage]);
-    await persistLocalTextOutboxState({
-      ownerUserId: user.id,
-      threadId: activePeerMessageUserId,
-      message: optimisticVideoMessage,
-      outboxStatus: 'queued',
-    }).catch((persistError) => console.log('[chat] persist video outbox error', persistError));
-    setReplyingTo(null);
-    setEditingMessage(null);
-    if (!networkReady) {
-      void persistLocalTextOutboxState({
-        ownerUserId: user.id,
-        threadId: activePeerMessageUserId,
-        message: transitionMessageLifecycleRecord({
-          message: optimisticVideoMessage,
-          event: 'send_deferred',
-        }),
-        outboxStatus: 'queued',
-      }).catch((persistError) => console.log('[chat] persist queued video outbox error', persistError));
-      setMessages((prev) => transitionMessageLifecycle({
-        items: prev,
-        messageId: tempId,
-        event: 'send_deferred',
-      }));
-      return;
-    }
-    await flushLocalTextOutbox(user.id).catch((error) => {
-      if (!isLikelyNetworkError(error)) {
-        console.log('[chat] flush video outbox error', error);
-      }
-    });
-  }, [activePeerMessageUserId, conversationId, isBlockedByMe, isChatBlocked, networkReady, replyingTo, user?.id]);
+  }, [activePeerMessageUserId, conversationId, ensureViewOnceKeys, flushQueuedSend, isBlockedByMe, isChatBlocked, isCurrentSendThread, replyingTo, showDurableOutgoingMessage, user?.id]);
 
   const beginPreparingMediaBubble = useCallback((items: {
     localUri: string;
@@ -3615,12 +3370,12 @@ const resolveQueuedVideoUri = async (
     byteSize?: number | null;
     durationMs?: number | null;
   }[], caption = '', mediaKind: MessageType['mediaKind'] = null): PreparingMediaBubble | null => {
-    if (!user?.id || items.length === 0) return null;
+    if (!user?.id || items.length === 0 || !isCurrentSendThread()) return null;
     const attachmentIds = items.map(() => createChatAttachmentId());
     const mediaGroupId = items.length > 1 ? createChatAttachmentId() : null;
     const clientMessageId = mediaGroupId
       ? `temp-album-${mediaGroupId}`
-      : `temp-${items[0].mediaType}-${Date.now()}`;
+      : `temp-${items[0].mediaType}-${attachmentIds[0]}`;
     const message = {
       ...createPreparingMediaMessage({
         id: clientMessageId,
@@ -3642,17 +3397,14 @@ const resolveQueuedVideoUri = async (
       mediaKind,
     };
     setMessages((current) => appendMessage(current, message));
-    setReplyingTo(null);
-    setEditingMessage(null);
-    setViewOnceMode(false);
     requestAnimationFrame(() => flatListRef.current?.scrollToEnd({ animated: true }));
     return { message, attachmentIds, mediaGroupId };
-  }, [replyingTo, user?.id]);
+  }, [isCurrentSendThread, replyingTo, user?.id]);
 
   const discardPreparingMediaBubble = useCallback((bubble: PreparingMediaBubble | null) => {
-    if (!bubble) return;
+    if (!bubble || !isCurrentSendThread()) return;
     setMessages((current) => current.filter((message) => message.id !== bubble.message.id));
-  }, []);
+  }, [isCurrentSendThread]);
 
   const queueMediaAttachment = useCallback(async ({
     localUri,
@@ -3667,6 +3419,7 @@ const resolveQueuedVideoUri = async (
     durationMs,
     preparingBubble,
     mediaKind,
+    reservation,
   }: {
     localUri: string;
     fileName: string;
@@ -3680,13 +3433,15 @@ const resolveQueuedVideoUri = async (
     durationMs?: number | null;
     preparingBubble?: PreparingMediaBubble | null;
     mediaKind?: MessageType['mediaKind'];
+    reservation?: { scope: ChatMediaReservationScope; assertActive: () => void };
   }) => {
-    if (!user?.id || !conversationId) return;
-    const stagedUri = await stageOfflineChatUpload(localUri, fileName);
+    if (!user?.id || !conversationId || !isCurrentSendThread()) return false;
+    const stagedUri = await stageOfflineChatUpload(user.id, localUri, fileName);
     const attachmentId = preparingBubble?.attachmentIds[0] ?? createChatAttachmentId();
     let preview: Awaited<ReturnType<typeof createChatAttachmentPreview>>;
     try {
       preview = await createChatAttachmentPreview({
+        ownerUserId: user.id,
         attachmentId,
         kind: mediaType,
         localUri: stagedUri,
@@ -3697,19 +3452,19 @@ const resolveQueuedVideoUri = async (
       await removeStagedOfflineChatUpload(stagedUri);
       throw error;
     }
-    const tempId = preparingBubble?.message.id ?? `temp-${mediaType}-${Date.now()}`;
+    const tempId = preparingBubble?.message.id ?? `temp-${mediaType}-${attachmentId}`;
     const clientMessageId = tempId;
-    const queuedMessage = createQueuedMediaMessage({
+    const queuedMessage: MessageType = { ...createQueuedMediaMessage({
       id: clientMessageId,
       senderId: user.id,
       mediaType,
       stagedUri,
       fileName,
-      replyTo: preparingBubble?.message.replyTo ?? replyingTo ?? undefined,
+      replyTo: preparingBubble ? preparingBubble.message.replyTo : replyingTo ?? undefined,
       documentSizeLabel,
       documentTypeLabel,
       previewUri: preview?.localUri ?? null,
-    });
+    }), ...(preparingBubble ? { replyToId: preparingBubble.message.replyToId ?? null } : {}) };
     const optimistic: MessageType = mediaType === 'image' || mediaType === 'video'
       ? {
           ...queuedMessage,
@@ -3733,25 +3488,14 @@ const resolveQueuedVideoUri = async (
         }
       : queuedMessage;
 
-    setMessages((current) => {
-      const existingIndex = current.findIndex((message) => message.id === clientMessageId);
-      if (existingIndex < 0) return appendMessage(current, optimistic);
-      const next = current.slice();
-      next[existingIndex] = optimistic;
-      return next;
-    });
-    if (!preparingBubble) {
-      setReplyingTo(null);
-      setEditingMessage(null);
-      setViewOnceMode(false);
-    }
-
+    let enqueueMayHaveStarted = false;
     try {
-      await ChatRepository.enqueueMessageWithOutbox(
-        user.id,
-        activePeerMessageUserId,
-        chatMessageToLocalRow(user.id, activePeerMessageUserId, optimistic),
-        createQueuedMediaOutboxRow({
+      if (!isCurrentSendThread()) {
+        await Promise.all([removeStagedOfflineChatUpload(stagedUri), removeChatAttachmentPreview(preview?.localUri)]);
+        return false;
+      }
+      const localMessage = chatMessageToLocalRow(user.id, activePeerMessageUserId, optimistic);
+      const outboxItem = createQueuedMediaOutboxRow({
           ownerUserId: user.id,
           threadId: activePeerMessageUserId,
           message: optimistic,
@@ -3773,26 +3517,40 @@ const resolveQueuedVideoUri = async (
           mediaType,
           documentSizeLabel: documentSizeLabel ?? null,
           documentTypeLabel: documentTypeLabel ?? null,
-        }),
-      );
+        });
+      if (reservation) {
+        enqueueMayHaveStarted = true;
+        const promoted = await ChatRepository.promoteMediaPreparation(
+          reservation.scope, localMessage, outboxItem, reservation.assertActive,
+        );
+        if (!promoted) throw new Error('chat_media_reservation_no_longer_active');
+      } else {
+        enqueueMayHaveStarted = true;
+        await ChatRepository.enqueueMessageWithOutbox(user.id, activePeerMessageUserId, localMessage, outboxItem);
+      }
     } catch (error) {
-      setMessages((current) => current.filter((message) => message.id !== clientMessageId));
-      await Promise.all([
+      if (!reservation && isCurrentSendThread()) discardPreparingMediaBubble(preparingBubble ?? null);
+      // SQLite may have committed before a native transaction completion
+      // error surfaced. Keep the source until a later reconciler proves it is
+      // unreferenced; even a readback may race a late native completion.
+      if (!enqueueMayHaveStarted) await Promise.all([
         removeStagedOfflineChatUpload(stagedUri),
         removeChatAttachmentPreview(preview?.localUri),
       ]);
+      if (enqueueMayHaveStarted) throw new Error('chat_media_enqueue_outcome_uncertain');
       throw error;
     }
-    void ChatOutboxService.flushPending(user.id).catch((error) => {
-      if (!isLikelyNetworkError(error)) {
-        console.log('[chat] flush queued media outbox error', error);
-      }
-    });
-
+    flushQueuedSend(user.id);
+    if (!isCurrentSendThread()) return false;
+    showDurableOutgoingMessage(optimistic);
+    setReplyingTo((current) => current === replyingTo ? null : current);
+    setEditingMessage(null);
+    setViewOnceMode(false);
     setTimeout(() => {
-      flatListRef.current?.scrollToEnd({ animated: true });
+      if (isCurrentSendThread()) flatListRef.current?.scrollToEnd({ animated: true });
     }, 100);
-  }, [activePeerMessageUserId, conversationId, replyingTo, user?.id]);
+    return true;
+  }, [activePeerMessageUserId, conversationId, discardPreparingMediaBubble, flushQueuedSend, isCurrentSendThread, replyingTo, showDurableOutgoingMessage, user?.id]);
 
   const queueMediaAlbum = useCallback(async (items: {
     localUri: string;
@@ -3804,7 +3562,7 @@ const resolveQueuedVideoUri = async (
     height?: number | null;
     durationMs?: number | null;
   }[], caption = '', preparingBubble?: PreparingMediaBubble | null) => {
-    if (!user?.id || !activePeerMessageUserId || items.length < 2) return;
+    if (!user?.id || !activePeerMessageUserId || items.length < 2 || !isCurrentSendThread()) return false;
     const selectedItems = items.slice(0, 10);
     const stagedItems: {
       localUri: string;
@@ -3826,9 +3584,10 @@ const resolveQueuedVideoUri = async (
       for (let index = 0; index < selectedItems.length; index += 1) {
         const mediaItem = selectedItems[index];
         const attachmentId = preparingBubble?.attachmentIds[index] ?? createChatAttachmentId();
-        const localUri = await stageOfflineChatUpload(mediaItem.localUri, `${index}-${mediaItem.fileName}`);
+        const localUri = await stageOfflineChatUpload(user.id, mediaItem.localUri, `${index}-${mediaItem.fileName}`);
         try {
           const preview = await createChatAttachmentPreview({
+            ownerUserId: user.id,
             attachmentId,
             kind: mediaItem.mediaType,
             localUri,
@@ -3901,20 +3660,16 @@ const resolveQueuedVideoUri = async (
       replyToId: preparingBubble?.message.replyToId ?? replyingTo?.id ?? null,
       replyTo: preparingBubble?.message.replyTo ?? replyingTo ?? undefined,
     };
-    setMessages((current) => {
-      const existingIndex = current.findIndex((message) => message.id === clientMessageId);
-      if (existingIndex < 0) return appendMessage(current, optimistic);
-      const next = current.slice();
-      next[existingIndex] = optimistic;
-      return next;
-    });
-    if (!preparingBubble) {
-      setReplyingTo(null);
-      setEditingMessage(null);
-      setViewOnceMode(false);
-    }
-
+    let enqueueMayHaveStarted = false;
     try {
+      if (!isCurrentSendThread()) {
+        await Promise.all(stagedItems.flatMap((mediaItem) => [
+          removeStagedOfflineChatUpload(mediaItem.localUri),
+          removeChatAttachmentPreview(mediaItem.previewLocalUri),
+        ]));
+        return false;
+      }
+      enqueueMayHaveStarted = true;
       await ChatRepository.enqueueMessageWithOutbox(
         user.id,
         activePeerMessageUserId,
@@ -3941,20 +3696,27 @@ const resolveQueuedVideoUri = async (
         }),
       );
     } catch (error) {
-      setMessages((current) => current.filter((message) => message.id !== clientMessageId));
-      await Promise.all(
+      if (isCurrentSendThread()) discardPreparingMediaBubble(preparingBubble ?? null);
+      if (!enqueueMayHaveStarted) await Promise.all(
         stagedItems.flatMap((mediaItem) => [
           removeStagedOfflineChatUpload(mediaItem.localUri),
           removeChatAttachmentPreview(mediaItem.previewLocalUri),
         ]),
       );
+      if (enqueueMayHaveStarted) throw new Error('chat_media_enqueue_outcome_uncertain');
       throw error;
     }
-    void ChatOutboxService.flushPending(user.id).catch((error) => {
-      if (!isLikelyNetworkError(error)) console.log('[chat] flush queued media album error', error);
-    });
-    setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
-  }, [activePeerMessageUserId, replyingTo, user?.id]);
+    flushQueuedSend(user.id);
+    if (!isCurrentSendThread()) return false;
+    showDurableOutgoingMessage(optimistic);
+    setReplyingTo((current) => current === replyingTo ? null : current);
+    setEditingMessage(null);
+    setViewOnceMode(false);
+    setTimeout(() => {
+      if (isCurrentSendThread()) flatListRef.current?.scrollToEnd({ animated: true });
+    }, 100);
+    return true;
+  }, [activePeerMessageUserId, discardPreparingMediaBubble, flushQueuedSend, isCurrentSendThread, replyingTo, showDurableOutgoingMessage, user?.id]);
 
   const sendLocationMessage = useCallback(async ({
     lat,
@@ -3975,46 +3737,13 @@ const resolveQueuedVideoUri = async (
       Alert.alert('Messaging unavailable', isBlockedByMe ? 'Unblock to send messages.' : 'You can\'t message this user.');
       return null;
     }
-    if (!user?.id || !activePeerMessageUserId) return null;
-    const tempId = `temp-location-${Date.now()}`;
-    const clientMessageId = tempId;
-    const text = buildLocationMessageText({
-      lat,
-      lng,
-      label,
-      address,
-      live,
-      expiresAt,
-    });
+    if (!user?.id || !activePeerMessageUserId || !isCurrentSendThread()) return null;
+    const clientMessageId = `temp-location-${createChatAttachmentId()}`;
+    const text = buildLocationMessageText({ lat, lng, label, address, live, expiresAt });
     const mapUrl = getStaticMapUrl(lat, lng);
     const mapLink = buildMapsLink(lat, lng);
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: tempId,
-        clientMessageId,
-        text,
-        senderId: user.id,
-        timestamp: new Date(),
-        type: 'location',
-        reactions: [],
-        status: 'sending',
-        location: {
-          lat,
-          lng,
-          label,
-          address: address || undefined,
-          mapUrl: mapUrl || undefined,
-          mapLink,
-          live: Boolean(live),
-          expiresAt: live ? expiresAt ?? null : null,
-        },
-        replyToId: replyingTo?.id ?? null,
-        replyTo: replyingTo || undefined,
-      },
-    ]);
-    const optimisticLocationMessage: MessageType = {
-      id: tempId,
+    const message: MessageType = {
+      id: clientMessageId,
       clientMessageId,
       text,
       senderId: user.id,
@@ -4035,16 +3764,23 @@ const resolveQueuedVideoUri = async (
       replyToId: replyingTo?.id ?? null,
       replyTo: replyingTo || undefined,
     };
-    setReplyingTo(null);
 
-    if (live) {
-      if (!networkReady) {
-        setMessages((prev) => prev.filter((msg) => msg.id !== tempId));
-        Alert.alert('Live location', 'Live location needs an active connection.');
-        return null;
+    if (!live) {
+      if (await commitOutgoingText(message)) {
+        setReplyingTo((current) => current === replyingTo ? null : current);
       }
+      return null;
+    }
 
-      const { data, error } = await supabase
+    const dispatch = networkReady ? beginChatOutboxDispatch(user.id) : null;
+    if (!dispatch) {
+      Alert.alert('Live location', 'Live location needs an active connection.');
+      return null;
+    }
+    setMessages((current) => appendMessage(current, message));
+    try {
+      dispatch.assertActive();
+      const { data, error } = await dispatch.client
         .from('messages')
         .insert({
           text,
@@ -4053,60 +3789,40 @@ const resolveQueuedVideoUri = async (
           receiver_id: activePeerMessageUserId,
           is_read: false,
           message_type: 'location',
-          reply_to_message_id: replyingTo?.id ?? null,
+          reply_to_message_id: message.replyToId,
         })
         .select(MESSAGE_SELECT_FIELDS)
         .single();
-
-      if (error || !data) {
-        console.log('[chat] send live location error', error);
-        setMessages((prev) => prev.filter((msg) => msg.id !== tempId));
-        return null;
-      }
+      dispatch.assertActive();
+      if (error || !data) throw error ?? new Error('chat_live_location_unconfirmed');
+      if (!isCurrentSendThread()) return null;
 
       const nextMessage = mapRowToMessage(data as MessageDatabaseRow);
       void ChatRepository.upsertMessages(user.id, activePeerMessageUserId, [
         chatMessageToLocalRow(user.id, activePeerMessageUserId, nextMessage),
       ]).catch((persistError) => console.log('[chat] persist sent live location error', persistError));
-      setMessages((prev) =>
-        linkReplies(prev.map((msg) => (msg.id === tempId ? nextMessage : msg))),
-      );
+      showDurableOutgoingMessage(nextMessage, clientMessageId);
+      setReplyingTo((current) => current === replyingTo ? null : current);
       return data.id as string;
-    }
-
-    await persistLocalTextOutboxState({
-      ownerUserId: user.id,
-      threadId: activePeerMessageUserId,
-      message: optimisticLocationMessage,
-      outboxStatus: 'sending',
-    }).catch((persistError) => console.log('[chat] persist location outbox error', persistError));
-
-    if (!networkReady) {
-      const queuedMessage = transitionMessageLifecycleRecord({
-        message: optimisticLocationMessage,
-        event: 'send_deferred',
-      });
-      void persistLocalTextOutboxState({
-        ownerUserId: user.id,
-        threadId: activePeerMessageUserId,
-        message: queuedMessage,
-        outboxStatus: 'queued',
-      }).catch((persistError) => console.log('[chat] persist queued location outbox error', persistError));
-      setMessages((prev) => transitionMessageLifecycle({
-        items: prev,
-        messageId: tempId,
-        event: 'send_deferred',
-      }));
+    } catch (error) {
+      if (isCurrentSendThread()) {
+        setMessages((current) => current.filter((entry) => entry.id !== clientMessageId));
+      }
+      if (dispatch.isCurrent()) console.log('[chat] send live location error', error);
       return null;
     }
-
-    await flushLocalTextOutbox(user.id).catch((error) => {
-      if (!isLikelyNetworkError(error)) {
-        console.log('[chat] flush location outbox error', error);
-      }
-    });
-    return null;
-  }, [activePeerMessageUserId, isBlockedByMe, isChatBlocked, linkReplies, mapRowToMessage, networkReady, replyingTo, user?.id]);
+  }, [
+    activePeerMessageUserId,
+    commitOutgoingText,
+    isBlockedByMe,
+    isChatBlocked,
+    isCurrentSendThread,
+    mapRowToMessage,
+    networkReady,
+    replyingTo,
+    showDurableOutgoingMessage,
+    user?.id,
+  ]);
 
   const updateLiveLocationMessage = useCallback(async ({
     messageId,
@@ -4562,14 +4278,18 @@ const resolveQueuedVideoUri = async (
       });
       return;
     }
+    const dispatch = beginChatOutboxDispatch(user.id);
+    if (!dispatch) return;
+    const isCurrent = () => dispatch.isCurrent() && isCurrentSendThread();
     const fetchKey = `${user.id}:${activePeerMessageUserId}`;
-    if (fetchMessagesInFlightRef.current?.key === fetchKey) {
+    const inFlight = fetchMessagesInFlightRef.current;
+    if (inFlight?.key === fetchKey && inFlight.isCurrent()) {
       console.log('[chat][thread][remote] reuse-in-flight', {
         currentUserId: user.id,
         peerUserId: activePeerMessageUserId,
         existingMessageCount: messagesRef.current.length,
       });
-      await fetchMessagesInFlightRef.current.promise;
+      await inFlight.promise;
       return;
     }
     const run = async () => {
@@ -4583,15 +4303,16 @@ const resolveQueuedVideoUri = async (
       // the canonical message delta so a slower system query cannot extend
       // thread reconciliation by running serially after the message request.
       const systemRowsPromise = fetchSystemMessages();
-      const { data, replyTargetRows, error, isIncrementalFetch, threadSyncCursor } = await fetchRemoteThreadMessages({
+      const { data, replyTargetRows, error, isIncrementalFetch, threadSyncCursor, nextBefore, hasMore: hasOlder } = await fetchRemoteThreadMessages({
         currentUserId: user.id,
         peerUserId: activePeerMessageUserId,
         pageSize: PAGE_SIZE,
         selectFields: MESSAGE_SELECT_FIELDS,
         fallbackSelectFields: LEGACY_MESSAGE_SELECT_FIELDS,
         currentMessages: messagesRef.current,
+        client: dispatch.client,
       });
-      const isStaleFetch = activePeerMessageUserIdRef.current !== activePeerMessageUserId;
+      const isStaleFetch = !isCurrent() || activePeerMessageUserIdRef.current !== activePeerMessageUserId;
       if (isStaleFetch) {
         console.log('[chat][thread][remote] skip:stale-fetch', {
           currentUserId: user.id,
@@ -4633,15 +4354,7 @@ const resolveQueuedVideoUri = async (
               if (!isChatInstanceMountedRef.current) {
                 return;
               }
-              const hydrated = reconcileDeliveredFallback(linkReplies(deserializeCachedMessages(cached)));
-              console.log('[chat][thread][remote] network-fallback-cache-applied', {
-                currentUserId: user.id,
-                peerUserId: activePeerMessageUserId,
-                cachedMessageCount: hydrated.length,
-              });
-              setMessages(hydrated);
-              setHasMore(hydrated.length >= PAGE_SIZE);
-              setOldestTimestamp(hydrated[0]?.timestamp ?? null);
+              await hydrateCachedThreadMessages(cached);
             }
           }
           if (!isChatInstanceMountedRef.current) {
@@ -4670,11 +4383,11 @@ const resolveQueuedVideoUri = async (
       const ordered = reconcileFetchedThreadRows({
         rows: (data || []) as MessageDatabaseRow[],
         previousMessages: messagesRef.current,
-        hiddenMessageIds: hiddenMessageIdsRef.current,
+        hiddenMessageIds: new Set([...hiddenMessageIdsRef.current, ...mutationHiddenIdsRef.current]),
         isIncrementalFetch,
         mapRow: mapRowToMessage,
         mergeOfflineMedia: mergeOfflineMediaIntoMessage,
-        mergeReceipt: mergeMessageWithMonotonicReceipt,
+        mergeReceipt: (previous, next) => mergeMessageWithMonotonicReceipt(previous, next, user.id),
       });
       const replyTargetMessages = (replyTargetRows || []).map((row) =>
         mapRowToMessage(row as MessageDatabaseRow),
@@ -4690,17 +4403,18 @@ const resolveQueuedVideoUri = async (
         isIncrementalFetch,
       });
       const systemRows = await systemRowsPromise;
-      if (!isChatInstanceMountedRef.current) {
+      if (!isCurrent() || !isChatInstanceMountedRef.current) {
         console.log('[chat][thread][remote] skip:unmounted-after-system', {
           currentUserId: user.id,
           peerUserId: activePeerMessageUserId,
         });
         return;
       }
-      const combined = [...orderedWithReplies, ...systemRows].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
-      const linked = reconcileDeliveredFallback(linkReplies(combined, replyTargetMessages));
+      const combined = [...orderedWithReplies, ...systemRows].sort(compareChatHistoryItems);
+      const linked = linkReplies(combined, replyTargetMessages);
       let mergedForState: MessageType[] = linked;
       setMessages((prev) => {
+        if (!isCurrent()) return prev;
         if (!isIncrementalFetch && linked.length === 0 && prev.length > 0) {
           mergedForState = prev;
           console.log('[chat][thread][remote] state-preserve-existing', {
@@ -4710,16 +4424,15 @@ const resolveQueuedVideoUri = async (
           });
           return prev;
         }
-        const fetchedMessages = isIncrementalFetch ? mergeIncrementalThreadMessages(prev, linked) : linked;
-        mergedForState = reconcileDeliveredFallback(
-          linkReplies(
-            mergeFetchedMessagesWithLocalPending({
-              fetchedMessages,
-              previousMessages: prev,
-              currentUserId: user.id,
-            }),
-            replyTargetMessages,
-          ),
+        const fetchedMessages = mergeIncrementalThreadMessages(prev, linked, user.id)
+          .filter((message) => !mutationHiddenIdsRef.current.has(message.id));
+        mergedForState = linkReplies(
+          mergeFetchedMessagesWithLocalPending({
+            fetchedMessages,
+            previousMessages: prev,
+            currentUserId: user.id,
+          }),
+          replyTargetMessages,
         );
         mergedForState = preserveUnchangedMessageReferences(
           prev,
@@ -4783,7 +4496,7 @@ const resolveQueuedVideoUri = async (
         })();
       }
       if (chatThreadCacheKey) {
-        void writeOfflineSnapshot(chatThreadCacheKey, serializeCachedMessages(mergedForState));
+        void writeOfflineSnapshot(chatThreadCacheKey, serializeCachedMessages(canonicalThreadSnapshot(mergedForState)));
       }
       void ChatRepository.markSyncSucceeded(user.id, 'thread_messages', {
         threadId: activePeerMessageUserId,
@@ -4792,22 +4505,23 @@ const resolveQueuedVideoUri = async (
       void syncMessageReactions(mergedForState.map((msg) => msg.id).filter((id) => !id.startsWith('system:')));
       const viewOnceIds = mergedForState.filter((msg) => msg.isViewOnce).map((msg) => msg.id);
       void syncViewOnceStatus(viewOnceIds);
-      if (!isIncrementalFetch) {
-        setHasMore((data || []).length === PAGE_SIZE);
+      if (historyPagingRef.current?.key !== fetchKey) {
+        historyPagingRef.current = { key: fetchKey, before: nextBefore, hasMore: hasOlder };
+        setHasMore(hasOlder);
         setOldestTimestamp(ordered[0]?.timestamp ?? null);
       }
 
-      await acknowledgeIncomingMessagesDelivered(user.id, null, activePeerMessageUserId);
-      await focusedThreadReadActionRef.current();
     };
-    const promise = run().finally(() => {
-      if (fetchMessagesInFlightRef.current?.key === fetchKey) {
+    const promise = run().catch((error) => {
+      if (isCurrent()) console.log('[chat][thread][remote] fetch error', error);
+    }).finally(() => {
+      if (fetchMessagesInFlightRef.current?.promise === promise) {
         fetchMessagesInFlightRef.current = null;
       }
     });
-    fetchMessagesInFlightRef.current = { key: fetchKey, promise };
+    fetchMessagesInFlightRef.current = { key: fetchKey, promise, isCurrent };
     await promise;
-  }, [activePeerMessageUserId, chatThreadCacheKey, linkReplies, mapRowToMessage, reconcileDeliveredFallback, syncMessageReactions, syncViewOnceStatus, user?.id]);
+  }, [activePeerMessageUserId, chatThreadCacheKey, hydrateCachedThreadMessages, isCurrentSendThread, linkReplies, mapRowToMessage, syncMessageReactions, syncViewOnceStatus, user?.id]);
 
   useEffect(() => {
     localHydrationActionRefs.current = {
@@ -4903,289 +4617,128 @@ const resolveQueuedVideoUri = async (
     }
   }, []);
 
-  const clearPendingDeliveredHintTimer = useCallback((messageId: string) => {
-    const timer = pendingDeliveredHintTimersRef.current[messageId];
-    if (timer) {
-      clearTimeout(timer);
-      delete pendingDeliveredHintTimersRef.current[messageId];
-    }
-  }, []);
-
   useEffect(() => {
+    const readTimers = pendingReadTimersRef.current;
+    const receiptTimers = pendingReceiptSyncTimersRef.current;
     return () => {
-      Object.values(pendingReadTimersRef.current).forEach((timer) => clearTimeout(timer));
-      pendingReadTimersRef.current = {};
-      Object.values(pendingReceiptSyncTimersRef.current).forEach((timer) => clearTimeout(timer));
-      pendingReceiptSyncTimersRef.current = {};
-      Object.values(pendingDeliveredHintTimersRef.current).forEach((timer) => clearTimeout(timer));
-      pendingDeliveredHintTimersRef.current = {};
-      readReceiptBatcherRef.current.dispose();
-    };
-  }, []);
-
-  const hintOutgoingDelivered = useCallback(
-    (messageId: string) => {
-      if (pendingDeliveredHintTimersRef.current[messageId]) return;
-      pendingDeliveredHintTimersRef.current[messageId] = setTimeout(() => {
-        delete pendingDeliveredHintTimersRef.current[messageId];
-        setMessages((prev) =>
-          markOutgoingMessageDelivered({
-            items: prev,
-            messageId,
-            currentUserId: user?.id,
-          })
-        );
-      }, 320);
-    },
-    [user?.id]
-  );
-
-  const syncOutgoingReceiptState = useCallback(
-    async (messageId: string): Promise<MessageType['status'] | null> => {
-      if (!user?.id || !activePeerMessageUserId) return null;
-      clearPendingReceiptSyncTimer(messageId);
-      const { data, error } = await supabase
-        .from('messages')
-        .select('id,is_read,delivered_at')
-        .eq('id', messageId)
-        .eq('sender_id', user.id)
-        .maybeSingle();
-      if (error || !data) return null;
-      clearPendingDeliveredHintTimer(messageId);
-      let resolvedStatus: MessageType['status'] | null = null;
-      setMessages((prev) => {
-        const nextState = applySyncedOutgoingReceiptState({
-          items: prev,
-          messageId,
-          currentUserId: user.id,
-          isRead: Boolean(data.is_read),
-          deliveredAt: data.delivered_at,
-        });
-        resolvedStatus = nextState.resolvedStatus;
-        return nextState.items;
+      Object.keys(readTimers).forEach((id) => {
+        clearTimeout(readTimers[id]);
+        delete readTimers[id];
       });
-      if (resolvedStatus === 'sent' || resolvedStatus === 'delivered' || resolvedStatus === 'read') {
-        void ChatRepository.markMessageReceiptState(
-          user.id,
-          activePeerMessageUserId,
-          messageId,
-          resolvedStatus,
-        ).catch((localError) => console.log('[chat] local receipt state persist error', localError));
+      Object.keys(receiptTimers).forEach((id) => {
+        clearTimeout(receiptTimers[id]);
+        delete receiptTimers[id];
+      });
+    };
+  }, [sendThreadScope]);
+
+  const syncOutgoingReceiptStates = useCallback(
+    async (dispatch: ChatOutboxDispatch, messageIds: string[]) => {
+      const isCurrent = () => dispatch.isCurrent() && isCurrentSendThread();
+      if (!activePeerMessageUserId || !isCurrent()) return null;
+      try {
+        const { data, error } = await dispatch.client.from('messages')
+          .select('id,recipient_delivered_at,recipient_read_at')
+          .eq('sender_id', dispatch.ownerUserId)
+          .eq('receiver_id', activePeerMessageUserId)
+          .in('id', messageIds);
+        if (error || !isCurrent()) return null;
+
+        const receiptRows = new Map(data.map((row) => [row.id, row]));
+        setMessages((previous) => {
+          if (!isCurrent()) return previous;
+          return previous.map((message) => {
+            const row = receiptRows.get(message.id);
+            if (!row || message.senderId !== dispatch.ownerUserId || message.deletedForAll) return message;
+            return mergeMessageWithMonotonicReceipt(message, {
+              ...message,
+              status: getCanonicalOutgoingReceiptStatus(row),
+              canonicalReceipt: getCanonicalReceipt(row),
+            }, dispatch.ownerUserId);
+          });
+        });
+        for (const row of data) {
+          const proof = getCanonicalReceipt(row);
+          if (!proof || !isCurrent()) continue;
+          void ChatRepository.mergeOutgoingReceiptProof(
+            dispatch.ownerUserId, activePeerMessageUserId, row.id, proof, () => {
+              if (!isCurrent()) throw new Error('chat_receipt_scope_expired');
+            },
+          ).catch(() => {});
+        }
+        return data;
+      } catch {
+        return null;
       }
-      return resolvedStatus;
     },
-    [activePeerMessageUserId, clearPendingDeliveredHintTimer, clearPendingReceiptSyncTimer, user?.id]
+    [activePeerMessageUserId, isCurrentSendThread],
   );
 
   const scheduleOutgoingReceiptStateSync = useCallback(
-    (messageId: string, attempt = 0) => {
-      if (pendingReceiptSyncTimersRef.current[messageId]) return;
-      if (attempt === 0 && peerPresenceDisplay.online) {
-        hintOutgoingDelivered(messageId);
-      }
+    (messageId: string) => {
+      if (!user?.id || !isCanonicalReceiptMessageId(messageId) || pendingReceiptSyncTimersRef.current[messageId]) return;
+      const dispatch = beginChatOutboxDispatch(user.id);
+      if (!dispatch) return;
       pendingReceiptSyncTimersRef.current[messageId] = setTimeout(() => {
-        delete pendingReceiptSyncTimersRef.current[messageId];
-        void syncOutgoingReceiptState(messageId).then((status) => {
-          if ((status === 'sent' || status === 'sending' || status === 'queued' || status === null) && attempt < 5) {
-            scheduleOutgoingReceiptStateSync(messageId, attempt + 1);
-          }
-        });
-      }, attempt === 0 ? 500 : Math.min(2800, 900 + attempt * 450));
+        clearPendingReceiptSyncTimer(messageId);
+        void syncOutgoingReceiptStates(dispatch, [messageId]);
+      }, 900);
     },
-    [hintOutgoingDelivered, peerPresenceDisplay.online, syncOutgoingReceiptState]
+    [clearPendingReceiptSyncTimer, syncOutgoingReceiptStates, user?.id],
   );
 
   const refreshOutgoingReceiptStates = useCallback(() => {
     if (!user?.id || !networkReadyRef.current) return;
-    const pendingMessageIds = Array.from(
-      new Set(
-        messagesRef.current
-          .filter((message) =>
-            message.senderId === user.id &&
-            !String(message.id).startsWith('temp-') &&
-            message.status !== 'read' &&
-            message.status !== 'failed',
-          )
-          .map((message) => message.id),
-      ),
-    );
-
-    pendingMessageIds.forEach((messageId, index) => {
-      if (pendingReceiptSyncTimersRef.current[messageId]) return;
-      pendingReceiptSyncTimersRef.current[messageId] = setTimeout(() => {
-        delete pendingReceiptSyncTimersRef.current[messageId];
-        void syncOutgoingReceiptState(messageId);
-      }, Math.min(index * 120, 720));
-    });
-  }, [syncOutgoingReceiptState, user?.id]);
+    const dispatch = beginChatOutboxDispatch(user.id);
+    if (!dispatch) return;
+    const ids = messagesRef.current
+      .filter((message) => message.senderId === user.id && !message.deletedForAll &&
+        isCanonicalReceiptMessageId(message.id) && !message.canonicalReceipt?.readAt)
+      .map((message) => message.id);
+    void (async () => {
+      for (let index = 0; index < ids.length && dispatch.isCurrent() && isCurrentSendThread(); index += 100) {
+        if (!await syncOutgoingReceiptStates(dispatch, ids.slice(index, index + 100))) break;
+      }
+    })();
+  }, [isCurrentSendThread, syncOutgoingReceiptStates, user?.id]);
 
   useEffect(() => {
     refreshOutgoingReceiptStatesRef.current = refreshOutgoingReceiptStates;
   }, [refreshOutgoingReceiptStates]);
 
-  const markOutgoingMessagesDelivered = useCallback(() => {
-    setMessages((prev) => {
-      prev.forEach((msg) => {
-        if (
-          msg.senderId === user?.id &&
-          msg.status !== 'read' &&
-          msg.status !== 'delivered' &&
-          msg.status !== 'failed'
-        ) {
-          clearPendingDeliveredHintTimer(msg.id);
-        }
-      });
-      return markAllOutgoingMessagesDelivered({
-        items: prev,
-        currentUserId: user?.id,
-      });
-    });
-  }, [clearPendingDeliveredHintTimer, user?.id]);
-
-  const retryFailedTextMessage = useCallback(async (messageId: string) => {
-    if (!user?.id || !activePeerMessageUserId || isChatBlocked) return;
-
-    const failedMessage = messagesRef.current.find((msg) => msg.id === messageId);
-    const retryPayload = buildRetryFailedTextPayload({
-      failedMessage,
-      currentUserId: user.id,
-    });
-    if (!failedMessage || !retryPayload) return;
-    const { clientMessageId, sendingMessage: sendingRetryMessage } = createTextRetryPlan({
-      message: failedMessage,
-    });
-
-    Haptics.selectionAsync().catch(() => {});
-
-    setMessages((prev) => transitionMessageLifecycle({
-      items: prev.map((msg) => (msg.id === messageId ? { ...msg, clientMessageId } : msg)),
-      messageId,
-      event: 'send_started',
-    }));
-    await persistLocalTextOutboxState({
-      ownerUserId: user.id,
-      threadId: activePeerMessageUserId,
-      message: sendingRetryMessage,
-      outboxStatus: 'sending',
-    }).catch((persistError) => console.log('[chat] persist retry text outbox error', persistError));
-
-    if (!networkReady) {
-      const queuedRetryMessage = transitionMessageLifecycleRecord({
-        message: sendingRetryMessage,
-        event: 'send_deferred',
-      });
-      void persistLocalTextOutboxState({
-        ownerUserId: user.id,
-        threadId: activePeerMessageUserId,
-        message: queuedRetryMessage,
-        outboxStatus: 'queued',
-      }).catch((persistError) => console.log('[chat] persist queued retry text outbox error', persistError));
-      setMessages((prev) => transitionMessageLifecycle({
-        items: prev,
-        messageId,
-        event: 'send_deferred',
-      }));
-      return;
-    }
-
-    const { data: guardData, error } = await supabase.functions.invoke('private-message-guard-send', {
-      body: {
-        receiverId: activePeerMessageUserId,
-        clientMessageId,
-        text: retryPayload.text,
-        messageType: 'text',
-        replyToMessageId: retryPayload.replyToMessageId,
-      },
-    });
-    const guardResult = (guardData ?? {}) as {
-      ok?: boolean;
-      code?: string;
-      message?: MessageDatabaseRow;
-      restricted_until?: string | null;
-    };
-    const data = guardResult.message ?? null;
-
-    if (error || !data) {
-      if (error && isLikelyNetworkError(error)) {
-        const queuedRetryMessage = transitionMessageLifecycleRecord({
-          message: sendingRetryMessage,
-          event: 'send_deferred',
-        });
-        void persistLocalTextOutboxState({
-          ownerUserId: user.id,
-          threadId: activePeerMessageUserId,
-          message: queuedRetryMessage,
-          outboxStatus: 'queued',
-        }).catch((persistError) => console.log('[chat] persist queued retry text outbox error', persistError));
-        setMessages((prev) => transitionMessageLifecycle({
-          items: prev,
-          messageId,
-          event: 'send_deferred',
-        }));
-        return;
-      }
-      console.log('[chat] retry failed message error', error ?? guardResult.code);
-      const failureCode = (error as { code?: string } | null)?.code
-        ?? guardResult.code
-        ?? 'retry_failed';
-      const failure = getChatGuardFailurePresentation({
-        action: 'retry',
-        code: failureCode,
-        restrictedUntil: guardResult.restricted_until,
-      });
-      const failedRetryMessage = transitionMessageLifecycleRecord({
-        message: sendingRetryMessage,
-        event: 'retryable_failure',
-      });
-      void persistLocalTextOutboxState({
-        ownerUserId: user.id,
-        threadId: activePeerMessageUserId,
-        message: failedRetryMessage,
-        outboxStatus: 'failed',
-        error: {
-          code: failureCode,
-          message: guardResult.ok === false
-            ? failure.outboxMessage
-            : (error as { message?: string } | null)?.message ?? failure.outboxMessage,
-        },
-      }).catch((persistError) => console.log('[chat] persist failed retry text outbox error', persistError));
-      setMessages((prev) => transitionMessageLifecycle({
-        items: prev,
-        messageId,
-        event: 'retryable_failure',
-      }));
-      Alert.alert(failure.title, failure.message);
-      return;
-    }
-
-    const mapped = mapRowToMessage(data as MessageDatabaseRow);
-    void ChatRepository.upsertMessages(user.id, activePeerMessageUserId, [
-      chatMessageToLocalRow(user.id, activePeerMessageUserId, mapped),
-    ])
-      .then(() =>
-        markLocalTextOutboxStatus({
-          ownerUserId: user.id,
-          localMessageId: clientMessageId,
-          status: 'sent',
-        }),
-      )
-      .catch((persistError) => console.log('[chat] persist sent retry text outbox error', persistError));
-    setMessages((prev) =>
-      linkReplies(
-        reconcileMessageWithServer({
-          items: prev,
-          messageId,
-          serverMessage: mapped,
-        })
-      )
-    );
-    scheduleOutgoingReceiptStateSync(data.id as string);
-  }, [activePeerMessageUserId, isChatBlocked, linkReplies, mapRowToMessage, markLocalMessageFailed, networkReady, scheduleOutgoingReceiptStateSync, user?.id]);
-
   const retryFailedMessage = useCallback(async (message: MessageType) => {
-    if (!user?.id || isChatBlocked || message.status !== 'failed') return;
-    if (message.type === 'text') {
-      await retryFailedTextMessage(message.id);
+    if (!user?.id || message.senderId !== user.id || !isCurrentSendThread()) return;
+    if (message.type === 'text' && message.status === 'queued' &&
+      message.sendErrorCode === CHAT_GUARDED_RECONCILE_ONLY) {
+      const outcome = await ChatOutboxService.checkGuardedTextOutcome(user.id, message.clientMessageId ?? message.id);
+      if (!isCurrentSendThread()) return;
+      if (outcome === 'confirmed') {
+        Alert.alert('Send confirmed', 'The server has confirmed this message.');
+      } else {
+        Alert.alert('Send status unknown', 'The message may have been sent. Please check its status again later.');
+      }
+      return;
+    }
+    if (message.status !== 'failed') return;
+    if (message.sendErrorCode === CHAT_MEDIA_OUTCOME_UNRESOLVED) {
+      if (!mediaOwner?.isCurrent()) return;
+      const result = await ChatOutboxService.checkMediaPublicationOutcome(user.id, message.clientMessageId ?? message.id);
+      if (!mediaOwner.isCurrent() || !isCurrentSendThread()) return;
+      if (result === 'storage_unavailable') {
+        Alert.alert('Send status not saved', 'Local storage is unavailable. Your draft has not been resent.');
+      } else if (result === 'unavailable' || result === 'unresolved') {
+        const failure = getChatAttachmentFailurePresentation(CHAT_MEDIA_OUTCOME_UNRESOLVED);
+        Alert.alert(failure.title, failure.message);
+      }
+      return;
+    }
+    if (isChatBlocked) return;
+    if (isTextOutboxMessage(message)) {
+      if (!message.text.trim() && !message.providerMedia) return;
+      const { sendingMessage } = createTextRetryPlan({ message });
+      if (await commitOutgoingText(sendingMessage, message.id)) {
+        Haptics.selectionAsync().catch(() => {});
+      }
       return;
     }
     if (message.type === 'image' || message.type === 'video') {
@@ -5203,6 +4756,26 @@ const resolveQueuedVideoUri = async (
       }
     }
     const localMessageId = message.clientMessageId ?? message.id;
+    const retryAttachment = async () => {
+      if (!isCurrentSendThread()) return;
+      try {
+        const { requeued } = await ChatOutboxService.retryMessage(user.id, localMessageId, { flush: false });
+        if (requeued) flushQueuedSend(user.id);
+        if (!isCurrentSendThread()) return;
+        if (!requeued) {
+          Alert.alert('Retry unavailable', 'This attachment is no longer available on this device.');
+          return;
+        }
+        showDurableOutgoingMessage(transitionMessageLifecycleRecord({
+          message: { ...message, sendErrorCode: undefined },
+          event: 'retry_requested',
+        }));
+      } catch (error) {
+        if (isCurrentSendThread() && shouldShowAttachmentRetryFailure(isLikelyNetworkError(error))) {
+          Alert.alert('Retry failed', 'Unable to resend this attachment right now.');
+        }
+      }
+    };
     if ((message.mediaItems?.length ?? 0) > 1) {
       Alert.alert(
         'Finish this album',
@@ -5214,66 +4787,28 @@ const resolveQueuedVideoUri = async (
             style: 'destructive',
             onPress: () => {
               void ChatOutboxService.cancelMessage(user.id, localMessageId).then(() => {
-                setMessages((current) => current.filter((entry) => entry.id !== message.id));
+                if (isCurrentSendThread()) setMessages((current) => current.filter((entry) => entry.id !== message.id));
               });
             },
           },
           {
             text: 'Send ready items',
             onPress: () => {
-              setMessages((current) => transitionMessageLifecycle({
-                items: current,
-                messageId: message.id,
-                event: 'retry_requested',
-              }));
               void ChatOutboxService.sendRemainingAlbumItems(user.id, localMessageId).then((sent) => {
-                if (!sent) Alert.alert('Album unchanged', 'At least one unfinished item must be retried or removed first.');
+                if (!sent && isCurrentSendThread()) Alert.alert('Album unchanged', 'At least one unfinished item must be retried or removed first.');
               });
             },
           },
           {
             text: 'Retry unfinished',
-            onPress: () => {
-              setMessages((current) => transitionMessageLifecycle({
-                items: current,
-                messageId: message.id,
-                event: networkReady ? 'send_started' : 'retry_requested',
-              }));
-              void ChatOutboxService.retryMessage(user.id, localMessageId).then((result) => {
-                if (!result.requeued) Alert.alert('Retry unavailable', 'The unfinished media is no longer on this device.');
-              });
-            },
+            onPress: () => void retryAttachment(),
           },
         ],
       );
       return;
     }
-    setMessages((current) => transitionMessageLifecycle({
-      items: current,
-      messageId: message.id,
-      event: networkReady ? 'send_started' : 'retry_requested',
-    }));
-    try {
-      const result = await ChatOutboxService.retryMessage(user.id, localMessageId);
-      if (!result.requeued) {
-        setMessages((current) => transitionMessageLifecycle({
-          items: current,
-          messageId: message.id,
-          event: 'retryable_failure',
-        }));
-        Alert.alert('Retry unavailable', 'This attachment is no longer available on this device.');
-      }
-    } catch (error) {
-      setMessages((current) => transitionMessageLifecycle({
-        items: current,
-        messageId: message.id,
-        event: 'retryable_failure',
-      }));
-      if (shouldShowAttachmentRetryFailure(isLikelyNetworkError(error))) {
-        Alert.alert('Retry failed', 'Unable to resend this attachment right now.');
-      }
-    }
-  }, [isChatBlocked, networkReady, retryFailedTextMessage, user?.id]);
+    await retryAttachment();
+  }, [commitOutgoingText, flushQueuedSend, isChatBlocked, isCurrentSendThread, mediaOwner, showDurableOutgoingMessage, user?.id]);
 
   const saveAlbumCaptionAndRetry = useCallback(async (caption: string) => {
     if (!user?.id || !albumCaptionEditorMessage || albumCaptionSaving) return;
@@ -5344,110 +4879,67 @@ const resolveQueuedVideoUri = async (
   }, [chatSafetyStorageKey]);
 
   const loadEarlier = useCallback(async () => {
-    if (
-      !user?.id ||
-      !activePeerMessageUserId ||
-      loadingEarlierRef.current ||
-      !oldestTimestamp
-    ) return;
+    if (!user?.id || !activePeerMessageUserId || loadingEarlierRef.current || !hasMore) return;
+    const key = user.id + ':' + activePeerMessageUserId;
     loadingEarlierRef.current = true;
     setLoadingEarlier(true);
     shouldAutoScrollRef.current = false;
     wasAtBottomRef.current = false;
+    const applyPage = (items: MessageType[], targets: MessageType[] = []) => {
+      if (!items.length) return;
+      setMessages((previous) => {
+        if (!isCurrentSendThread()) return previous;
+        const hidden = mutationHiddenIdsRef.current;
+        const canonicalItems = items.filter((message) => !hidden.has(message.id) && !hiddenMessageIdsRef.current.has(message.id));
+        return linkReplies(mergeIncrementalThreadMessages(previous, canonicalItems, user.id), targets);
+      });
+    };
     try {
-      const localReadStartedAt = Date.now();
-      const localRows = await Promise.race([
-        ChatRepository.getMessages(user.id, activePeerMessageUserId, {
-          limit: PAGE_SIZE,
-          before: oldestTimestamp.toISOString(),
-        }),
-        new Promise<ChatMessageRow[]>((resolve) => {
-          setTimeout(() => resolve([]), Platform.OS === 'ios' ? 1200 : 2500);
-        }),
-      ]);
-      if (localRows.length === 0 && Date.now() - localReadStartedAt >= (Platform.OS === 'ios' ? 1150 : 2450)) {
-        console.log('[chat][thread][local] load-earlier-timeout', {
-          currentUserId: user.id,
-          peerUserId: activePeerMessageUserId,
-          platform: Platform.OS,
-          durationMs: Date.now() - localReadStartedAt,
+      const dispatch = networkReadyRef.current ? beginChatOutboxDispatch(user.id) : null;
+      if (!dispatch) {
+        const oldest = messagesRef.current.find((message) => isChatCanonicalId(message.id));
+        const before = oldest && getChatHistoryCursor({
+          id: oldest.id, created_at: oldest.serverCreatedAt ?? oldest.timestamp.toISOString(),
         });
-      }
-      const localEarlierMessages = localRows.map(localRowToChatMessage);
-      let networkBefore = oldestTimestamp;
-
-      if (localEarlierMessages.length > 0) {
-        setMessages((prev) => {
-          const existing = new Set(prev.map((msg) => msg.id));
-          const merged = localEarlierMessages.filter((msg) => !existing.has(msg.id));
-          if (merged.length === 0) return prev;
-          const combined = [...merged, ...prev].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
-          return linkReplies(combined);
-        });
-        networkBefore = localEarlierMessages[0]?.timestamp ?? oldestTimestamp;
-        setOldestTimestamp(networkBefore);
-
-        if (localEarlierMessages.length >= PAGE_SIZE) {
-          setHasMore(true);
-          return;
-        }
-      }
-
-      const { data, error } = await supabase
-        .from('messages')
-        .select(MESSAGE_SELECT_FIELDS)
-        .or(
-          `and(sender_id.eq.${user.id},receiver_id.eq.${activePeerMessageUserId}),and(sender_id.eq.${activePeerMessageUserId},receiver_id.eq.${user.id})`
-        )
-        .lt('created_at', networkBefore.toISOString())
-        .order('created_at', { ascending: false })
-        .limit(PAGE_SIZE);
-
-      if (error) {
-        console.log('[chat] load earlier error', error);
-        if (localEarlierMessages.length > 0) {
-          setHasMore(localEarlierMessages.length >= PAGE_SIZE);
-        }
+        if (!before) return;
+        const localRows = await ChatRepository.getMessages(user.id, activePeerMessageUserId, { limit: PAGE_SIZE, before });
+        if (!isCurrentSendThread()) return;
+        applyPage(localRows.map(localRowToChatMessage));
+        setHasMore(localRows.length === PAGE_SIZE || Boolean(historyPagingRef.current?.hasMore));
         return;
       }
 
-      const hiddenSet = hiddenMessageIdsRef.current;
-      const previousById = new Map(messagesRef.current.map((message) => [message.id, message] as const));
-      const mapped: MessageType[] = (data || []).map((row: MessageDatabaseRow) =>
-        {
-          const previous = previousById.get(row.id);
-          const withOfflineMedia = mergeOfflineMediaIntoMessage(mapRowToMessage(row), previous);
-          return previous
-            ? mergeMessageWithMonotonicReceipt(previous, withOfflineMedia)
-            : withOfflineMedia;
-        }
-      ).filter((msg) => !hiddenSet.has(msg.id));
-
-      const ordered = mapped.reverse();
-      if (ordered.length > 0) {
-        void ChatRepository.upsertMessages(
-          user.id,
-          activePeerMessageUserId,
-          ordered.map((message) => chatMessageToLocalRow(user.id, activePeerMessageUserId, message)),
-        );
-        setMessages((prev) => {
-          const existing = new Set(prev.map((msg) => msg.id));
-          const merged = ordered.filter((msg) => !existing.has(msg.id));
-          if (merged.length === 0) return prev;
-          const combined = [...merged, ...prev].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
-          return linkReplies(combined);
-        });
-        void syncMessageReactions(ordered.map((msg) => msg.id).filter((id) => !id.startsWith('system:')));
-        const viewOnceIds = ordered.filter((msg) => msg.isViewOnce).map((msg) => msg.id);
-        void syncViewOnceStatus(viewOnceIds);
-        setOldestTimestamp(ordered[0]?.timestamp ?? networkBefore);
+      const paging = historyPagingRef.current;
+      if (!paging || paging.key !== key) {
+        await fetchMessages();
+        return;
       }
-      setHasMore((data || []).length === PAGE_SIZE);
+      if (!paging.before || !paging.hasMore) return;
+      const result = await fetchRemoteThreadMessages({
+        currentUserId: user.id, peerUserId: activePeerMessageUserId, pageSize: PAGE_SIZE,
+        selectFields: MESSAGE_SELECT_FIELDS, fallbackSelectFields: LEGACY_MESSAGE_SELECT_FIELDS,
+        currentMessages: messagesRef.current, client: dispatch.client, before: paging.before,
+      });
+      if (!isCurrentSendThread() || !dispatch.isCurrent() || result.error) return;
+
+      const mapped = result.data.map((row) => mapRowToMessage(row as MessageDatabaseRow));
+      const targets = result.replyTargetRows.map((row) => mapRowToMessage(row as MessageDatabaseRow));
+      applyPage(mapped, targets);
+      historyPagingRef.current = { key, before: result.nextBefore, hasMore: result.hasMore };
+      setHasMore(result.hasMore);
+      void ChatRepository.upsertMessages(user.id, activePeerMessageUserId,
+        mapped.map((message) => chatMessageToLocalRow(user.id, activePeerMessageUserId, message)))
+        .catch(() => {});
+      void syncMessageReactions(mapped.map((message) => message.id));
+      const viewOnceIds = mapped.filter((message) => message.isViewOnce).map((message) => message.id);
+      if (viewOnceIds.length) void syncViewOnceStatus(viewOnceIds);
+    } catch (error) {
+      if (isCurrentSendThread()) console.log('[chat] load earlier error', error);
     } finally {
       loadingEarlierRef.current = false;
       setLoadingEarlier(false);
     }
-  }, [activePeerMessageUserId, linkReplies, loadingEarlier, mapRowToMessage, oldestTimestamp, syncMessageReactions, syncViewOnceStatus, user?.id]);
+  }, [activePeerMessageUserId, fetchMessages, hasMore, isCurrentSendThread, linkReplies, mapRowToMessage, syncMessageReactions, syncViewOnceStatus, user?.id]);
 
   const startFocusedThreadHydration = useCallback(() => {
     if (!user?.id || !activePeerMessageUserId) return () => {};
@@ -5462,9 +4954,39 @@ const resolveQueuedVideoUri = async (
 
   const startThreadMessageRealtime = useCallback(() => {
       if (!user?.id || !activePeerMessageUserId) return () => {};
+      let stopped = false;
       const handleRealtimeStatus = (status: string) => {
         threadSyncCoordinatorRef.current?.handleRealtimeStatus(status);
+        if (status === 'SUBSCRIBED') refreshOutgoingReceiptStates();
       };
+      const withReceiptScope = (work: (dispatch: ChatOutboxDispatch, isCurrent: () => boolean) => Promise<void>) => {
+        const dispatch = beginChatOutboxDispatch(user.id);
+        if (!dispatch || stopped || !isCurrentSendThread() || hasOrderedChatMutationFeed(user.id)) return;
+        const isCurrent = () => !stopped && dispatch.isCurrent() && isCurrentSendThread() && !hasOrderedChatMutationFeed(user.id);
+        void work(dispatch, isCurrent).catch((error) => {
+          if (isCurrent()) console.log('[chat] thread Realtime processing error', error);
+        });
+      };
+      const processCanonicalEvent = (
+        row: MessageDatabaseRow,
+        dispatch: ChatOutboxDispatch,
+        isCurrent: () => boolean,
+        map = mapRowToMessage,
+      ) => processThreadRealtimeMessage({
+        row,
+        hydrate: (eventRow) => fetchCanonicalRealtimeMessageRow(eventRow, dispatch),
+        map,
+        persist: async (message) => {
+          if (!isCurrent()) return;
+          await ChatRepository.upsertMessages(user.id, activePeerMessageUserId, [
+            chatMessageToLocalRow(user.id, activePeerMessageUserId, message),
+          ]).catch((error) => console.log('[chat] thread Realtime local persist error', error));
+        },
+        markSyncSucceeded: (cursor) => isCurrent() ? ChatRepository.markSyncSucceeded(user.id, 'thread_messages', {
+          threadId: activePeerMessageUserId, cursor: cursor ?? null,
+        }) : undefined,
+        getCursor: (message) => message.created_at,
+      });
 
       const stopRealtime = subscribeThreadMessageRealtime({
         currentUserId: user.id,
@@ -5472,28 +4994,13 @@ const resolveQueuedVideoUri = async (
         onStatus: handleRealtimeStatus,
         onInboxInsert: (row) => {
           setIsTyping(false);
-          void (async () => {
-            const { canonicalRow, message: incomingMessage } = await processThreadRealtimeMessage({
-              row: row as MessageDatabaseRow,
-              hydrate: fetchCanonicalRealtimeMessageRow,
-              map: mapRowToMessage,
-              persist: async (message) => {
-                await ChatRepository.upsertMessages(user.id, activePeerMessageUserId, [
-                  chatMessageToLocalRow(user.id, activePeerMessageUserId, message),
-                ]).catch((error) => console.log('[chat] inbox realtime insert local persist error', error));
-              },
-              markSyncSucceeded: async (cursor) => {
-                await ChatRepository.markSyncSucceeded(user.id, 'thread_messages', {
-                  threadId: activePeerMessageUserId,
-                  cursor: cursor ?? null,
-                });
-              },
-              getCursor: (message) => message.created_at,
-            });
+          withReceiptScope(async (dispatch, isCurrent) => {
+            const { canonicalRow, message: incomingMessage } = await processCanonicalEvent(row as MessageDatabaseRow, dispatch, isCurrent);
+            if (!isCurrent()) return;
             setMessages((prev) => {
-              if (hiddenMessageIdsRef.current.has(canonicalRow.id)) return prev;
+              if (!isCurrent() || hiddenMessageIdsRef.current.has(canonicalRow.id)) return prev;
               if (prev.some((msg) => msg.id === canonicalRow.id)) return prev;
-              return reconcileDeliveredFallback(linkReplies([...prev, incomingMessage]));
+              return linkReplies([...prev, incomingMessage]);
             });
             if (!hiddenMessageIdsRef.current.has(canonicalRow.id)) {
               void syncMessageReactions([canonicalRow.id]);
@@ -5501,78 +5008,52 @@ const resolveQueuedVideoUri = async (
                 void syncViewOnceStatus([canonicalRow.id]);
               }
             }
-            void acknowledgeIncomingMessagesDelivered(user.id, canonicalRow.id, activePeerMessageUserId);
-            void focusedThreadReadActionRef.current({ forceRemote: true });
-          })();
+          });
         },
         onInboxUpdate: (row) => {
           if (hiddenMessageIdsRef.current.has(row.id)) return;
           setIsTyping(false);
-          void (async () => {
+          withReceiptScope(async (dispatch, isCurrent) => {
             const previous = messagesRef.current.find((msg) => msg.id === row.id);
-            const { canonicalRow, message: hydratedMessage } = await processThreadRealtimeMessage({
-              row: row as MessageDatabaseRow,
-              hydrate: fetchCanonicalRealtimeMessageRow,
-              map: (canonicalRow) => mergeOfflineMediaIntoMessage(mapRowToMessage(canonicalRow), previous),
-              persist: async (message) => {
-                await ChatRepository.upsertMessages(user.id, activePeerMessageUserId, [
-                  chatMessageToLocalRow(user.id, activePeerMessageUserId, message),
-                ]).catch((error) => console.log('[chat] inbox realtime update local persist error', error));
-              },
-              markSyncSucceeded: (cursor) => ChatRepository.markSyncSucceeded(user.id, 'thread_messages', {
-                threadId: activePeerMessageUserId, cursor: cursor ?? null,
-              }),
-              getCursor: (message) => message.created_at,
-            });
-            const nextMessage = hydratedMessage;
-            setMessages((prev) =>
-              reconcileDeliveredFallback(
-                linkReplies(
-                  prev.map((msg) =>
-                    msg.id === canonicalRow.id
-                      ? {
-                          ...nextMessage,
-                          reactions: msg.reactions ?? [],
-                          offlineImageUri: msg.offlineImageUri,
-                          offlineVideoUri: msg.offlineVideoUri,
-                        }
-                      : msg
-                  ),
-                ),
-              ),
+            const { canonicalRow, message: nextMessage } = await processCanonicalEvent(
+              row as MessageDatabaseRow,
+              dispatch,
+              isCurrent,
+              (eventRow) => mergeOfflineMediaIntoMessage(mapRowToMessage(eventRow), previous),
             );
-          })();
+            if (!isCurrent()) return;
+            setMessages((prev) =>
+              isCurrent() ? linkReplies(
+                prev.map((msg) =>
+                  msg.id === canonicalRow.id
+                    ? {
+                        ...mergeCanonicalChatProjections(msg, nextMessage, user.id),
+                        reactions: msg.reactions ?? [],
+                        offlineImageUri: msg.offlineImageUri,
+                        offlineVideoUri: msg.offlineVideoUri,
+                      }
+                    : msg
+                ),
+              ) : prev,
+            );
+          });
         },
         onSentInsert: (row) => {
-          void (async () => {
-            const { canonicalRow, message: sentMessage } = await processThreadRealtimeMessage({
-              row: row as MessageDatabaseRow, hydrate: fetchCanonicalRealtimeMessageRow, map: mapRowToMessage,
-              persist: async (message) => {
-                await ChatRepository.upsertMessages(user.id, activePeerMessageUserId, [
-                  chatMessageToLocalRow(user.id, activePeerMessageUserId, message),
-                ]).catch((error) => console.log('[chat] sent realtime insert local persist error', error));
-              },
-              markSyncSucceeded: (cursor) => ChatRepository.markSyncSucceeded(user.id, 'thread_messages', {
-                threadId: activePeerMessageUserId, cursor: cursor ?? null,
-              }),
-              getCursor: (message) => message.created_at,
-            });
+          withReceiptScope(async (dispatch, isCurrent) => {
+            const { canonicalRow, message: sentMessage } = await processCanonicalEvent(row as MessageDatabaseRow, dispatch, isCurrent);
+            if (!isCurrent()) return;
             setMessages((prev) => {
-              if (hiddenMessageIdsRef.current.has(canonicalRow.id)) return prev;
+              if (!isCurrent() || hiddenMessageIdsRef.current.has(canonicalRow.id)) return prev;
               if (prev.some((msg) => msg.id === canonicalRow.id)) return prev;
               const rowType = canonicalRow.message_type ?? 'text';
-              const tempIndex = prev.findIndex((msg) => {
-                if (canonicalRow.client_message_id && msg.clientMessageId === canonicalRow.client_message_id) return true;
-                if ((msg.status !== 'sending' && msg.status !== 'queued') || msg.senderId !== user.id) return false;
-                if (rowType === 'voice') return msg.type === 'voice';
-                if (rowType === 'image' || rowType === 'video') return msg.type === rowType;
-                if (rowType === 'text' && canonicalRow.text?.startsWith(DOCUMENT_TEXT_PREFIX)) return msg.type === 'document';
-                return msg.text === canonicalRow.text;
-              });
+              const tempIndex = canonicalRow.client_message_id
+                ? prev.findIndex((msg) => msg.senderId === user.id &&
+                    getOptimisticChatClientId(msg) === canonicalRow.client_message_id)
+                : -1;
               const nextMessage = mergeOfflineMediaIntoMessage(sentMessage, prev[tempIndex]);
               if (tempIndex >= 0) {
                 const previous = prev[tempIndex];
-                if (rowType === 'image' && previous?.offlineImageUri && nextMessage.imageUrl) {
+                if (mediaOwner?.isCurrent() && !nextMessage.isViewOnce && rowType === 'image' && previous?.offlineImageUri && nextMessage.imageUrl) {
                   const cacheKey = nextMessage.storagePath ?? nextMessage.imageUrl;
                   setCachedImageUris((current) =>
                     current[cacheKey] === previous.offlineImageUri
@@ -5587,8 +5068,9 @@ const resolveQueuedVideoUri = async (
                     cacheKey,
                     previous.offlineImageUri,
                     nextMessage.imageUrl,
+                    mediaOwner,
                   ).then((durableUri) => {
-                    if (!durableUri) return;
+                    if (!durableUri || !isCurrent()) return;
                     setCachedImageUris((current) => ({
                       ...current,
                       [cacheKey]: durableUri,
@@ -5602,7 +5084,7 @@ const resolveQueuedVideoUri = async (
                   });
                   nextMessage.offlineImageUri = previous.offlineImageUri;
                 }
-                if (rowType === 'video' && previous?.offlineVideoUri && nextMessage.videoUrl) {
+                if (mediaOwner?.isCurrent() && !nextMessage.isViewOnce && rowType === 'video' && previous?.offlineVideoUri && nextMessage.videoUrl) {
                   const cacheKey = nextMessage.storagePath ?? nextMessage.videoUrl;
                   setCachedVideoUris((current) =>
                     current[cacheKey] === previous.offlineVideoUri
@@ -5617,8 +5099,9 @@ const resolveQueuedVideoUri = async (
                     cacheKey,
                     previous.offlineVideoUri,
                     nextMessage.videoUrl,
+                    mediaOwner,
                   ).then((durableUri) => {
-                    if (!durableUri) return;
+                    if (!durableUri || !isCurrent()) return;
                     setCachedVideoUris((current) => ({
                       ...current,
                       [cacheKey]: durableUri,
@@ -5634,9 +5117,9 @@ const resolveQueuedVideoUri = async (
                 }
                 const next = [...prev];
                 next[tempIndex] = nextMessage;
-                return reconcileDeliveredFallback(linkReplies(next));
+                return linkReplies(next);
               }
-              return reconcileDeliveredFallback(linkReplies([...prev, mergeOfflineMediaIntoMessage(nextMessage, undefined)]));
+              return linkReplies([...prev, mergeOfflineMediaIntoMessage(nextMessage, undefined)]);
             });
             if (!hiddenMessageIdsRef.current.has(canonicalRow.id)) {
               void syncMessageReactions([canonicalRow.id]);
@@ -5644,45 +5127,35 @@ const resolveQueuedVideoUri = async (
                 void syncViewOnceStatus([canonicalRow.id]);
               }
             }
-            if (!canonicalRow.is_read && !canonicalRow.delivered_at) {
+            if (!canonicalRow.recipient_read_at) {
               scheduleOutgoingReceiptStateSync(canonicalRow.id);
             }
-          })();
+          });
         },
         onSentUpdate: (row) => {
           if (hiddenMessageIdsRef.current.has(row.id)) return;
-          void (async () => {
-            const { canonicalRow, message: nextMessage } = await processThreadRealtimeMessage({
-              row: row as MessageDatabaseRow, hydrate: fetchCanonicalRealtimeMessageRow, map: mapRowToMessage,
-              persist: async (message) => {
-                await ChatRepository.upsertMessages(user.id, activePeerMessageUserId, [
-                  chatMessageToLocalRow(user.id, activePeerMessageUserId, message),
-                ]).catch((error) => console.log('[chat] sent realtime update local persist error', error));
-              },
-              markSyncSucceeded: (cursor) => ChatRepository.markSyncSucceeded(user.id, 'thread_messages', {
-                threadId: activePeerMessageUserId, cursor: cursor ?? null,
-              }),
-              getCursor: (message) => message.created_at,
-            });
+          withReceiptScope(async (dispatch, isCurrent) => {
+            const { canonicalRow, message: nextMessage } = await processCanonicalEvent(row as MessageDatabaseRow, dispatch, isCurrent);
+            if (!isCurrent()) return;
             setMessages((prev) =>
-              reconcileDeliveredFallback(
-                linkReplies(
-                  prev.map((msg) =>
-                    msg.id === canonicalRow.id
-                      ? {
-                          ...mergeMessageWithMonotonicReceipt(msg, nextMessage),
-                          reactions: msg.reactions ?? [],
-                        }
-                      : msg
-                  ),
+              isCurrent() ? linkReplies(
+                prev.map((msg) =>
+                  msg.id === canonicalRow.id
+                    ? {
+                        ...mergeCanonicalChatProjections(msg, nextMessage, user.id),
+                        reactions: msg.reactions ?? [],
+                      }
+                    : msg
                 ),
-              ),
+              ) : prev,
             );
-          })();
+          });
         },
         onSystemInsert: (row) => {
+        if (stopped || !isCurrentSendThread()) return;
         const nextMessage = mapSystemRowToMessage(row as SystemMessageRow);
         setMessages((prev) => {
+          if (stopped || !isCurrentSendThread()) return prev;
           if (prev.some((msg) => msg.id === nextMessage.id)) return prev;
           const combined = [...prev, nextMessage].sort(
             (a, b) => a.timestamp.getTime() - b.timestamp.getTime()
@@ -5693,6 +5166,7 @@ const resolveQueuedVideoUri = async (
       });
 
       return () => {
+        stopped = true;
         stopRealtime();
         if (reconnectTimerRef.current) {
           clearTimeout(reconnectTimerRef.current);
@@ -5702,11 +5176,12 @@ const resolveQueuedVideoUri = async (
       activePeerMessageUserId,
       conversationId,
       fetchCanonicalRealtimeMessageRow,
-      fetchMessages,
+      isCurrentSendThread,
       linkReplies,
       mapRowToMessage,
       mapSystemRowToMessage,
-      reconcileDeliveredFallback,
+      mediaOwner,
+      refreshOutgoingReceiptStates,
       scheduleOutgoingReceiptStateSync,
       syncMessageReactions,
       syncViewOnceStatus,
@@ -5721,14 +5196,17 @@ const resolveQueuedVideoUri = async (
         conversationId,
         peerUserId: resolvedPeerAuthUserId,
         onReactionInsert: (row) => {
+        if (hasOrderedChatMutationFeed(user.id)) return wakeOwnerChatMutationSync(user.id);
         if (!messagesRef.current.some((msg) => msg.id === row.message_id)) return;
         applyReactionUpdate(row as ReactionRow, 'upsert');
       },
       onReactionUpdate: (row) => {
+        if (hasOrderedChatMutationFeed(user.id)) return wakeOwnerChatMutationSync(user.id);
         if (!messagesRef.current.some((msg) => msg.id === row.message_id)) return;
         applyReactionUpdate(row as ReactionRow, 'upsert');
       },
       onReactionDelete: (row) => {
+        if (hasOrderedChatMutationFeed(user.id)) return wakeOwnerChatMutationSync(user.id);
         if (!messagesRef.current.some((msg) => msg.id === row.message_id)) return;
         applyReactionUpdate(row as ReactionRow, 'delete');
       },
@@ -5785,13 +5263,11 @@ const resolveQueuedVideoUri = async (
         },
         onPeerOpenedThread: () => {
           markPeerThreadActive();
-          markOutgoingMessagesDelivered();
         },
         onPeerTypingBroadcast: ({ typing }) => {
           if (typing) {
             markPeerThreadActive();
             setPeerTypingUntil(new Date(Date.now() + 5000).toISOString());
-            markOutgoingMessagesDelivered();
             return;
           }
           setPeerTypingUntil(null);
@@ -5816,7 +5292,6 @@ const resolveQueuedVideoUri = async (
         }
       };
     }, [
-      markOutgoingMessagesDelivered,
       markPeerThreadActive,
       markPeerThreadInactive,
       refreshPeerStatus,
@@ -5835,134 +5310,205 @@ const resolveQueuedVideoUri = async (
     startSynchronization: startThreadSynchronization,
   });
 
-  const markFocusedThreadRead = useCallback(async (
-    options?: { forceRemote?: boolean },
-  ) => {
-    if (
-      !user?.id ||
-      !activePeerMessageUserId ||
-      !isScreenFocusedRef.current ||
-      AppState.currentState !== 'active'
-    ) {
-      return;
-    }
-    const currentUserId = user.id;
-    const peerUserId = activePeerMessageUserId;
+  const cancelReadDwell = useCallback(() => {
+    Object.keys(pendingReadTimersRef.current).forEach(clearPendingReadTimer);
+  }, [clearPendingReadTimer]);
 
-    const latestLoadedIncomingAt = getLatestIncomingMessageTimestamp(messagesRef.current, peerUserId);
-    if (latestLoadedIncomingAt !== null) {
-      markChatThreadOptimisticallyRead(
-        currentUserId,
-        peerUserId,
-        latestLoadedIncomingAt,
-      );
-    }
-    setMessages((prev) =>
-      markLoadedIncomingMessagesRead({
-        items: prev,
-        currentUserId,
-      }),
-    );
+  const cancelVisibleReadRetry = useCallback(() => {
+    visibleReadRetryRef.current?.dispose();
+    visibleReadRetryRef.current = null;
+    visibleReadRetryOverflowRef.current.clear();
+  }, []);
 
-    await focusedThreadReadCoordinatorRef.current.acknowledge({
-      currentUserId,
-      peerUserId,
-      forceRemote: options?.forceRemote,
-      persistLocal: async () => {
-        const { timedOut } = await withLocalOperationTimeout(
-          ChatRepository.markThreadRead(currentUserId, peerUserId),
-          LOCAL_CHAT_OPERATION_TIMEOUT_MS,
-          undefined,
-        );
-        if (timedOut) console.log('[chat][thread][read] local-timeout', { currentUserId, peerUserId });
-      },
-      persistSnapshot: () => patchChatConversationReadSnapshot(currentUserId, peerUserId),
-      markRemote: async () =>
-        await ChatThreadActionsService.markThreadRead({ peerUserId, currentUserId }),
-    });
-  }, [activePeerMessageUserId, user?.id]);
+  const scheduleMarkAsRead = useCallback(
+    async (messageId: string) => {
+      if (!user?.id || !activePeerMessageUserId || isChatBlocked ||
+        !isScreenFocusedRef.current ||
+        AppState.currentState !== 'active' || !viewableReadCandidateIdsRef.current.has(messageId) ||
+        unresolvedVisibleReadIdsRef.current.has(messageId) ||
+        pendingReadTimersRef.current[messageId] || visibleReadInFlightRef.current.has(messageId) ||
+        visibleReadRetryRef.current?.has(messageId) || visibleReadRetryOverflowRef.current.has(messageId)) return;
+      // A probe can fence local observations without authorizing network writes.
+      const probe = beginChatGenerationProbe(user.id);
+      if (!probe) return;
 
-  useEffect(() => {
-    focusedThreadReadActionRef.current = markFocusedThreadRead;
-  }, [markFocusedThreadRead]);
+      const isCurrent = () => probe.isCurrent() && isCurrentSendThread();
+      visibleReadInFlightRef.current.set(messageId, probe);
+      const preferenceAtDwellStart = await captureReadPreferenceBeforeDwell(ChatRepository, probe.ownerUserId, probe.isCurrent);
+      if (visibleReadInFlightRef.current.get(messageId) !== probe) return;
+      visibleReadInFlightRef.current.delete(messageId);
+      if (!isCurrent() || !isScreenFocusedRef.current || AppState.currentState !== 'active' ||
+        !viewableReadCandidateIdsRef.current.has(messageId) || unresolvedVisibleReadIdsRef.current.has(messageId)) return;
+      let observationRecorded = false;
+      let qualified = false;
+      let initiallyOnline = false;
+      let qualifiedOnlineProvenance: boolean | null = null;
+      let observationGeneration: { generationId: string; targetId: string } | null = null;
+      const sendWhenVisible = async (): Promise<'done' | 'retry'> => {
+        clearPendingReadTimer(messageId);
+        if (!isCurrent() || !isScreenFocusedRef.current || AppState.currentState !== 'active' ||
+          !viewableReadCandidateIdsRef.current.has(messageId)) return 'done';
+        const target = messagesRef.current.find((item) => item.id === messageId);
+        if (!isVisibleReadReceiptCandidate(target, probe.ownerUserId, activePeerMessageUserId)) return 'done';
+        const firstQualification = !qualified;
+        if (firstQualification) {
+          qualified = true;
+          initiallyOnline = networkReadyRef.current && readConnectivityVerifiedRef.current;
+          qualifiedOnlineProvenance = !networkReadyRef.current ? false : initiallyOnline ? true : null;
+        }
+
+        visibleReadInFlightRef.current.set(messageId, probe);
+        if (!observationRecorded) {
+          const observation = await persistQualifiedReadObservation(
+            ChatRepository, probe.ownerUserId, activePeerMessageUserId, messageId, probe.isCurrent, qualifiedOnlineProvenance,
+            preferenceAtDwellStart,
+            (generation) => { observationGeneration = generation; },
+          );
+          observationRecorded = observation === 'recorded';
+          if (!probe.isCurrent()) {
+            if (visibleReadInFlightRef.current.get(messageId) === probe) visibleReadInFlightRef.current.delete(messageId);
+            return 'done';
+          }
+          if (!observationRecorded) {
+            if (visibleReadInFlightRef.current.get(messageId) === probe) visibleReadInFlightRef.current.delete(messageId);
+            return observation === 'retry' ? 'retry' : 'done';
+          }
+        }
+        if (!isCurrent() || !isScreenFocusedRef.current || AppState.currentState !== 'active' ||
+          !viewableReadCandidateIdsRef.current.has(messageId)) {
+          if (visibleReadInFlightRef.current.get(messageId) === probe) visibleReadInFlightRef.current.delete(messageId);
+          return 'done';
+        }
+        if (!networkReadyRef.current) {
+          if (visibleReadInFlightRef.current.get(messageId) === probe) visibleReadInFlightRef.current.delete(messageId);
+          return 'retry';
+        }
+        const dispatch = beginChatOutboxDispatch(probe.ownerUserId);
+        if (!dispatch || dispatch.sessionGeneration !== probe.sessionGeneration || !dispatch.isCurrent()) {
+          if (visibleReadInFlightRef.current.get(messageId) === probe) visibleReadInFlightRef.current.delete(messageId);
+          return 'retry';
+        }
+        const isSendCurrent = () => isCurrent() && dispatch.isCurrent();
+        let outcome: 'retry' | 'rejected' | 'blocked';
+        try {
+          const privateSeen = await recordPrivateChatSeen(dispatch, activePeerMessageUserId, messageId);
+          if (!isSendCurrent()) {
+            if (visibleReadInFlightRef.current.get(messageId) === probe) visibleReadInFlightRef.current.delete(messageId);
+            return 'done';
+          }
+          if (privateSeen && !privateSeenVisibleIdsRef.current.has(messageId)) {
+            privateSeenVisibleIdsRef.current.add(messageId);
+            setMessages((previous) => isSendCurrent() ? previous.map((item) =>
+              item.id === messageId && item.senderId === activePeerMessageUserId
+                ? { ...item, status: 'read' } : item,
+            ) : previous);
+            void ChatRepository.markIncomingMessageLocallyRead(
+              dispatch.ownerUserId, activePeerMessageUserId, messageId,
+            ).catch(() => {});
+          }
+          if (privateSeen && observationGeneration) {
+            try {
+              await ChatRepository.confirmQualifiedReadPrivateSeen(
+                dispatch.ownerUserId, activePeerMessageUserId, messageId, observationGeneration,
+                () => { if (!isSendCurrent()) throw new Error('chat_private_seen_scope_retired'); },
+              );
+            } catch { /* The owner worker retains and retries the observation. */ }
+          }
+          // Public acknowledgement is disabled until the backend atomically
+          // fences the observation generation as well as the preference revision.
+          outcome = 'blocked';
+        } catch (error) {
+          outcome = classifyChatReceiptError(error);
+        }
+        if (visibleReadInFlightRef.current.get(messageId) !== probe) return 'done';
+        visibleReadInFlightRef.current.delete(messageId);
+        if (observationRecorded) { wakePrivateSeenReplay(probe.ownerUserId); wakePublicReadReplay(probe.ownerUserId); }
+        if (!isSendCurrent()) return 'done';
+        if (outcome === 'rejected' || outcome === 'blocked') {
+          // The public read remains unresolved until session or scope changes.
+          unresolvedVisibleReadIdsRef.current.add(messageId);
+        }
+        return outcome === 'retry' ? 'retry' : 'done';
+      };
+
+      pendingReadTimersRef.current[messageId] = setTimeout(() => {
+        void sendWhenVisible().then((result) => {
+          if (result !== 'retry' || !isCurrent() || !isScreenFocusedRef.current ||
+            AppState.currentState !== 'active' || !viewableReadCandidateIdsRef.current.has(messageId)) return;
+          visibleReadRetryRef.current ??= new ChatVisibleReadRetryQueue(() => {
+            const next = visibleReadRetryOverflowRef.current.entries().next().value;
+            if (!next) return;
+            const [nextId, retry] = next;
+            if (visibleReadRetryRef.current?.enqueue(nextId, retry)) visibleReadRetryOverflowRef.current.delete(nextId);
+          });
+          if (!visibleReadRetryRef.current.enqueue(messageId, sendWhenVisible)) {
+            visibleReadRetryOverflowRef.current.set(messageId, sendWhenVisible);
+          }
+        });
+      }, CHAT_READ_RECEIPT_DELAY_MS);
+    },
+    [activePeerMessageUserId, clearPendingReadTimer, isChatBlocked, isCurrentSendThread, user?.id],
+  );
+
+  const scheduleVisibleReads = useCallback(() => {
+    viewableReadCandidateIdsRef.current.forEach(scheduleMarkAsRead);
+  }, [scheduleMarkAsRead]);
 
   useFocusEffect(
     useCallback(() => {
       isScreenFocusedRef.current = true;
       if (user?.id && activePeerMessageUserId) {
         activeThreadTokenRef.current = setActiveChatThread(user.id, activePeerMessageUserId);
-        void markFocusedThreadRead();
+        scheduleVisibleReads();
       }
       return () => {
         isScreenFocusedRef.current = false;
         clearActiveChatThread(user?.id, activePeerMessageUserId, activeThreadTokenRef.current);
         activeThreadTokenRef.current = null;
-        if (user?.id && activePeerMessageUserId) {
-          focusedThreadReadCoordinatorRef.current.clear(user.id, activePeerMessageUserId);
-        }
-        viewableReadCandidateIdsRef.current.clear();
-        Object.values(pendingReadTimersRef.current).forEach((timer) => clearTimeout(timer));
-        pendingReadTimersRef.current = {};
-        readReceiptBatcherRef.current.dispose();
+        cancelReadDwell();
+        cancelVisibleReadRetry();
       };
-    }, [activePeerMessageUserId, markFocusedThreadRead, user?.id]),
+    }, [activePeerMessageUserId, cancelReadDwell, cancelVisibleReadRetry, scheduleVisibleReads, user?.id]),
   );
 
-  const scheduleReadReceiptFlush = useCallback(
-    (messageId: string) => {
-      if (!user?.id || !activePeerMessageUserId) return;
-      readReceiptBatcherRef.current.enqueue({
-        messageId,
-        currentUserId: user.id,
-        peerUserId: activePeerMessageUserId,
-      });
-    },
-    [activePeerMessageUserId, user?.id],
-  );
+  useLayoutEffect(() => {
+    return () => {
+      viewableReadCandidateIdsRef.current.clear();
+      unresolvedVisibleReadIdsRef.current.clear();
+      privateSeenVisibleIdsRef.current.clear();
+      visibleReadInFlightRef.current.clear();
+      cancelReadDwell();
+      cancelVisibleReadRetry();
+    };
+  }, [cancelReadDwell, cancelVisibleReadRetry, sendThreadScope]);
 
-  const markAsRead = useCallback(
-    (messageId: string) => {
-      if (!user?.id || !activePeerMessageUserId) return;
-      clearPendingReadTimer(messageId);
-      if (!isScreenFocusedRef.current || AppState.currentState !== 'active') {
-        return;
-      }
-      if (!viewableReadCandidateIdsRef.current.has(messageId)) {
-        return;
-      }
-      const targetMessage = messagesRef.current.find((message) => message.id === messageId);
-      if (!shouldScheduleMessageRead({ item: targetMessage, currentUserId: user.id })) {
-        return;
-      }
-      setMessages((prev) =>
-        markIncomingMessageRead({
-          items: prev,
-          messageId,
-          currentUserId: user.id,
-        })
-      );
-      markChatThreadOptimisticallyRead(
-        user.id,
-        activePeerMessageUserId,
-        targetMessage.timestamp,
-      );
-      scheduleReadReceiptFlush(messageId);
-    },
-    [activePeerMessageUserId, clearPendingReadTimer, scheduleReadReceiptFlush, user?.id]
-  );
+  useEffect(() => {
+    if (networkReady) visibleReadRetryRef.current?.wake();
+    scheduleVisibleReads();
+  }, [networkReady, scheduleVisibleReads]);
 
-  const scheduleMarkAsRead = useCallback(
-    (messageId: string) => {
-      if (!isScreenFocusedRef.current || AppState.currentState !== 'active') return;
-      if (!viewableReadCandidateIdsRef.current.has(messageId)) return;
-      if (pendingReadTimersRef.current[messageId]) return;
-      pendingReadTimersRef.current[messageId] = setTimeout(() => {
-        delete pendingReadTimersRef.current[messageId];
-        void markAsRead(messageId);
-      }, CHAT_READ_RECEIPT_DELAY_MS);
-    },
-    [markAsRead]
-  );
+  useEffect(() => {
+    const sessionSubscription = getApplicationChatSession().owner.subscribe(() => {
+      unresolvedVisibleReadIdsRef.current.clear();
+      privateSeenVisibleIdsRef.current.clear();
+      visibleReadInFlightRef.current.clear();
+      cancelReadDwell();
+      cancelVisibleReadRetry();
+      scheduleVisibleReads();
+      if (isScreenFocusedRef.current && networkReadyRef.current) {
+        void localHydrationActionRefs.current.fetchMessages();
+        refreshOutgoingReceiptStatesRef.current();
+      }
+    });
+    const appSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') scheduleVisibleReads();
+      else { cancelReadDwell(); cancelVisibleReadRetry(); }
+    });
+    return () => {
+      sessionSubscription();
+      appSubscription.remove();
+    };
+  }, [cancelReadDwell, cancelVisibleReadRetry, scheduleVisibleReads]);
 
   useEffect(() => {
     let loop: Animated.CompositeAnimation | null = null;
@@ -6472,64 +6018,26 @@ const resolveQueuedVideoUri = async (
       Alert.alert('Messaging unavailable', isBlockedByMe ? 'Unblock to send messages.' : 'You can\'t message this user.');
       return;
     }
-    const trimmed = inputText.trim();
+    const draft = inputTextRef.current;
+    const draftRevision = inputTextRevisionRef.current;
+    const trimmed = draft.trim();
     if (!trimmed || !user?.id || !activePeerMessageUserId) return;
-    if (textSendInFlightRef.current) return;
-    textSendInFlightRef.current = true;
-    Haptics.selectionAsync().catch(() => {});
     const optimistic = createOptimisticTextMessage({
       text: trimmed,
       senderId: user.id,
       replyTo: replyingTo ?? undefined,
+      clientMessageId: `temp-text-${createChatAttachmentId()}`,
     });
-    const tempId = optimistic.id;
+    if (!(await commitOutgoingText(optimistic)) || !isCurrentSendThread()) return;
 
-    setMessages((prev) => [...prev, optimistic]);
-    await persistLocalTextOutboxState({
-      ownerUserId: user.id,
-      threadId: activePeerMessageUserId,
-      message: optimistic,
-      outboxStatus: 'sending',
-    }).catch((persistError) => console.log('[chat] persist text outbox error', persistError));
-    setInputText('');
-    updateTyping('');
-    setReplyingTo(null);
-    setEditingMessage(null);
-
-    if (!networkReady) {
-      const queuedMessage = transitionMessageLifecycleRecord({
-        message: optimistic,
-        event: 'send_deferred',
-      });
-      void persistLocalTextOutboxState({
-        ownerUserId: user.id,
-        threadId: activePeerMessageUserId,
-        message: queuedMessage,
-        outboxStatus: 'queued',
-      }).catch((persistError) => console.log('[chat] persist queued text outbox error', persistError));
-      setMessages((prev) => transitionMessageLifecycle({
-        items: prev,
-        messageId: tempId,
-        event: 'send_deferred',
-      }));
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: true });
-      }, 100);
-      textSendInFlightRef.current = false;
-      return;
+    Haptics.selectionAsync().catch(() => {});
+    if (inputTextRevisionRef.current === draftRevision) {
+      setInputText('');
+      updateTyping('');
     }
-    await flushLocalTextOutbox(user.id)
-      .catch((error) => {
-        if (!isLikelyNetworkError(error)) {
-          console.log('[chat] flush text outbox error', error);
-        }
-      })
-      .finally(() => {
-        textSendInFlightRef.current = false;
-      });
-
+    setReplyingTo((current) => current === replyingTo ? null : current);
     setTimeout(() => {
-      flatListRef.current?.scrollToEnd({ animated: true });
+      if (isCurrentSendThread()) flatListRef.current?.scrollToEnd({ animated: true });
     }, 100);
   };
 
@@ -6540,7 +6048,7 @@ const resolveQueuedVideoUri = async (
     }
     if (!peerResolved || !user?.id || !activePeerMessageUserId) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    const tempId = `temp-sticker-${Date.now()}`;
+    const tempId = `temp-sticker-${createChatAttachmentId()}`;
     const clientMessageId = tempId;
     const payload = buildStickerPayload(sticker);
     const optimisticStickerMessage: MessageType = {
@@ -6560,46 +6068,21 @@ const resolveQueuedVideoUri = async (
       replyToId: replyingTo?.id ?? null,
       replyTo: replyingTo || undefined,
     };
-    setMessages((prev) => [
-      ...prev,
-      optimisticStickerMessage,
-    ]);
-    await persistLocalTextOutboxState({
-      ownerUserId: user.id,
-      threadId: activePeerMessageUserId,
-      message: optimisticStickerMessage,
-      outboxStatus: 'sending',
-    }).catch((persistError) => console.log('[chat] persist sticker outbox error', persistError));
+    if (!(await commitOutgoingText(optimisticStickerMessage)) || !isCurrentSendThread()) return;
     setShowMoodStickers(false);
-    setReplyingTo(null);
+    setReplyingTo((current) => current === replyingTo ? null : current);
     setEditingMessage(null);
     setViewOnceMode(false);
-
-    if (!networkReady) {
-      const queuedMessage = transitionMessageLifecycleRecord({
-        message: optimisticStickerMessage,
-        event: 'send_deferred',
-      });
-      void persistLocalTextOutboxState({
-        ownerUserId: user.id,
-        threadId: activePeerMessageUserId,
-        message: queuedMessage,
-        outboxStatus: 'queued',
-      }).catch((persistError) => console.log('[chat] persist queued sticker outbox error', persistError));
-      setMessages((prev) => transitionMessageLifecycle({
-        items: prev,
-        messageId: tempId,
-        event: 'send_deferred',
-      }));
-      return;
-    }
-
-    await flushLocalTextOutbox(user.id).catch((error) => {
-      if (!isLikelyNetworkError(error)) {
-        console.log('[chat] flush sticker outbox error', error);
-      }
-    });
-  }, [peerResolved, activePeerMessageUserId, isBlockedByMe, isChatBlocked, networkReady, replyingTo, user?.id]);
+  }, [
+    activePeerMessageUserId,
+    commitOutgoingText,
+    isBlockedByMe,
+    isChatBlocked,
+    isCurrentSendThread,
+    peerResolved,
+    replyingTo,
+    user?.id,
+  ]);
 
   const sendProviderGif = useCallback(async (gif: ChatProviderExpressionSelection) => {
     if (isChatBlocked) {
@@ -6608,7 +6091,7 @@ const resolveQueuedVideoUri = async (
     }
     if (!peerResolved || !user?.id || !activePeerMessageUserId) return;
     const providerMedia = buildChatProviderMediaReference(gif);
-    const tempId = `temp-expression-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const tempId = `temp-expression-${createChatAttachmentId()}`;
     const optimisticMessage: MessageType = {
       id: tempId,
       clientMessageId: tempId,
@@ -6625,47 +6108,17 @@ const resolveQueuedVideoUri = async (
     };
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (!(await commitOutgoingText(optimisticMessage)) || !isCurrentSendThread()) return;
     setShowMoodStickers(false);
-    setMessages((prev) => [...prev, optimisticMessage]);
-    await persistLocalTextOutboxState({
-      ownerUserId: user.id,
-      threadId: activePeerMessageUserId,
-      message: optimisticMessage,
-      outboxStatus: 'sending',
-    }).catch((persistError) => console.log('[chat] persist provider expression outbox error', persistError));
-    setReplyingTo(null);
+    setReplyingTo((current) => current === replyingTo ? null : current);
     setEditingMessage(null);
     setViewOnceMode(false);
-
-    if (!networkReady) {
-      const queuedMessage = transitionMessageLifecycleRecord({
-        message: optimisticMessage,
-        event: 'send_deferred',
-      });
-      void persistLocalTextOutboxState({
-        ownerUserId: user.id,
-        threadId: activePeerMessageUserId,
-        message: queuedMessage,
-        outboxStatus: 'queued',
-      }).catch((persistError) => console.log('[chat] persist queued provider expression error', persistError));
-      setMessages((prev) => transitionMessageLifecycle({
-        items: prev,
-        messageId: tempId,
-        event: 'send_deferred',
-      }));
-      return;
-    }
-
-    await flushLocalTextOutbox(user.id).catch((error) => {
-      if (!isLikelyNetworkError(error)) {
-        console.log('[chat] flush provider expression outbox error', error);
-      }
-    });
   }, [
     activePeerMessageUserId,
+    commitOutgoingText,
     isBlockedByMe,
     isChatBlocked,
-    networkReady,
+    isCurrentSendThread,
     peerResolved,
     replyingTo,
     user?.id,
@@ -6931,7 +6384,7 @@ const resolveQueuedVideoUri = async (
         await recording.stop();
         uri = recording.uri ?? uri;
       }
-      if (uri) {
+      if (uri && !recordingDraftRef.current?.preserveOnDiscard) {
         await FileSystem.deleteAsync(uri, { idempotent: true });
       }
       await setAudioModeAsync({
@@ -6949,12 +6402,17 @@ const resolveQueuedVideoUri = async (
   }, [isRecording, resetRecordingState]);
 
   const sendVoiceRecording = useCallback(async () => {
-    if ((!recordingRef.current && !recordingDraftRef.current) || !user?.id || !conversationId || isUploadingVoice) return;
+    if (
+      (!recordingRef.current && !recordingDraftRef.current) ||
+      !user?.id || !activePeerMessageUserId || !isCurrentSendThread() || voiceSendInFlightRef.current
+    ) return;
+    voiceSendInFlightRef.current = true;
     setIsUploadingVoice(true);
     const recording = recordingRef.current;
     const draft = recordingDraftRef.current;
-    let uri: string | null = draft?.uri ?? null;
+    let recoverableUri = draft?.uri ?? null;
     let durationSeconds = Math.max(recordingDuration, draft?.durationSeconds ?? 0);
+    let enqueueMayHaveStarted = false;
     try {
       if (voicePreviewSoundRef.current) {
         voicePreviewSoundRef.current.pause();
@@ -6968,67 +6426,49 @@ const resolveQueuedVideoUri = async (
           durationSeconds = Math.max(durationSeconds, status.durationMillis / 1000);
         }
         await recording.stop();
-        uri = recording.uri;
+        recoverableUri = recording.uri ?? recoverableUri;
+        recordingRef.current = null;
+        stopRecordingTimer();
+        stopRecordingPulse();
+        await setAudioModeAsync({
+          allowsRecording: false,
+          playsInSilentMode: true,
+          interruptionMode: 'duckOthers',
+          shouldPlayInBackground: false,
+          shouldRouteThroughEarpiece: false,
+        });
       }
-      await setAudioModeAsync({
-        allowsRecording: false,
-        playsInSilentMode: true,
-        interruptionMode: 'duckOthers',
-        shouldPlayInBackground: false,
-        shouldRouteThroughEarpiece: false,
-      });
-    } catch (error) {
-      console.log('[chat] stop recording error', error);
-      Alert.alert('Voice message', 'Could not finish recording. Please try again.');
-    }
-    resetRecordingState();
-
-    if (!uri) {
-      setIsUploadingVoice(false);
-      return;
-    }
-
-    const waveform = DEFAULT_VOICE_WAVEFORM;
-    const tempId = `temp-voice-${Date.now()}`;
-    const clientMessageId = tempId;
-    const optimistic: MessageType = {
-      id: tempId,
-      clientMessageId,
-      text: '',
-      senderId: user.id,
-      timestamp: new Date(),
-      type: 'voice',
-      reactions: [],
-      status: 'sending',
-      voiceMessage: {
-        duration: durationSeconds,
-        waveform,
-        isPlaying: false,
-        audioPath: uri,
-      },
-      replyToId: replyingTo?.id ?? null,
-      replyTo: replyingTo || undefined,
-    };
-    setMessages((prev) => [...prev, optimistic]);
-    setReplyingTo(null);
-    setEditingMessage(null);
-    const { extension, contentType } = resolveChatVoiceRecordingMetadata(uri);
-    const fileName = `voice-${Date.now()}.${extension}`;
-    let recoverableUri = uri;
-
-    try {
-      const stagedUri = await stageOfflineChatUpload(uri, fileName);
+      if (!recoverableUri) throw new Error('chat_upload_source_unavailable');
+      if (!isCurrentSendThread()) return;
+      const waveform = DEFAULT_VOICE_WAVEFORM;
+      const clientMessageId = `temp-voice-${createChatAttachmentId()}`;
+      const { extension, contentType } = resolveChatVoiceRecordingMetadata(recoverableUri);
+      const fileName = `voice-${clientMessageId}.${extension}`;
+      const stagedUri = await stageOfflineChatUpload(user.id, recoverableUri, fileName);
       recoverableUri = stagedUri;
-      const transitionedVoiceMessage = transitionMessageLifecycleRecord({
-        message: optimistic,
-        event: networkReady ? 'send_started' : 'send_deferred',
-      });
+      if (!isCurrentSendThread()) {
+        await removeStagedOfflineChatUpload(stagedUri);
+        return;
+      }
       const localVoiceMessage: MessageType = {
-        ...transitionedVoiceMessage,
-        voiceMessage: optimistic.voiceMessage
-          ? { ...optimistic.voiceMessage, audioPath: stagedUri }
-          : optimistic.voiceMessage,
+        id: clientMessageId,
+        clientMessageId,
+        text: '',
+        senderId: user.id,
+        timestamp: new Date(),
+        type: 'voice',
+        reactions: [],
+        status: 'queued',
+        voiceMessage: {
+          duration: durationSeconds,
+          waveform,
+          isPlaying: false,
+          audioPath: stagedUri,
+        },
+        replyToId: replyingTo?.id ?? null,
+        replyTo: replyingTo ?? undefined,
       };
+      enqueueMayHaveStarted = true;
       await ChatRepository.enqueueMessageWithOutbox(
         user.id,
         activePeerMessageUserId,
@@ -7044,66 +6484,63 @@ const resolveQueuedVideoUri = async (
           waveform,
         }),
       );
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg.id === tempId
-            ? {
-                ...transitionMessageLifecycleRecord({
-                  message: msg,
-                  event: networkReady ? 'send_started' : 'send_deferred',
-                }),
-                voiceMessage: msg.voiceMessage
-                  ? { ...msg.voiceMessage, audioPath: stagedUri }
-                  : msg.voiceMessage,
-              }
-            : msg
-        )
-      );
-      if (networkReady) {
-        void ChatOutboxService.flushPending(user.id).catch((error) => {
-          if (!isLikelyNetworkError(error)) {
-            console.log('[chat] flush queued voice outbox error', error);
-          }
-        });
-      }
+      flushQueuedSend(user.id);
+      if (!isCurrentSendThread()) return;
+      resetRecordingState();
+      showDurableOutgoingMessage(localVoiceMessage);
+      setReplyingTo((current) => current === replyingTo ? null : current);
+      setEditingMessage(null);
     } catch (error) {
+      if (!isCurrentSendThread()) return;
       console.log('[chat] queue voice message error', error);
-      setMessages((prev) => prev.filter((msg) => msg.id !== tempId));
-      recordingDraftRef.current = {
-        uri: recoverableUri,
-        durationSeconds,
-      };
-      setRecordingDuration(durationSeconds);
-      setIsRecording(true);
-      setIsVoicePreviewReady(true);
-      setIsVoicePreviewPlaying(false);
-      Alert.alert(
-        'Voice message',
-        'This recording is still ready. Please try sending it again.',
-      );
+      if (recoverableUri) {
+        recordingDraftRef.current = {
+          uri: recoverableUri,
+          durationSeconds,
+          preserveOnDiscard: enqueueMayHaveStarted || (recoverableUri === draft?.uri && draft.preserveOnDiscard === true),
+        };
+        setRecordingDuration(durationSeconds);
+        setIsRecording(true);
+        setIsVoicePreviewReady(true);
+        Alert.alert('Voice message', enqueueMayHaveStarted
+          ? 'We could not confirm whether this recording was queued. Check this conversation before trying again.'
+          : 'This recording is still ready. Please try sending it again.');
+      } else {
+        Alert.alert('Voice message', 'Could not finish recording. Please try again.');
+      }
     } finally {
+      voiceSendInFlightRef.current = false;
       setIsUploadingVoice(false);
     }
-  }, [activePeerMessageUserId, conversationId, isUploadingVoice, networkReady, recordingDuration, replyingTo, resetRecordingState, user?.id]);
+  }, [
+    activePeerMessageUserId,
+    flushQueuedSend,
+    isCurrentSendThread,
+    recordingDuration,
+    replyingTo,
+    resetRecordingState,
+    showDurableOutgoingMessage,
+    stopRecordingPulse,
+    stopRecordingTimer,
+    user?.id,
+  ]);
 
   const stopVoicePlayback = useCallback(async () => {
-    if (!voiceSoundRef.current) {
-      setPlayingVoiceId(null);
-      return;
-    }
-    try {
-      voiceSoundRef.current.pause();
-      voiceSoundRef.current.remove();
-    } catch (error) {
-      console.log('[chat] stop playback error', error);
-    } finally {
-      voiceSoundRef.current = null;
-      setPlayingVoiceId(null);
-    }
+    const player = voiceSoundRef.current;
+    voiceSoundRef.current = null;
+    setPlayingVoiceId(null);
+    if (!player) return;
+    try { player.pause(); } catch { /* Still release the player. */ }
+    try { player.remove(); } catch { /* Already released. */ }
   }, []);
 
   const toggleVoicePlayback = useCallback(async (messageId: string) => {
+    if (!mediaOwner?.isCurrent() || !isCurrentSendThread()) return;
+    const request = ++voicePlaybackRequestRef.current;
+    const isCurrent = () => mediaOwner.isCurrent() && isCurrentSendThread() &&
+      voicePlaybackRequestRef.current === request;
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (!isCurrent()) return;
 
     if (playingVoiceId === messageId) {
       await stopVoicePlayback();
@@ -7115,17 +6552,21 @@ const resolveQueuedVideoUri = async (
     if (!audioPath) return;
 
     await stopVoicePlayback();
+    if (!isCurrent()) return;
     const voiceCacheKey = `voice:${audioPath}`;
     let playbackUri = audioPath;
     if (!audioPath.startsWith('file://')) {
-      const cachedUri = await findOfflineAttachment(voiceCacheKey);
+      const cachedUri = await findOfflineAttachment(voiceCacheKey, mediaOwner);
+      if (!isCurrent()) return;
       if (cachedUri) {
         playbackUri = cachedUri;
       } else {
-        const { data, error } = await supabase
-          .storage
+        const dispatch = beginChatOutboxDispatch(mediaOwner.userId);
+        if (!dispatch) return;
+        const { data, error } = await dispatch.client.storage
           .from('voice-messages')
           .createSignedUrl(audioPath, 3600);
+        if (!isCurrent()) return;
         if (error || !data?.signedUrl) {
           console.log('[chat] signed url error', error);
           Alert.alert('Voice message', networkReady
@@ -7139,10 +6580,12 @@ const resolveQueuedVideoUri = async (
             remoteUri: data.signedUrl,
             category: 'audio',
             fileName: audioPath,
+            owner: mediaOwner,
           }) ?? data.signedUrl;
       }
     }
 
+    if (!isCurrent()) return;
     try {
       await setAudioModeAsync({
         allowsRecording: false,
@@ -7151,23 +6594,26 @@ const resolveQueuedVideoUri = async (
         shouldPlayInBackground: false,
         shouldRouteThroughEarpiece: false,
       });
-      const player = createAudioPlayer({ uri: playbackUri }, { updateInterval: 200 });
+      if (!isCurrent()) return;
+      const player = createAudioPlayer({ uri: playbackUri }, { updateInterval: 200, downloadFirst: false });
       voiceSoundRef.current = player;
       setPlayingVoiceId(messageId);
       (player as any).addListener?.('playbackStatusUpdate', (status: any) => {
         if (!status.isLoaded) {
           return;
         }
-        if (status.didJustFinish) {
+        if (status.didJustFinish && voiceSoundRef.current === player) {
           stopVoicePlayback();
         }
       });
       player.play();
     } catch (error) {
+      if (!isCurrent()) return;
+      await stopVoicePlayback();
       console.log('[chat] playback error', error);
       Alert.alert('Voice message', 'Playback failed.');
     }
-  }, [networkReady, playingVoiceId, stopVoicePlayback]);
+  }, [isCurrentSendThread, mediaOwner, networkReady, playingVoiceId, stopVoicePlayback]);
 
   const captureCameraMedia = useCallback(async (captureMode: 'image' | 'video' | 'mixed') => {
     const capabilities = getMediaModerationCapabilities();
@@ -7281,7 +6727,7 @@ const resolveQueuedVideoUri = async (
           uploadStatusId,
           `Securing private ${mediaKind}...`,
           asset.type === 'image'
-            ? 'Checking this photo, then encrypting it for one-time viewing.'
+            ? 'Encrypting this photo for one-time viewing.'
             : 'Encrypting and uploading this media for one-time viewing.',
           'shield-lock-outline'
         );
@@ -7407,7 +6853,8 @@ const resolveQueuedVideoUri = async (
         }) ?? 'One of these items could not be prepared.');
         return;
       }
-      const albumCaption = inputText.trim();
+      const captionRevision = inputTextRevisionRef.current;
+      const albumCaption = inputTextRef.current.trim();
       const preparingBubble = beginPreparingMediaBubble(
         selectedAssets.map((selectedAsset) => ({
           localUri: selectedAsset.uri,
@@ -7453,8 +6900,10 @@ const resolveQueuedVideoUri = async (
           };
         }, 2);
         updateMediaUploadStatus(uploadStatusId, 'Queueing media album...', 'Everything will appear together in one message.', 'clock-outline');
-        await queueMediaAlbum(normalizedAssets, albumCaption, preparingBubble);
-        if (albumCaption) setInputText('');
+        const accepted = await queueMediaAlbum(normalizedAssets, albumCaption, preparingBubble);
+        if (accepted && albumCaption && inputTextRevisionRef.current === captionRevision && isCurrentSendThread()) {
+          setInputText('');
+        }
       } catch (error) {
         discardPreparingMediaBubble(preparingBubble);
         Alert.alert('Media album', getAttachmentUploadErrorMessage(error));
@@ -7502,11 +6951,52 @@ const resolveQueuedVideoUri = async (
       width?: number | null;
       height?: number | null;
     } | null = null;
+    let reservation: { scope: ChatMediaReservationScope; assertActive: () => void } | undefined;
+    let releaseInsertion: (() => void) | null = null;
+    let releasePreparation: (() => void) | null = null;
+    const reserveMedia = isMediaReservationEnabled() && !viewOnceMode;
+    if (reserveMedia && (!preparingBubble || !user?.id || !activePeerMessageUserId)) {
+      discardPreparingMediaBubble(preparingBubble);
+      clearMediaUploadStatus(uploadStatusId);
+      return;
+    }
+    if (reserveMedia && user?.id && preparingBubble && activePeerMessageUserId) {
+      releaseInsertion = beginMediaReservationInsertion(user.id, activePeerMessageUserId);
+      releasePreparation = beginMediaPreparation(user.id, preparingBubble.message.id);
+      if (!releaseInsertion || !releasePreparation) {
+        releaseInsertion?.(); releasePreparation?.();
+        discardPreparingMediaBubble(preparingBubble);
+        clearMediaUploadStatus(uploadStatusId);
+        Alert.alert('Preparing photo', 'Please wait for the current preparation to finish.');
+        return;
+      }
+    }
     try {
+      if (reserveMedia && user?.id && preparingBubble && activePeerMessageUserId) {
+        const dispatch = beginChatOutboxDispatch(user.id);
+        if (!dispatch) throw new Error('chat_generation_not_verified');
+        const assertActive = () => {
+          dispatch.assertActive();
+          if (!isCurrentSendThread()) throw new Error('chat_media_preparation_thread_changed');
+        };
+        const generation = await ChatRepository.getMutationGenerationState(user.id);
+        assertActive();
+        if (generation.phase !== 'NORMAL' || !generation.active) throw new Error('chat_generation_not_verified');
+        const scope: ChatMediaReservationScope = {
+          ownerUserId: user.id, threadId: activePeerMessageUserId, messageId: preparingBubble.message.id,
+          ...generation.active, preparationId: createChatAttachmentId(), kind: 'media',
+        };
+        const saved = await ChatRepository.reserveMediaPreparation(
+          scope, { ...chatMessageToLocalRow(user.id, activePeerMessageUserId, preparingBubble.message), status: 'pending' }, 6, assertActive,
+        );
+        if (!saved) throw new Error('chat_media_reservation_unavailable');
+        reservation = { scope, assertActive };
+        releaseInsertion?.(); releaseInsertion = null;
+      }
       const fallbackName = asset.fileName ?? asset.uri.split('/').pop() ?? `library-${Date.now()}`;
       const baseContentType = asset.mimeType ?? (asset.type === 'video' ? 'video/mp4' : 'image/jpeg');
       const normalized =
-        asset.type === 'image'
+        asset.type !== 'video'
           ? await prepareChatImageForSend(asset, fallbackName, imageSendQuality)
           : await prepareChatVideo({
               uri: asset.uri,
@@ -7539,7 +7029,7 @@ const resolveQueuedVideoUri = async (
           uploadStatusId,
           `Securing private ${mediaKind}...`,
           asset.type === 'image'
-            ? 'Checking this photo, then encrypting it for one-time viewing.'
+            ? 'Encrypting this photo for one-time viewing.'
             : 'Encrypting and uploading this media for one-time viewing.',
           'shield-lock-outline'
         );
@@ -7562,10 +7052,11 @@ const resolveQueuedVideoUri = async (
           height: queueCandidate.height ?? null,
           durationMs: asset.duration ?? null,
           preparingBubble,
+          reservation,
         });
       }
     } catch (error) {
-      if (!viewOnceMode && queueCandidate && (isLikelyNetworkError(error) || isRetryableUploadError(error))) {
+      if (!reservation && !viewOnceMode && queueCandidate && (isLikelyNetworkError(error) || isRetryableUploadError(error))) {
         await queueMediaAttachment({
           localUri: queueCandidate.uri,
           fileName: queueCandidate.fileName,
@@ -7578,27 +7069,151 @@ const resolveQueuedVideoUri = async (
           preparingBubble,
         });
       } else {
-        discardPreparingMediaBubble(preparingBubble);
-        Alert.alert('Attachment', getAttachmentUploadErrorMessage(error));
+        if (!reservation) {
+          discardPreparingMediaBubble(preparingBubble);
+          Alert.alert('Attachment', getAttachmentUploadErrorMessage(error));
+        }
       }
     } finally {
+      releaseInsertion?.();
+      releasePreparation?.();
+      if (reservation && isCurrentSendThread()) setMediaPreparationRecoveryScan((value) => value + 1);
       clearMediaUploadStatus(uploadStatusId);
     }
   }, [
     beginMediaUploadStatus,
     beginPreparingMediaBubble,
+    activePeerMessageUserId,
     clearMediaUploadStatus,
     closeAttachmentSheet,
     discardPreparingMediaBubble,
     imageSendQuality,
+    isCurrentSendThread,
     mediaUploadStatus,
-    inputText,
     sendEncryptedMediaAttachment,
     queueMediaAttachment,
     queueMediaAlbum,
     updateMediaUploadStatus,
+    user?.id,
     viewOnceMode,
   ]);
+
+  // A media selection can be interrupted before its source has been safely
+  // staged. Preserve its queue position and ask the owner to reselect or
+  // cancel, rather than silently dropping it or sending later messages first.
+  useEffect(() => {
+    if (!isMediaReservationEnabled() || !user?.id || !activePeerMessageUserId || !isCurrentSendThread() || !messagesLoaded) return;
+    const dispatch = beginChatOutboxDispatch(user.id);
+    if (!dispatch) return;
+    let current = true;
+    const assertActive = () => {
+      dispatch.assertActive();
+      if (!isCurrentSendThread()) throw new Error('chat_media_preparation_thread_changed');
+    };
+    void Promise.all([
+      ChatRepository.listMediaPreparations(user.id, activePeerMessageUserId),
+      ChatRepository.getMutationGenerationState(user.id),
+    ]).then(async ([reservations, generation]) => {
+      if (!current || !dispatch.isCurrent() || !isCurrentSendThread() || generation.phase !== 'NORMAL' || !generation.active) return;
+      const scope = reservations.find((entry) => entry.kind === 'media' &&
+        entry.generationId === generation.active?.generationId && entry.targetId === generation.active?.targetId &&
+        !isMediaPreparationActive(entry) && !mediaPreparationPromptedRef.current.has(entry.messageId));
+      if (!scope) return;
+      const prior = await ChatRepository.getMediaPreparationMessage(scope);
+      if (!current || !dispatch.isCurrent() || !isCurrentSendThread() || !prior ||
+          isMediaPreparationActive(scope) || mediaPreparationPromptedRef.current.has(scope.messageId) ||
+          (prior.message_type !== 'image' && prior.message_type !== 'video')) return;
+      const isVideo = prior.message_type === 'video';
+      const mediaLabel = isVideo ? 'video' : 'photo';
+      mediaPreparationPromptedRef.current.add(scope.messageId);
+      Alert.alert(`Finish preparing your ${mediaLabel}`,
+        `Choose the ${mediaLabel} again or remove it. Later messages in this chat wait until you decide.`, [
+          { text: 'Not now', style: 'cancel' },
+          { text: `Remove ${mediaLabel}`, style: 'destructive', onPress: () => {
+            void ChatRepository.cancelMediaPreparation(scope, assertActive).then((cancelled) => {
+              if (cancelled && isCurrentSendThread()) {
+                mediaPreparationPromptedRef.current.delete(scope.messageId);
+                setMessages((items) => items.filter((item) => item.id !== scope.messageId));
+                flushQueuedSend(scope.ownerUserId);
+                setMediaPreparationRecoveryScan((value) => value + 1);
+              }
+            }).catch(() => { if (isCurrentSendThread()) Alert.alert('Media unavailable', 'Return to this chat to try again.'); });
+          } },
+          { text: `Choose ${mediaLabel}`, onPress: () => {
+            void (async () => {
+              const release = beginMediaPreparation(scope.ownerUserId, scope.messageId);
+              if (!release) return;
+              let completed = false;
+              try {
+                if (isVideo && !getMediaModerationCapabilities().chatVideoUploads) {
+                  Alert.alert('Video sharing is temporarily paused', 'Remove this video or try again when video sharing returns.');
+                  return;
+                }
+                const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+                assertActive();
+                if (!permission.granted) {
+                  showOpenSettingsPrompt('Photos access', `Turn on photo access in Settings to choose the ${mediaLabel} again.`);
+                  return;
+                }
+                const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: [isVideo ? 'videos' : 'images'], quality: 1, allowsMultipleSelection: false });
+                assertActive();
+                if (result.canceled || !result.assets?.[0]?.uri) return;
+                const asset = result.assets[0];
+                if ((isVideo && asset.type !== 'video') || (!isVideo && asset.type === 'video')) {
+                  Alert.alert('Attachment unavailable', `Please choose a ${mediaLabel}.`); return;
+                }
+                const error = validateChatAttachment({ kind: isVideo ? 'video' : 'image', fileName: asset.fileName,
+                  mimeType: asset.mimeType, sizeBytes: asset.fileSize, durationMs: asset.duration });
+                if (error) { Alert.alert('Attachment unavailable', error); return; }
+                const priorRow = await ChatRepository.getMediaPreparationMessage(scope);
+                assertActive();
+                if (!priorRow || priorRow.message_type !== prior.message_type) throw new Error('chat_media_reservation_projection_missing');
+                const nextScope = { ...scope, preparationId: createChatAttachmentId() };
+                if (!await ChatRepository.reselectMediaPreparation(scope, nextScope, assertActive)) {
+                  throw new Error('chat_media_reservation_no_longer_active');
+                }
+                const old = localRowToChatMessage(priorRow);
+                const attachmentId = createChatAttachmentId();
+                const message: MessageType = { ...createPreparingMediaMessage({ id: scope.messageId, senderId: scope.ownerUserId,
+                  replyTo: old?.replyTo, items: [{ attachmentId, type: isVideo ? 'video' : 'image', localUri: asset.uri,
+                    mimeType: asset.mimeType ?? null, width: asset.width, height: asset.height, byteSize: asset.fileSize,
+                    durationMs: asset.duration }] }),
+                  replyToId: priorRow.reply_to_message_id };
+                const bubble: PreparingMediaBubble = { message, attachmentIds: [attachmentId], mediaGroupId: null };
+                const fallback = asset.fileName ?? asset.uri.split('/').pop() ?? `library-${Date.now()}`;
+                const normalized = isVideo
+                  ? await prepareChatVideo({ uri: asset.uri, fileName: fallback,
+                      contentType: asset.mimeType ?? 'video/mp4', sizeBytes: asset.fileSize, durationMs: asset.duration })
+                  : await prepareChatImageForSend(asset, fallback, imageSendQuality);
+                assertActive();
+                if (isVideo && !getMediaModerationCapabilities().chatVideoUploads) {
+                  throw new Error('chat_video_upload_disabled');
+                }
+                const queued = await queueMediaAttachment({ localUri: normalized.uri, fileName: normalized.fileName,
+                  contentType: normalized.contentType, mediaType: isVideo ? 'video' : 'image',
+                  durationMs: asset.duration ?? null,
+                  byteSize: 'sizeBytes' in normalized && typeof normalized.sizeBytes === 'number' ? normalized.sizeBytes : asset.fileSize,
+                  width: resolvePreparedMediaDimension(normalized, 'width', asset.width),
+                  height: resolvePreparedMediaDimension(normalized, 'height', asset.height),
+                  preparingBubble: bubble, reservation: { scope: nextScope, assertActive } });
+                if (!queued) throw new Error('chat_media_reservation_no_longer_active');
+                completed = true;
+              } catch {
+                if (isCurrentSendThread()) Alert.alert('Media not ready', `Return to this chat to choose the ${mediaLabel} again or remove it.`);
+              } finally {
+                release();
+                if (completed && isCurrentSendThread()) {
+                  mediaPreparationPromptedRef.current.delete(scope.messageId);
+                  setMediaPreparationRecoveryScan((value) => value + 1);
+                }
+              }
+            })();
+          } },
+        ]);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [activePeerMessageUserId, flushQueuedSend, imageSendQuality, isCurrentSendThread,
+    mediaPreparationRecoveryScan, messagesLoaded, queueMediaAttachment, user?.id]);
 
   const handleDocumentPress = useCallback(async () => {
     if (!getMediaModerationCapabilities().chatDocumentUploads) {
@@ -7893,6 +7508,9 @@ const resolveQueuedVideoUri = async (
 
   useEffect(() => {
     if (!user?.id || !conversationId) return;
+    const isCurrentScope = captureOrdinaryChatRealtimeScope(user.id);
+    if (!isCurrentScope) return;
+    let cancelled = false;
     const channel = supabase
       .channel(`date_plans:${user.id}:${conversationId}`)
       .on(
@@ -7903,6 +7521,7 @@ const resolveQueuedVideoUri = async (
           table: 'date_plans',
         },
         (payload) => {
+          if (cancelled || !isCurrentScope()) return;
           const row = (payload.new || payload.old) as DatePlanRow | undefined;
           if (!row) return;
           const participantIds = [row.creator_user_id, row.recipient_user_id];
@@ -7913,6 +7532,7 @@ const resolveQueuedVideoUri = async (
       .subscribe();
 
     return () => {
+      cancelled = true;
       supabase.removeChannel(channel);
     };
   }, [conversationId, upsertDatePlanRows, user?.id]);
@@ -8004,11 +7624,7 @@ const resolveQueuedVideoUri = async (
       force: true,
       bypassBackoff: true,
     });
-    if (result.status !== 'ready') {
-      console.log('[chat][media] refresh unavailable', { storagePath, failure: result.failure });
-      return null;
-    }
-    return result.uri;
+    return result?.status === 'ready' ? result.uri : null;
   }, [resolveChatMediaPath]);
 
   const refreshChatMediaMessage = useCallback((message: MessageType) => {
@@ -8018,25 +7634,19 @@ const resolveQueuedVideoUri = async (
   const persistRenderedChatMedia = useCallback((
     message: MessageType,
     renderedUri: string,
-    nativeCacheUri?: string | null,
   ) => {
+    if (!mediaOwner?.isCurrent() || !isCurrentSendThread()) return;
     const storagePath = message.storagePath?.trim();
-    if (!storagePath) return;
-    if (message.type !== 'image') return;
-    const persistRequest = nativeCacheUri
-      ? persistOfflineImageCopy(storagePath, nativeCacheUri, renderedUri)
-      : renderedUri.startsWith('http')
-        ? cacheOfflineImage(storagePath, renderedUri)
-        : Promise.resolve(null);
-    void persistRequest.then((localUri) => {
-      if (!localUri) return;
-      setCachedImageUris((current) => ({
+    if (!storagePath || message.isViewOnce || message.type !== 'image' || !renderedUri.startsWith('http')) return;
+    void cacheOfflineImage(storagePath, renderedUri, mediaOwner).then((localUri) => {
+      if (!localUri || !mediaOwner.isCurrent() || !isCurrentSendThread()) return;
+      setCachedImageUris((current) => mediaOwner.isCurrent() && isCurrentSendThread() ? ({
         ...current,
         [storagePath]: localUri,
         [renderedUri]: localUri,
-      }));
+      }) : current);
     });
-  }, []);
+  }, [isCurrentSendThread, mediaOwner]);
 
   const retryChatMediaMessage = useCallback((message: MessageType) => {
     if (!networkReady) return;
@@ -8048,6 +7658,10 @@ const resolveQueuedVideoUri = async (
     renderedUrl: string,
     albumIndex = 0,
   ) => {
+    if (!mediaOwner?.isCurrent() || !isCurrentSendThread() || message.isViewOnce) return;
+    const request = ++imageViewerRequestRef.current;
+    const isCurrent = () => mediaOwner.isCurrent() && isCurrentSendThread() &&
+      imageViewerRequestRef.current === request;
     const selection = selectChatImageGalleryItem(
       message,
       albumIndex,
@@ -8073,28 +7687,30 @@ const resolveQueuedVideoUri = async (
     setImageViewerAlbumCount(selection.count);
     setImageViewerVisible(false);
     const localUri = selectedMessage.offlineVideoUri
-      ?? (selectedMessage.storagePath ? await getOfflineVideoUri(selectedMessage.storagePath) : null)
+      ?? (selectedMessage.storagePath ? await getOfflineVideoUri(selectedMessage.storagePath, mediaOwner) : null)
       ?? (selectedRenderedUrl ? cachedVideoUris[selectedRenderedUrl] : null);
+    if (!isCurrent()) return;
     if (localUri) {
       setVideoViewerUrl(localUri);
       return;
     }
 
-    let playableUrl = selectedRenderedUrl || selectedMessage.videoUrl || '';
+    let playableUrl = selectedMessage.storagePath ? '' : selectedRenderedUrl || selectedMessage.videoUrl || '';
     if (networkReady && selectedMessage.storagePath) {
       const refreshedUrl = await createFreshChatMediaUrl(selectedMessage.storagePath);
+      if (!isCurrent()) return;
       if (refreshedUrl) {
         playableUrl = refreshedUrl;
         setMessages((current) => current.map((candidate) =>
           candidate.id === message.id ? { ...candidate, videoUrl: refreshedUrl } : candidate,
         ));
-        void cacheOfflineVideo(selectedMessage.storagePath, refreshedUrl).then((cachedUri) => {
-          if (!cachedUri) return;
-          setCachedVideoUris((current) => ({
+        void cacheOfflineVideo(selectedMessage.storagePath, refreshedUrl, mediaOwner).then((cachedUri) => {
+          if (!cachedUri || !isCurrent()) return;
+          setCachedVideoUris((current) => isCurrent() ? ({
             ...current,
             [selectedMessage.storagePath as string]: cachedUri,
             [refreshedUrl]: cachedUri,
-          }));
+          }) : current);
         });
       }
     }
@@ -8104,15 +7720,19 @@ const resolveQueuedVideoUri = async (
         : 'Reconnect to load this video for the first time.');
       return;
     }
-    const resolved = cachedVideoUris[playableUrl] ?? await resolveQueuedVideoUri(playableUrl, networkReady);
+    const resolved = selectedMessage.storagePath
+      ? playableUrl
+      : cachedVideoUris[playableUrl] ?? await resolveQueuedVideoUri(playableUrl, networkReady, mediaOwner);
+    if (!isCurrent()) return;
     setVideoViewerUrl(resolved || playableUrl);
-  }, [cachedVideoUris, chatMediaUrisByPath, createFreshChatMediaUrl, networkReady]);
+  }, [cachedVideoUris, chatMediaUrisByPath, createFreshChatMediaUrl, isCurrentSendThread, mediaOwner, networkReady]);
 
   const openImageViewer = useCallback(async (
     message: MessageType,
     renderedUrl: string,
     albumIndex = 0,
   ) => {
+    if (!mediaOwner?.isCurrent() || !isCurrentSendThread() || message.isViewOnce) return;
     const selection = selectChatImageGalleryItem(
       message,
       albumIndex,
@@ -8124,6 +7744,8 @@ const resolveQueuedVideoUri = async (
     if (!selectedRenderedUrl && !selectedMessage.storagePath) return;
     const requestId = imageViewerRequestRef.current + 1;
     imageViewerRequestRef.current = requestId;
+    const isCurrent = () => mediaOwner.isCurrent() && isCurrentSendThread() &&
+      imageViewerRequestRef.current === requestId;
     imageViewerSourceRef.current = {
       message,
       renderedUrl: selectedRenderedUrl,
@@ -8135,11 +7757,13 @@ const resolveQueuedVideoUri = async (
     setImageViewerLoading(true);
     setImageViewerVisible(true);
     // Open immediately. TestFlight must never look unresponsive while a private URL is refreshed.
-    setImageViewerUrl(selectedRenderedUrl || null);
+    setImageViewerUrl(selectedMessage.storagePath && selectedRenderedUrl.startsWith('http')
+      ? null : selectedRenderedUrl || null);
 
     const resolution = await resolveChatImageViewerUri(selectedMessage, selectedRenderedUrl, {
       online: networkReady,
-      findCachedUri: async (sourceKey) => cachedImageUris[sourceKey] ?? await getOfflineImageUri(sourceKey),
+      findCachedUri: async (sourceKey) =>
+        isCurrent() ? cachedImageUris[sourceKey] ?? await getOfflineImageUri(sourceKey, mediaOwner) : null,
       localUriExists: async (uri) => {
         if (!uri.startsWith('file://') && !uri.startsWith('content://')) return true;
         try {
@@ -8149,18 +7773,20 @@ const resolveQueuedVideoUri = async (
         }
       },
       createSignedUrl: async (storagePath) => {
+        if (!isCurrent()) return null;
         const result = await resolveChatMediaPath(storagePath, {
           force: true,
           bypassBackoff: true,
         });
-        return result.status === 'ready' ? result.uri : null;
+        return isCurrent() && result?.status === 'ready' ? result.uri : null;
       },
-      cacheRemoteImage: cacheOfflineImage,
+      cacheRemoteImage: (key, uri) => isCurrent() ? cacheOfflineImage(key, uri, mediaOwner) : Promise.resolve(null),
     });
 
-    if (imageViewerRequestRef.current !== requestId) return;
+    if (!isCurrent()) return;
     if (resolution.cachedUri) {
       setCachedImageUris((current) => {
+        if (!isCurrent()) return current;
         const next = { ...current };
         if (selectedRenderedUrl) next[selectedRenderedUrl] = resolution.cachedUri!;
         if (resolution.cacheKey) next[resolution.cacheKey] = resolution.cachedUri!;
@@ -8178,7 +7804,7 @@ const resolveQueuedVideoUri = async (
       setImageViewerError(false);
     }
     setImageViewerUrl(resolution.uri);
-  }, [cachedImageUris, chatMediaUrisByPath, networkReady]);
+  }, [cachedImageUris, chatMediaUrisByPath, isCurrentSendThread, mediaOwner, networkReady, resolveChatMediaPath]);
 
   const retryImageViewer = useCallback(() => {
     const source = imageViewerSourceRef.current;
@@ -8219,17 +7845,24 @@ const resolveQueuedVideoUri = async (
   }, [openImageViewer, openVideoViewer]);
 
   const handleOpenDocument = useCallback(async (message: MessageType) => {
+    if (!mediaOwner?.isCurrent() || !isCurrentSendThread() || message.isViewOnce) return;
     const doc = message.document;
     if (!doc) return;
+    const request = ++documentViewerRequestRef.current;
+    const isCurrent = () => mediaOwner.isCurrent() && isCurrentSendThread() &&
+      documentViewerRequestRef.current === request;
     const documentCacheKey = message.storagePath
       ? `document:${message.storagePath}`
       : `document:${doc.url}`;
-    let remoteUrl = doc.url?.startsWith('http') ? doc.url : '';
-    let url = await findOfflineAttachment(documentCacheKey) ?? doc.url;
+    let remoteUrl = !message.storagePath && doc.url?.startsWith('http') ? doc.url : null;
+    let url = await findOfflineAttachment(documentCacheKey, mediaOwner) ??
+      (message.storagePath && doc.url?.startsWith('http') ? null : doc.url);
+    if (!isCurrent()) return;
     if (!url?.startsWith('file://') && networkReady) {
       remoteUrl = message.storagePath
         ? await createFreshChatMediaUrl(message.storagePath)
         : url;
+      if (!isCurrent()) return;
       if (remoteUrl) {
         url =
           await cacheOfflineAttachment({
@@ -8237,9 +7870,11 @@ const resolveQueuedVideoUri = async (
             remoteUri: remoteUrl,
             category: 'document',
             fileName: doc.name,
+            owner: mediaOwner,
           }) ?? remoteUrl;
       }
     }
+    if (!isCurrent()) return;
     if (!url) {
       Alert.alert('Document unavailable', networkReady
         ? 'This document could not be opened. Please try again.'
@@ -8266,6 +7901,7 @@ const resolveQueuedVideoUri = async (
         if (url.startsWith('file://')) {
           const contentUri = await FileSystem.getContentUriAsync(url);
           const IntentLauncher = await import('expo-intent-launcher');
+          if (!isCurrent()) return;
           await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
             data: contentUri,
             flags: 1, // FLAG_GRANT_READ_URI_PERMISSION
@@ -8279,10 +7915,12 @@ const resolveQueuedVideoUri = async (
         });
         return;
       } catch {
+        if (!isCurrent()) return;
         if (networkReady) {
           const fallbackUrl = message.storagePath
             ? await createFreshChatMediaUrl(message.storagePath)
             : remoteUrl;
+          if (!isCurrent()) return;
           if (fallbackUrl) {
             await WebBrowser.openBrowserAsync(fallbackUrl, {
               presentationStyle: WebBrowser.WebBrowserPresentationStyle.FULL_SCREEN,
@@ -8305,13 +7943,19 @@ const resolveQueuedVideoUri = async (
         const prepared = await prepareChatDocumentPreview({
           sourceUri: url,
           fileName: doc.name,
+          isCurrent,
         });
+        if (!isCurrent()) {
+          await prepared.cleanup();
+          return;
+        }
         const nextViewer = { ...prepared, title: doc.name };
         const previousViewer = documentViewerRef.current;
         documentViewerRef.current = nextViewer;
         setDocumentViewer(nextViewer);
         if (previousViewer) void previousViewer.cleanup().catch(() => {});
       } catch {
+        if (!isCurrent()) return;
         Alert.alert(
           'Document unavailable',
           'The downloaded copy could not be prepared for viewing. Please try again.',
@@ -8332,6 +7976,7 @@ const resolveQueuedVideoUri = async (
     if (message.storagePath) {
       remoteUrl = await createFreshChatMediaUrl(message.storagePath);
     }
+    if (!isCurrent()) return;
     if (!remoteUrl) {
       Alert.alert('Document unavailable', 'A secure preview link could not be created. Please try again.');
       return;
@@ -8340,7 +7985,7 @@ const resolveQueuedVideoUri = async (
       presentationStyle: WebBrowser.WebBrowserPresentationStyle.FULL_SCREEN,
       controlsColor: theme.tint,
     });
-  }, [createFreshChatMediaUrl, networkReady, openVideoViewer, theme.tint]);
+  }, [createFreshChatMediaUrl, isCurrentSendThread, mediaOwner, networkReady, openVideoViewer, theme.tint]);
 
   const openChatExternalLink = useCallback((rawUrl: string) => {
     const link = normalizeChatLink(rawUrl);
@@ -8379,19 +8024,20 @@ const resolveQueuedVideoUri = async (
       viewableItems: { item?: MessageType | null }[];
       changed?: { item?: MessageType | null; isViewable: boolean }[];
     }) => {
-      if (!isScreenFocusedRef.current || AppState.currentState !== 'active') return;
       changed?.forEach(({ item, isViewable }) => {
         if (!item?.id) return;
-        if (isViewable && shouldScheduleMessageRead({ item, currentUserId: user?.id || '' })) {
+        if (isViewable && isVisibleReadReceiptCandidate(item, user?.id, activePeerMessageUserId)) {
           viewableReadCandidateIdsRef.current.add(item.id);
           return;
         }
         viewableReadCandidateIdsRef.current.delete(item.id);
         clearPendingReadTimer(item.id);
+        visibleReadRetryRef.current?.remove(item.id);
+        visibleReadRetryOverflowRef.current.delete(item.id);
       });
       viewableItems.forEach(({ item }) => {
         if (!item?.id) return;
-        if (shouldScheduleMessageRead({ item, currentUserId: user?.id || '' })) {
+        if (isVisibleReadReceiptCandidate(item, user?.id, activePeerMessageUserId)) {
           viewableReadCandidateIdsRef.current.add(item.id);
           scheduleMarkAsRead(item.id);
         }
@@ -8439,6 +8085,7 @@ const resolveQueuedVideoUri = async (
   }, [resetImageScale]);
 
   const closeVideoViewer = useCallback(() => {
+    imageViewerRequestRef.current += 1;
     imageViewerSourceRef.current = null;
     setImageViewerAlbumIndex(0);
     setImageViewerAlbumCount(1);
@@ -8446,17 +8093,22 @@ const resolveQueuedVideoUri = async (
   }, []);
 
   const closeDocumentViewer = useCallback(() => {
+    documentViewerRequestRef.current += 1;
     const current = documentViewerRef.current;
     documentViewerRef.current = null;
     setDocumentViewer(null);
     if (current) void current.cleanup().catch(() => {});
   }, []);
 
-  useEffect(() => () => {
-    const current = documentViewerRef.current;
-    documentViewerRef.current = null;
-    if (current) void current.cleanup().catch(() => {});
-  }, []);
+  useLayoutEffect(() => () => {
+    closeImageViewer();
+    closeVideoViewer();
+    closeDocumentViewer();
+    voicePlaybackRequestRef.current += 1;
+    void stopVoicePlayback();
+    setCachedImageUris({});
+    setCachedVideoUris({});
+  }, [closeDocumentViewer, closeImageViewer, closeVideoViewer, isCurrentSendThread, mediaOwner, stopVoicePlayback]);
 
   useEffect(() => {
     if (imageViewerUrl) {
@@ -8598,9 +8250,28 @@ const resolveQueuedVideoUri = async (
 
   const dismissPendingLocalMessage = useCallback(async (message: MessageType) => {
     if (!user?.id || !activePeerMessageUserId) return false;
+    const isGuarded = isGuardedPendingMessage(message);
+    const isCurrentGuardedDraft = () => isCurrentSendThread() && mediaOwner?.isCurrent() === true;
+    if (isGuarded && (message.senderId !== user.id || !isCurrentGuardedDraft())) return false;
     const localMessageId = message.clientMessageId ?? message.id;
     try {
-      const cancelled = await ChatOutboxService.cancelMessage(user.id, localMessageId);
+      const cancelled = await ChatOutboxService.cancelMessage(
+        user.id,
+        localMessageId,
+        isGuarded ? { discardFailedLocally: message.status === 'failed' } : undefined,
+      );
+      if (isGuarded) {
+        if (isCurrentGuardedDraft()) {
+          if (cancelled) {
+            setMessages((current) => isCurrentGuardedDraft()
+              ? current.filter((entry) => entry.id !== message.id || entry.senderId !== user.id)
+              : current);
+          } else {
+            Alert.alert('Unable to remove message', 'The send may already be in progress or confirmed.');
+          }
+        }
+        return cancelled;
+      }
       const remaining = cancelled
         ? null
         : await ChatRepository.getOutboxItem(user.id, localMessageId);
@@ -8620,10 +8291,12 @@ const resolveQueuedVideoUri = async (
       return true;
     } catch (error) {
       console.log('[chat] dismiss pending local message error', error);
-      Alert.alert('Unable to remove message', 'Please check your connection and try again.');
+      if (!isGuarded || isCurrentGuardedDraft()) {
+        Alert.alert('Unable to remove message', 'Please check your connection and try again.');
+      }
       return false;
     }
-  }, [activePeerMessageUserId, user?.id]);
+  }, [activePeerMessageUserId, isCurrentSendThread, mediaOwner, user?.id]);
 
   const hideMessageForMe = useCallback(async (message: MessageType) => {
     if (!user?.id || !activePeerMessageUserId) return;
@@ -8660,7 +8333,7 @@ const resolveQueuedVideoUri = async (
   }, [activePeerMessageUserId, closeMessageActions, dismissPendingLocalMessage, fetchHiddenMessages, refreshThread, updateHiddenMessageIds, user?.id]);
 
   const deleteMessageForEveryone = useCallback(async (message: MessageType) => {
-    if (!user?.id) return;
+    if (!user?.id || !isCurrentSendThread()) return;
     if (message.deletedForAll || message.senderId !== user.id) return;
     closeMessageActions();
     setShowReactions(null);
@@ -8705,17 +8378,26 @@ const resolveQueuedVideoUri = async (
       deletedAtIso: deletedAt.toISOString(),
     });
 
+    if (!isCurrentSendThread()) return;
     if (error) {
       console.log('[chat] delete message error', error);
       Alert.alert('Delete message', 'Unable to delete this message for everyone.');
       await refreshThread();
       return;
     }
-    if (message.storagePath) {
-      void removeOfflineImage(message.storagePath);
-      void removeOfflineVideo(message.storagePath);
+    if (mediaOwner?.isCurrent()) {
+      const paths = new Set([
+        message.storagePath,
+        message.previewStoragePath,
+        ...(message.mediaItems ?? []).flatMap((item) => [item.storagePath, item.previewStoragePath]),
+      ]);
+      for (const path of paths) {
+        if (!path) continue;
+        void removeOfflineImage(path, mediaOwner);
+        void removeOfflineVideo(path, mediaOwner);
+      }
     }
-  }, [closeMessageActions, conversationId, dismissPendingLocalMessage, refreshThread, user?.id]);
+  }, [activePeerMessageUserId, closeMessageActions, dismissPendingLocalMessage, isCurrentSendThread, mediaOwner, refreshThread, user?.id]);
 
   const pinMessage = useCallback(async (message: MessageType) => {
     if (!user?.id || !conversationId) return;
@@ -8836,6 +8518,30 @@ const resolveQueuedVideoUri = async (
 
   const handleDeleteAction = useCallback((message: MessageType) => {
     if (message.senderId === user?.id && !message.deletedForAll) {
+      if (isGuardedPendingMessage(message)) {
+        if (!isCurrentSendThread() || !mediaOwner?.isCurrent()) return;
+        const failed = message.status === 'failed';
+        Alert.alert(
+          failed ? 'Remove failed draft?' : 'Stop sending locally?',
+          failed
+            ? 'This removes the local failed draft only.'
+            : 'This stops a send that has yet to start. A message already accepted by the server stays in the conversation.',
+          [
+            { text: 'Keep message', style: 'cancel' },
+            {
+              text: failed ? 'Remove draft' : 'Stop sending',
+              style: 'destructive',
+              onPress: () => {
+                if (!isCurrentSendThread() || !mediaOwner?.isCurrent()) return;
+                closeMessageActions();
+                setShowReactions(null);
+                void dismissPendingLocalMessage(message);
+              },
+            },
+          ],
+        );
+        return;
+      }
       Alert.alert(
         'Delete message?',
         'Choose how you want to delete this message.',
@@ -8848,7 +8554,7 @@ const resolveQueuedVideoUri = async (
       return;
     }
     void hideMessageForMe(message);
-  }, [closeMessageActions, deleteMessageForEveryone, hideMessageForMe, user?.id]);
+  }, [closeMessageActions, deleteMessageForEveryone, dismissPendingLocalMessage, hideMessageForMe, isCurrentSendThread, mediaOwner, user?.id]);
 
   const renderMessage = useCallback(
     ({ item, index, journalBoundaryBefore = false, journalBoundaryAfter = false }: { item: MessageType; index: number; journalBoundaryBefore?: boolean; journalBoundaryAfter?: boolean }) => {
@@ -9082,6 +8788,19 @@ const resolveQueuedVideoUri = async (
       />
     );
   };
+
+  if (signedInUser && !admission.permitted) return <ChatRecoveryStatus phase={admission.phase} onBack={() => router.back()} />;
+  if (signedInUser && admission.phase === 'RECOVERED') {
+    const identity = getRecoveredChatGeneration(signedInUser.id);
+    if (!identity) return <ChatRecoveryStatus phase="RECOVERY_BLOCKED" onBack={() => router.back()} />;
+    const recoveredPeerId = routePeerUserId || (typeof routeId === 'string' ? routeId : '');
+    return <RecoveredChatThread
+      key={`${identity.generationId}:${identity.targetId}:${recoveredPeerId}`}
+      ownerUserId={signedInUser.id}
+      peerId={recoveredPeerId}
+      hasEarlierDraft={Boolean(inputText)}
+    />;
+  }
 
   return (
     <ChatThreadView style={styles.container}>
@@ -10231,7 +9950,7 @@ const resolveQueuedVideoUri = async (
                           <ExpoImage
                             source={{ uri: item.thumbnailUrl || item.url || '' }}
                             style={styles.mediaTileImage}
-                            cachePolicy="disk"
+                            cachePolicy="none"
                             contentFit="cover"
                             transition={0}
                           />
@@ -10445,7 +10164,7 @@ const resolveQueuedVideoUri = async (
             viewOnceModalMessage?.type === 'video' || (viewOnceModalMessage?.encryptedMediaMime || '').includes('video') ? (
               <ChatVideoViewer url={viewOnceMediaUri} visible styles={styles} style={styles.viewOnceMediaVideoFull} />
             ) : (
-              <Image source={{ uri: viewOnceMediaUri }} style={styles.viewOnceMediaImageFull} />
+              <ExpoImage source={{ uri: viewOnceMediaUri }} cachePolicy="none" style={styles.viewOnceMediaImageFull} />
             )
           ) : (
             <View style={styles.viewOnceLoading}>
@@ -10838,6 +10557,15 @@ const resolveQueuedVideoUri = async (
               void handleLibraryPress();
             }}
           />
+        ) : null}
+
+        {recoveredMediaRejection?.scope === sendThreadScope && recoveredMediaRejection.owner === mediaOwner &&
+          mediaOwner?.isCurrent() ? (
+          <ChatRecoveredMediaRejection onDismiss={() => {
+            if (!mediaOwner.isCurrent() || !isCurrentSendThread()) return;
+            dismissedRecoveredMediaRejectionRef.current = recoveredMediaRejection.id;
+            setRecoveredMediaRejection(null);
+          }} />
         ) : null}
 
         {!needsRouteIdentityResolution ? (

@@ -20,7 +20,7 @@ export const ChatVideoViewer = ({
   onPlaybackError,
 }: ChatVideoViewerProps) => {
   const reportedError = useRef(false);
-  const player = useVideoPlayer(url, (instance) => {
+  const player = useVideoPlayer({ uri: url, useCaching: false }, (instance) => {
     instance.loop = false;
     instance.muted = false;
     instance.keepScreenOnWhilePlaying = false;

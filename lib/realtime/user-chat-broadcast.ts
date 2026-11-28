@@ -18,9 +18,13 @@ type Entry = {
   status: string | null;
   startPromise: Promise<void> | null;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
+  retryTimer: ReturnType<typeof setTimeout> | null;
+  retryAttempt: number;
 };
 
 const entries = new Map<string, Entry>();
+const INITIAL_RETRY_MS = 1_000;
+const MAX_RETRY_MS = 30_000;
 
 const normalizeChange = (
   eventType: UserChatBroadcastChange['eventType'],
@@ -29,16 +33,20 @@ const normalizeChange = (
   const payload = envelope?.payload ?? envelope;
   const table = payload?.table;
   if (table !== 'messages' && table !== 'system_messages') return null;
+  // realtime.broadcast_changes publishes rows as record/old_record. Keep
+  // accepting new/old for older broadcasts and existing in-app producers.
+  const newRow = payload?.record ?? payload?.new;
+  const oldRow = payload?.old_record ?? payload?.old;
   return {
     eventType,
     table,
-    new: payload?.new && typeof payload.new === 'object' ? payload.new : null,
-    old: payload?.old && typeof payload.old === 'object' ? payload.old : null,
+    new: newRow && typeof newRow === 'object' && !Array.isArray(newRow) ? newRow : null,
+    old: oldRow && typeof oldRow === 'object' && !Array.isArray(oldRow) ? oldRow : null,
   };
 };
 
 const start = (userId: string, entry: Entry) => {
-  if (entry.channel || entry.startPromise) return;
+  if (entry.channel || entry.startPromise || entry.retryTimer) return;
   entry.startPromise = (async () => {
     await supabase.realtime.setAuth();
     if (entries.get(userId) !== entry || entry.listeners.size === 0) return;
@@ -62,11 +70,24 @@ const start = (userId: string, entry: Entry) => {
     entry.channel = channel;
     channel.subscribe((status) => {
       entry.status = status;
+      if (status === 'SUBSCRIBED') entry.retryAttempt = 0;
       entry.statusListeners.forEach((listener) => listener(status));
     });
   })().catch(() => {
+    if (entries.get(userId) !== entry) return;
+    const channel = entry.channel;
+    entry.channel = null;
+    if (channel) void supabase.removeChannel(channel);
     entry.status = 'CHANNEL_ERROR';
     entry.statusListeners.forEach((listener) => listener('CHANNEL_ERROR'));
+    if (entry.listeners.size && !entry.retryTimer) {
+      const delay = Math.min(MAX_RETRY_MS, INITIAL_RETRY_MS * 2 ** entry.retryAttempt);
+      entry.retryAttempt = Math.min(entry.retryAttempt + 1, 5);
+      entry.retryTimer = setTimeout(() => {
+        entry.retryTimer = null;
+        if (entries.get(userId) === entry && entry.listeners.size) start(userId, entry);
+      }, delay);
+    }
   }).finally(() => {
     entry.startPromise = null;
   });
@@ -87,6 +108,8 @@ export const subscribeUserChatBroadcast = (
       status: null,
       startPromise: null,
       cleanupTimer: null,
+      retryTimer: null,
+      retryAttempt: 0,
     };
     entries.set(userId, entry);
   }
@@ -105,6 +128,8 @@ export const subscribeUserChatBroadcast = (
     entry.listeners.delete(listener);
     if (statusListener) entry.statusListeners.delete(statusListener);
     if (entry.listeners.size > 0 || entry.cleanupTimer) return;
+    if (entry.retryTimer) clearTimeout(entry.retryTimer);
+    entry.retryTimer = null;
     entry.cleanupTimer = setTimeout(() => {
       entry!.cleanupTimer = null;
       if (entry!.listeners.size > 0 || entries.get(userId) !== entry) return;

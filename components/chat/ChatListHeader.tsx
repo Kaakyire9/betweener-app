@@ -18,6 +18,7 @@ type ChatListHeaderProps = {
   activeTab: 'all' | 'unread' | 'pinned' | 'archived';
   onChangeTab: (tab: 'all' | 'unread' | 'pinned' | 'archived') => void;
   unreadConversationCount: number;
+  unreadCountPending?: boolean;
   archivedConversationCount: number;
   styles: Record<string, any>;
   theme: HeaderTheme;
@@ -35,6 +36,7 @@ export function ChatListHeader({
   activeTab,
   onChangeTab,
   unreadConversationCount,
+  unreadCountPending = false,
   archivedConversationCount,
   styles,
   theme,
@@ -118,7 +120,9 @@ export function ChatListHeader({
           >
             <Text style={[styles.filterTabText, activeTab === tab && styles.activeFilterTabText]}>
               {tab === 'all' ? 'All' : tab === 'unread' ? 'Unread' : tab === 'pinned' ? 'Pinned' : 'Archived'}
-              {tab === 'unread' && unreadConversationCount > 0 ? (
+              {tab === 'unread' && unreadCountPending ? (
+                <Text style={styles.tabBadge} accessibilityLabel="Checking unread conversations">{' '}(…)</Text>
+              ) : tab === 'unread' && unreadConversationCount > 0 ? (
                 <Text style={styles.tabBadge}>{' '}({unreadConversationCount})</Text>
               ) : null}
               {tab === 'archived' && archivedConversationCount > 0 ? (

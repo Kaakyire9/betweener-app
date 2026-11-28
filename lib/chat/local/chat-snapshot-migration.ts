@@ -14,6 +14,7 @@ import {
 import { getChatMessagePreviewText } from '@/lib/message-preview';
 import { parseChatExpressionMediaKind } from '@/lib/chat/expressions/chat-expression-presentation';
 import { captureException, captureMessage } from '@/lib/telemetry/sentry';
+import { getCanonicalReceiptStatus, normalizeCanonicalReceipt } from '@/lib/chat/canonical-receipts';
 
 const toIso = (value: unknown, fallback = new Date().toISOString()) => {
   if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString();
@@ -85,6 +86,14 @@ const cachedConversationToThread = (ownerUserId: string, cached: any): ChatThrea
   if (!cached?.id) return null;
   const lastMessage = cached.lastMessage ?? {};
   const matchedUser = cached.matchedUser ?? {};
+  const isOutgoing = lastMessage.senderId === ownerUserId;
+  const isTemporary = String(lastMessage.id).startsWith('temp-');
+  const receipt = !isTemporary && !lastMessage.deletedForAll ? normalizeCanonicalReceipt(lastMessage.canonicalReceipt) : undefined;
+  const cachedStatus = normalizeMessageStatus(lastMessage.localStatus ?? lastMessage.status);
+  const latestStatus = lastMessage.deletedForAll ? 'deleted'
+    : isOutgoing && (cachedStatus === 'sent' || cachedStatus === 'delivered' || cachedStatus === 'read')
+      ? isTemporary ? 'failed' : getCanonicalReceiptStatus(receipt)
+      : cachedStatus;
   const localUpdatedAt = new Date().toISOString();
   return {
     id: String(cached.id),
@@ -101,7 +110,9 @@ const cachedConversationToThread = (ownerUserId: string, cached: any): ChatThrea
     last_message_id: lastMessage.id ? String(lastMessage.id) : null,
     last_message_preview: getMessagePreview(lastMessage),
     last_message_sender_id: lastMessage.senderId ? String(lastMessage.senderId) : null,
-    last_message_status: lastMessage.id ? normalizeMessageStatus(lastMessage.status) : null,
+    last_message_status: lastMessage.id ? latestStatus : null,
+    last_message_recipient_delivered_at: receipt?.deliveredAt ?? null,
+    last_message_recipient_read_at: receipt?.readAt ?? null,
     last_message_media_kind: parseChatExpressionMediaKind(lastMessage.mediaKind),
     last_message_edited_at: lastMessage.editedAt ? toIso(lastMessage.editedAt) : null,
     last_message_reaction_emoji:
@@ -138,7 +149,14 @@ const cachedMessageToRow = (
 ): ChatMessageRow | null => {
   if (!message?.id || !message?.senderId) return null;
   const createdAt = toIso(message.timestamp);
-  const status = normalizeMessageStatus(message.status);
+  const isOutgoing = message.senderId === ownerUserId;
+  const isTemporary = String(message.id).startsWith('temp-');
+  const receipt = !isTemporary && !message.deletedForAll ? normalizeCanonicalReceipt(message.canonicalReceipt) : undefined;
+  const cachedStatus = normalizeMessageStatus(message.status);
+  const status = message.deletedForAll ? 'deleted'
+    : isOutgoing && (cachedStatus === 'sent' || cachedStatus === 'delivered' || cachedStatus === 'read')
+      ? isTemporary ? 'failed' : getCanonicalReceiptStatus(receipt)
+      : cachedStatus;
   return {
     id: String(message.id),
     local_id: String(message.id).startsWith('temp-') ? String(message.id) : null,
@@ -161,6 +179,8 @@ const cachedMessageToRow = (
     metadata_json: safeJson(message),
     remote_updated_at: String(message.id).startsWith('temp-') ? null : createdAt,
     local_updated_at: new Date().toISOString(),
+    recipient_delivered_at: receipt?.deliveredAt ?? null,
+    recipient_read_at: receipt?.readAt ?? null,
   };
 };
 
@@ -189,7 +209,7 @@ export async function migrateAsyncChatSnapshotsToSQLite(ownerUserId: string): Pr
       .map((thread) => cachedConversationToThread(ownerUserId, thread))
       .filter((thread): thread is ChatThreadRow => Boolean(thread));
 
-    await ChatRepository.upsertThreads(ownerUserId, threadRows, { priority: 'background' });
+    await ChatRepository.upsertThreads(ownerUserId, threadRows, { priority: 'background', legacyProjection: true });
 
     let messageCount = 0;
     for (const thread of threadRows) {
@@ -203,6 +223,7 @@ export async function migrateAsyncChatSnapshotsToSQLite(ownerUserId: string): Pr
       if (messageRows.length === 0) continue;
       await ChatRepository.upsertMessages(ownerUserId, thread.id, messageRows, {
         priority: 'background',
+        legacyProjection: true,
       });
       messageCount += messageRows.length;
     }

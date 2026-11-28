@@ -126,6 +126,7 @@ test('builds an index-friendly due outbox query without date wrappers or a cross
   assert.match(CHAT_PENDING_OUTBOX_DUE_QUERY, /union all/i);
   assert.match(CHAT_PENDING_OUTBOX_DUE_QUERY, /status = 'sending'/);
   assert.match(CHAT_PENDING_OUTBOX_DUE_QUERY, /updated_at <= \?/);
+  assert.match(CHAT_PENDING_OUTBOX_DUE_QUERY, /order by candidate_order\.sequence asc/);
 
   assert.deepEqual(
     buildPendingOutboxDueQueryParams({
@@ -140,6 +141,10 @@ test('builds an index-friendly due outbox query without date wrappers or a cross
       'owner-1',
       '2026-07-26T11:58:00.000Z',
       '2026-07-26T12:00:00.000Z',
+      null,
+      null,
+      '2026-07-26T12:00:00.000Z',
+      '2026-07-26T11:58:00.000Z',
       50,
     ],
   );

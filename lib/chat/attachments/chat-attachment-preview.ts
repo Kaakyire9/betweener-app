@@ -8,10 +8,7 @@ import {
 
 import type { ChatAttachmentKind } from '@/lib/chat/attachment-lifecycle';
 import { normalizeChatPreviewDimensions } from '@/lib/chat/attachments/chat-attachment-metadata';
-import {
-  getOfflineCacheOwnerDirectory,
-  getOfflineCacheOwnerDirectoryForId,
-} from '@/lib/offline/cache-scope';
+import { getOfflineCacheOwnerDirectoryForId } from '@/lib/offline/cache-scope';
 
 export const CHAT_ATTACHMENT_PREVIEW_TARGET_BYTES = 160 * 1024;
 // Performance budget only. A valid preview may exceed this without blocking a send.
@@ -36,9 +33,9 @@ export type ChatAttachmentPreview = {
   byteSize: number | null;
 };
 
-const getPreviewDirectory = async () => {
+const getPreviewDirectory = async (ownerUserId: string) => {
   if (!PREVIEW_ROOT) throw new Error('chat_preview_cache_unavailable');
-  const ownerDirectory = await getOfflineCacheOwnerDirectory();
+  const ownerDirectory = await getOfflineCacheOwnerDirectoryForId(ownerUserId);
   const directory = `${PREVIEW_ROOT}${ownerDirectory}/`;
   const info = await FileSystem.getInfoAsync(directory);
   if (!info.exists) {
@@ -48,12 +45,13 @@ const getPreviewDirectory = async () => {
 };
 
 const persistPreview = async (
+  ownerUserId: string,
   sourceUri: string,
   attachmentId: string,
   width: number,
   height: number,
 ): Promise<ChatAttachmentPreview> => {
-  const previewDirectory = await getPreviewDirectory();
+  const previewDirectory = await getPreviewDirectory(ownerUserId);
   const target = `${previewDirectory}${attachmentId}.jpg`;
   await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => undefined);
   await FileSystem.copyAsync({ from: sourceUri, to: target });
@@ -183,6 +181,7 @@ const createJpegPreview = async (
 };
 
 export const createChatAttachmentPreview = async (args: {
+  ownerUserId: string;
   attachmentId: string;
   kind: ChatAttachmentKind;
   localUri: string;
@@ -203,6 +202,7 @@ export const createChatAttachmentPreview = async (args: {
         thumbnail.height,
       );
       return await persistPreview(
+        args.ownerUserId,
         normalized.localUri,
         args.attachmentId,
         normalized.width,
@@ -224,6 +224,7 @@ export const createChatAttachmentPreview = async (args: {
   );
   try {
     return await persistPreview(
+      args.ownerUserId,
       normalized.localUri,
       args.attachmentId,
       normalized.width,

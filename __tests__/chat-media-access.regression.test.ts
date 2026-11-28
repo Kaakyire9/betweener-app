@@ -172,3 +172,8 @@ test('visual media hydration includes safe replied-photo thumbnails but excludes
     ['sender/peer/replied-photo.jpg'],
   );
 });
+
+test('ordinary visual media resolution excludes a directly rendered view-once attachment', () => {
+  const viewOnce = { ...mediaMessage('image', 'sender/peer/view-once.jpg'), isViewOnce: true };
+  assert.deepEqual(getChatVisualMediaPaths([viewOnce]), []);
+});

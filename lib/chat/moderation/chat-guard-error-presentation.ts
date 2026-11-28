@@ -12,6 +12,8 @@ export type ChatGuardFailurePresentation = {
   outboxMessage: string;
 };
 
+export const CHAT_MESSAGING_BLOCKED = 'MESSAGING_BLOCKED';
+
 const parseRestrictionExpiry = (value: unknown) => {
   if (typeof value !== 'string' || !value.trim()) return null;
   const expiry = new Date(value);
@@ -38,6 +40,11 @@ export const getChatGuardFailurePresentation = ({
 }: ChatGuardFailureInput): ChatGuardFailurePresentation => {
   const normalizedCode = String(code ?? '').trim().toUpperCase();
   const editTitle = action === 'edit' ? 'Edit not saved' : 'Message not sent';
+
+  if (normalizedCode === CHAT_MESSAGING_BLOCKED) {
+    const message = 'Messaging is unavailable in this conversation.';
+    return { title: editTitle, message, outboxMessage: message };
+  }
 
   if (normalizedCode === 'MESSAGING_TEMPORARILY_RESTRICTED') {
     const formattedExpiry = formatChatRestrictionExpiry(restrictedUntil);

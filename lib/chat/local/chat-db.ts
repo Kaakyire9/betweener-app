@@ -21,6 +21,7 @@ export {
   CHAT_SCHEMA_VERSION,
   type ChatMediaUploadStatus,
   type ChatMessageDirection,
+  type ChatHistoryCursor,
   type ChatMessageRow,
   type ChatMessageStatus,
   type ChatMessageType,

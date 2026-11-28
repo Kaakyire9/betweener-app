@@ -177,7 +177,7 @@ describe("Chat thread integration flows", () => {
       type: "text",
       // Simulates a legacy cached row created before reactions were normalized.
       reactions: undefined,
-      status: "sent",
+      status: "read",
       replyToId: "original-1",
       replyTo: {
         id: "original-1",
@@ -191,7 +191,7 @@ describe("Chat thread integration flows", () => {
     };
     const noop = jest.fn();
 
-    const { getByText, queryByText } = await render(
+    const { getByText, queryByText, getByLabelText } = await render(
       <MessageRowItem
         item={item}
         isMyMessage
@@ -252,6 +252,8 @@ describe("Chat thread integration flows", () => {
       />
     );
 
+    expect(getByLabelText("Message read").props.color).toBe("#FFE08A");
+    expect(getByLabelText("Message read").props.style).not.toEqual(expect.arrayContaining([expect.objectContaining({ backgroundColor: "#F5E9FF" })]));
     expect(getByText("Maame Ama")).toBeTruthy();
     expect(getByText(originalText).props.numberOfLines).toBe(2);
     expect(queryByText("08:45")).toBeNull();

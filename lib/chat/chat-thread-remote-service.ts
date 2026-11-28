@@ -94,15 +94,15 @@ export const ChatThreadRemoteService = {
       );
   },
 
-  fetchMessageReactions(args: { messageIds: string[] }) {
-    return supabase
+  fetchMessageReactions(args: { messageIds: string[]; client?: typeof supabase }) {
+    return (args.client ?? supabase)
       .from('message_reactions')
       .select('message_id,user_id,emoji,created_at')
       .in('message_id', args.messageIds);
   },
 
-  fetchViewOnceStatus(args: { messageIds: string[] }) {
-    return supabase
+  fetchViewOnceStatus(args: { messageIds: string[]; client?: typeof supabase }) {
+    return (args.client ?? supabase)
       .from('message_views')
       .select('message_id,viewer_id')
       .in('message_id', args.messageIds);

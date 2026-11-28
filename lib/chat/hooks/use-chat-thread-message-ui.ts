@@ -1,18 +1,20 @@
 import * as FileSystem from "expo-file-system/legacy";
 import * as Haptics from "expo-haptics";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Keyboard } from "react-native";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Alert, AppState, Keyboard } from "react-native";
 import { encodeBase64 } from "tweetnacl-util";
 
 import type { MessageType } from "@/components/chat/types";
+import { getApplicationChatSession } from "@/lib/auth/application-chat-owner";
 import { prepareViewOnceAttachment } from "@/lib/chat/attachment-lifecycle";
+import { reserveViewOncePlaybackFile } from "@/lib/chat/attachments/view-once-playback-files";
 import { ChatRepository } from "@/lib/chat/local/chat-db";
 import {
   isViewOnceAlreadyConsumedError,
   mergeViewOnceStatus,
 } from "@/lib/chat/view-once-status";
 import { decryptMediaBytes, getOrCreateDeviceKeypair } from "@/lib/e2ee";
-import { supabase } from "@/lib/supabase";
+import { createSessionBoundDataClient, supabase } from "@/lib/supabase";
 
 type MessageEditRow = {
   id: string;
@@ -34,6 +36,7 @@ type ReactionListItem = {
 
 type UseChatThreadMessageUiArgs = {
   currentUserId?: string | null;
+  isChatProjectionCurrent?: () => boolean;
   conversationId?: string | null;
   renderedMessages: MessageType[];
   pinnedMessageIds: string[];
@@ -45,8 +48,17 @@ type UseChatThreadMessageUiArgs = {
   _chatMediaBucket: string;
 };
 
+type ViewOncePlaybackFile = Awaited<ReturnType<typeof reserveViewOncePlaybackFile>>;
+
+type ViewOncePlayback = {
+  abort: AbortController;
+  isOwnerCurrent: () => boolean;
+  publishedFile?: ViewOncePlaybackFile;
+};
+
 export const useChatThreadMessageUi = ({
   currentUserId,
+  isChatProjectionCurrent,
   conversationId,
   renderedMessages,
   pinnedMessageIds,
@@ -68,17 +80,50 @@ export const useChatThreadMessageUi = ({
   const [reactionSheetMessageId, setReactionSheetMessageId] = useState<string | null>(null);
   const [reactionSheetEmoji, setReactionSheetEmoji] = useState<string | null>(null);
   const isMountedRef = useRef(true);
-  const viewOnceMediaUriRef = useRef<string | null>(null);
+  const playbackOwner = getApplicationChatSession().owner;
+  const viewScope = useMemo(() => ({ currentUserId, conversationId }), [currentUserId, conversationId]);
+  const viewScopeRef = useRef<typeof viewScope | null>(null);
+  const activePlayback = useRef<ViewOncePlayback | null>(null);
+
+  const retireViewOncePlayback = useCallback(async () => {
+    const retired = activePlayback.current;
+    activePlayback.current = null;
+    retired?.abort.abort();
+    await retired?.publishedFile?.discard();
+  }, []);
+
+  const closeViewOnceMessage = useCallback(async () => {
+    const retired = retireViewOncePlayback();
+    setViewOnceModalMessage(null);
+    setViewOnceDecrypting(false);
+    setViewOnceMediaUri(null);
+    await retired;
+  }, [retireViewOncePlayback]);
+
+  useLayoutEffect(() => {
+    viewScopeRef.current = viewScope;
+    void closeViewOnceMessage();
+    return () => {
+      viewScopeRef.current = null;
+      void retireViewOncePlayback();
+    };
+  }, [viewScope, closeViewOnceMessage, retireViewOncePlayback]);
 
   useEffect(() => {
     isMountedRef.current = true;
+    const unsubscribeOwner = playbackOwner.subscribe(() => {
+      if (activePlayback.current && !activePlayback.current.isOwnerCurrent()) void closeViewOnceMessage();
+    });
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active" && activePlayback.current) void closeViewOnceMessage();
+    });
     return () => {
       isMountedRef.current = false;
-      const uri = viewOnceMediaUriRef.current;
-      viewOnceMediaUriRef.current = null;
-      if (uri) void FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+      unsubscribeOwner();
+      subscription.remove();
+      void retireViewOncePlayback();
     };
-  }, []);
+  }, [playbackOwner, closeViewOnceMessage, retireViewOncePlayback]);
 
   const actionMessage = useMemo(() => {
     if (!actionMessageId) return null;
@@ -146,19 +191,21 @@ export const useChatThreadMessageUi = ({
     return list.filter((reaction) => reaction.emoji === reactionSheetEmoji);
   }, [reactionSheetEmoji, reactionSheetMessage]);
 
-  const ensureOwnKeypair = useCallback(async () => {
+  const ensureOwnKeypair = useCallback(async (client: typeof supabase, assertOpen: () => void) => {
     if (!currentUserId) return null;
     const keypair = await getOrCreateDeviceKeypair();
-    const { data, error } = await supabase
+    assertOpen();
+    const { data, error } = await client
       .from("profiles")
       .select("public_key")
       .eq("user_id", currentUserId)
       .maybeSingle();
+    assertOpen();
     if (error) {
       console.log("[chat] fetch own public key error", error);
     }
     if (!data?.public_key || data.public_key !== keypair.publicKeyB64) {
-      const { error: updateError } = await supabase
+      const { error: updateError } = await client
         .from("profiles")
         .update({ public_key: keypair.publicKeyB64 })
         .eq("user_id", currentUserId);
@@ -169,9 +216,9 @@ export const useChatThreadMessageUi = ({
     return keypair;
   }, [currentUserId]);
 
-  const fetchPeerPublicKey = useCallback(async () => {
+  const fetchPeerPublicKey = useCallback(async (client: typeof supabase) => {
     if (!conversationId) return null;
-    const { data, error } = await supabase
+    const { data, error } = await client
       .from("profiles")
       .select("public_key")
       .eq("user_id", conversationId)
@@ -222,33 +269,16 @@ export const useChatThreadMessageUi = ({
     setEditHistoryEntries([]);
   }, []);
 
-  const closeViewOnceMessage = useCallback(async () => {
-    if (!viewOnceModalMessage) return;
-    setViewOnceModalMessage(null);
-    setViewOnceDecrypting(false);
-    if (viewOnceMediaUri) {
-      try {
-        await FileSystem.deleteAsync(viewOnceMediaUri, { idempotent: true });
-      } catch (error) {
-        console.log("[chat] view-once cleanup error", error);
-      }
-    }
-    viewOnceMediaUriRef.current = null;
-    setViewOnceMediaUri(null);
-  }, [viewOnceMediaUri, viewOnceModalMessage]);
-
   const markViewOnceViewedByMe = useCallback((message: MessageType) => {
     if (!currentUserId) return;
     const next = mergeViewOnceStatus(viewOnceStatusRef.current[message.id], {
       viewedByMe: true,
     });
     viewOnceStatusRef.current[message.id] = next;
-    if (isMountedRef.current) {
-      setViewOnceStatus((prev) => ({
-        ...prev,
-        [message.id]: mergeViewOnceStatus(prev[message.id], next),
-      }));
-    }
+    setViewOnceStatus((prev) => ({
+      ...prev,
+      [message.id]: mergeViewOnceStatus(prev[message.id], next),
+    }));
     const threadId = conversationId || message.senderId;
     if (threadId) {
       void ChatRepository.upsertViewOnceStatuses(
@@ -263,116 +293,91 @@ export const useChatThreadMessageUi = ({
   }, [conversationId, currentUserId, setViewOnceStatus, viewOnceStatusRef]);
 
   const openViewOnceMessage = useCallback(async (message: MessageType) => {
-    if (!currentUserId) return;
-    if (!message.isViewOnce || !message.encryptedMedia) return;
-    if (message.senderId === currentUserId) return;
+    if (!currentUserId || !conversationId || message.senderId !== conversationId || message.senderId === currentUserId) return;
+    if (isChatProjectionCurrent && !isChatProjectionCurrent()) return;
+    if (!message.isViewOnce || !message.encryptedMedia || message.deletedForAll) return;
+    if (!isMountedRef.current || viewScopeRef.current !== viewScope || activePlayback.current || AppState.currentState !== "active") return;
     if (viewOnceStatusRef.current[message.id]?.viewedByMe) return;
-    console.log("[chat][view-once-open] start", {
-      messageId: message.id,
-      currentUserId,
-      conversationId: conversationId ?? null,
-      senderId: message.senderId,
-      type: message.type,
-    });
+    const session = playbackOwner.snapshot();
+    if (!session || session.userId !== currentUserId) return;
+    const playback: ViewOncePlayback = {
+      abort: new AbortController(),
+      isOwnerCurrent: () => {
+        const live = playbackOwner.snapshot();
+        return live?.userId === session.userId && live.generation === session.generation &&
+          (isChatProjectionCurrent?.() ?? true);
+      },
+    };
+    const canProjectClaim = () =>
+      isMountedRef.current && viewScopeRef.current === viewScope && playback.isOwnerCurrent();
+    const isOpen = () =>
+      activePlayback.current === playback && canProjectClaim() && AppState.currentState === "active";
+    const assertOpen = () => {
+      if (!isOpen()) throw new Error("view_once_playback_retired");
+    };
+    activePlayback.current = playback;
     setViewOnceModalMessage(message);
+    setViewOnceMediaUri(null);
     setViewOnceDecrypting(true);
-    let writtenTempPath: string | null = null;
+    let reservedFile: ViewOncePlaybackFile | undefined;
+    let cipherBytes: Uint8Array | undefined;
+    let plaintext: Uint8Array | null | undefined;
 
     try {
-      const keypair = await ensureOwnKeypair();
-      if (!keypair) {
-        throw new Error("missing_keypair");
-      }
-      console.log("[chat][view-once-open] own-keypair-ready", {
-        messageId: message.id,
+      const client = createSessionBoundDataClient(() => {
+        assertOpen();
+        return playbackOwner.accessToken(session);
       });
-      const prepared = await prepareViewOnceAttachment(message.id);
+      const keypair = await ensureOwnKeypair(client, assertOpen);
+      assertOpen();
+      if (!keypair) throw new Error("missing_keypair");
+
+      const prepared = await prepareViewOnceAttachment(message.id, client);
       // The claim RPC creates the irreversible receipt before returning the
       // signed URL. From this point onward the UI must remain consumed even if
       // download, decryption, or the temporary-file write later fails.
-      markViewOnceViewedByMe(message);
-      console.log("[chat][view-once-open] prepare-success", {
-        messageId: message.id,
-        attachmentId: prepared.attachmentId,
-        mimeType: prepared.mimeType,
-        byteSize: prepared.byteSize,
-        hasSenderPublicKey: Boolean(prepared.senderPublicKey),
-      });
-      const signedUrl = prepared.signedUrl;
-      const encryptedKeyReceiver = prepared.encryptedKeyReceiver;
-      const encryptedKeyNonce = prepared.encryptedKeyNonce;
-      const encryptedMediaNonce = prepared.encryptedMediaNonce;
-      const encryptedMediaMime = prepared.mimeType;
-      const senderPublicKey = prepared.senderPublicKey || await fetchPeerPublicKey();
-      if (!senderPublicKey) {
-        throw new Error("missing_sender_key");
-      }
-      console.log("[chat][view-once-open] sender-key-ready", {
-        messageId: message.id,
-        usedClaimedSenderKey: Boolean(prepared.senderPublicKey),
-      });
-      const res = await fetch(signedUrl);
+      if (canProjectClaim()) markViewOnceViewedByMe(message);
+      assertOpen();
+      const senderPublicKey = prepared.senderPublicKey || await fetchPeerPublicKey(client);
+      assertOpen();
+      if (!senderPublicKey) throw new Error("missing_sender_key");
+
+      const res = await fetch(prepared.signedUrl, { signal: playback.abort.signal });
+      assertOpen();
       if (!res.ok) throw new Error("view_once_download_failed");
-      console.log("[chat][view-once-open] download-success", {
-        messageId: message.id,
-        status: res.status,
-      });
-      const buf = await res.arrayBuffer();
-      const cipherBytes = new Uint8Array(buf);
-      const plaintext = await decryptMediaBytes({
+      cipherBytes = new Uint8Array(await res.arrayBuffer());
+      assertOpen();
+      plaintext = await decryptMediaBytes({
         cipherBytes,
-        mediaNonceB64: encryptedMediaNonce,
-        keyNonceB64: encryptedKeyNonce,
-        encryptedKeyB64: encryptedKeyReceiver,
+        mediaNonceB64: prepared.encryptedMediaNonce,
+        keyNonceB64: prepared.encryptedKeyNonce,
+        encryptedKeyB64: prepared.encryptedKeyReceiver,
         senderPublicKeyB64: senderPublicKey,
         receiverSecretKeyB64: keypair.secretKeyB64,
       });
       cipherBytes.fill(0);
-      if (!plaintext) {
-        throw new Error("decrypt_failed");
-      }
-      console.log("[chat][view-once-open] decrypt-success", {
-        messageId: message.id,
-        plaintextByteSize: plaintext.length,
-      });
+      assertOpen();
+      if (!plaintext) throw new Error("decrypt_failed");
 
-      const isVideo = message.type === "video" || (encryptedMediaMime || "").includes("video");
-      const ext = isVideo ? "mp4" : "jpg";
-      const tempPath = `${FileSystem.cacheDirectory ?? ""}viewonce-${message.id}.${ext}`;
+      const isVideo = message.type === "video" || (prepared.mimeType || "").includes("video");
+      reservedFile = await reserveViewOncePlaybackFile(isVideo ? "mp4" : "jpg");
+      assertOpen();
       const base64 = encodeBase64(plaintext);
       plaintext.fill(0);
-      await FileSystem.writeAsStringAsync(tempPath, base64, {
+      await FileSystem.writeAsStringAsync(reservedFile.uri, base64, {
         encoding: FileSystem.EncodingType?.Base64 ?? "base64",
       });
-      writtenTempPath = tempPath;
-
-      console.log("[chat][view-once-open] file-write-success", {
-        messageId: message.id,
-        tempPath,
-        isVideo,
-      });
-      if (isMountedRef.current) {
-        viewOnceMediaUriRef.current = tempPath;
-        setViewOnceMediaUri(tempPath);
-      } else {
-        await FileSystem.deleteAsync(tempPath, { idempotent: true }).catch(() => undefined);
-      }
+      assertOpen();
+      playback.publishedFile = reservedFile;
+      setViewOnceMediaUri(reservedFile.uri);
     } catch (error) {
-      if (writtenTempPath) {
-        await FileSystem.deleteAsync(writtenTempPath, { idempotent: true }).catch(() => undefined);
-      }
-      console.log("[chat][view-once-open] error", {
-        messageId: message.id,
-        code: (error as { code?: string })?.code ?? null,
-        message: error instanceof Error ? error.message : String(error),
-      }, error);
+      const alreadyConsumed = isViewOnceAlreadyConsumedError(error);
+      if (alreadyConsumed && canProjectClaim()) markViewOnceViewedByMe(message);
+      if (!isOpen()) return;
+      void closeViewOnceMessage();
       const errorCode = String(
         (error as { code?: string })?.code || (error as { message?: string })?.message || "",
       ).toLowerCase();
-      const alreadyConsumed = isViewOnceAlreadyConsumedError(error);
-      if (alreadyConsumed) {
-        markViewOnceViewedByMe(message);
-      }
       Alert.alert(
         "View once",
         alreadyConsumed
@@ -383,21 +388,22 @@ export const useChatThreadMessageUi = ({
               ? "Only the recipient can open this media."
               : "Unable to open media. Please try again.",
       );
-      if (isMountedRef.current) {
-        setViewOnceModalMessage(null);
-        setViewOnceMediaUri(null);
-      }
     } finally {
-      if (isMountedRef.current) {
-        setViewOnceDecrypting(false);
-      }
+      cipherBytes?.fill(0);
+      plaintext?.fill(0);
+      if (!playback.publishedFile) await reservedFile?.discard();
+      if (isOpen()) setViewOnceDecrypting(false);
     }
   }, [
+    closeViewOnceMessage,
     conversationId,
     currentUserId,
     ensureOwnKeypair,
     fetchPeerPublicKey,
+    isChatProjectionCurrent,
     markViewOnceViewedByMe,
+    playbackOwner,
+    viewScope,
     viewOnceStatusRef,
   ]);
 
@@ -414,6 +420,8 @@ export const useChatThreadMessageUi = ({
     Haptics.selectionAsync().catch(() => {});
   }, [renderedMessages, setShowReactions]);
 
+  const playbackIsVisible = viewScopeRef.current === viewScope &&
+    activePlayback.current?.isOwnerCurrent() && AppState.currentState === "active";
   return {
     messageActionsVisible,
     setMessageActionsVisible,
@@ -424,9 +432,9 @@ export const useChatThreadMessageUi = ({
     canEditAction,
     canRetryActionMessage,
     canReportActionMessage,
-    viewOnceModalMessage,
-    viewOnceMediaUri,
-    viewOnceDecrypting,
+    viewOnceModalMessage: playbackIsVisible ? viewOnceModalMessage : null,
+    viewOnceMediaUri: playbackIsVisible ? viewOnceMediaUri : null,
+    viewOnceDecrypting: Boolean(playbackIsVisible && viewOnceDecrypting),
     editHistoryVisible,
     editHistoryMessage,
     editHistoryEntries,

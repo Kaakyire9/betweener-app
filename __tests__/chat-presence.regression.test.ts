@@ -24,7 +24,6 @@ import { canSendWebsocketBroadcast } from '../lib/chat/realtime-channel.ts';
 import {
   clearActiveChatThread,
   isActiveChatThread,
-  markChatThreadOptimisticallyRead,
   resolveThreadUnreadCount,
   setActiveChatThread,
 } from '../lib/chat/active-thread.ts';
@@ -275,38 +274,20 @@ test('stale screen cleanup cannot clear newer active-thread ownership', () => {
   assert.equal(isActiveChatThread('me', 'peer-a'), false);
 });
 
-test('active thread rejects stale remote unread counts', () => {
+test('opening a thread does not mark messages outside the visible area as read', () => {
   const token = setActiveChatThread('me', 'peer-a');
 
-  assert.equal(resolveThreadUnreadCount('me', 'peer-a', 3), 0);
+  assert.equal(resolveThreadUnreadCount('me', 'peer-a', 3), 3);
   assert.equal(resolveThreadUnreadCount('me', 'peer-b', 3), 3);
 
   clearActiveChatThread('me', 'peer-a', token);
   assert.equal(resolveThreadUnreadCount('me', 'peer-a', 3), 3);
 });
 
-test('recently read thread rejects stale summaries but accepts a newer message', () => {
-  const readThrough = new Date('2026-07-23T10:00:00.000Z');
-  markChatThreadOptimisticallyRead('reader', 'peer-read', readThrough);
-
-  assert.equal(
-    resolveThreadUnreadCount(
-      'reader',
-      'peer-read',
-      4,
-      new Date('2026-07-23T09:59:59.000Z'),
-    ),
-    0,
-  );
-  assert.equal(
-    resolveThreadUnreadCount(
-      'reader',
-      'peer-read',
-      1,
-      new Date('2026-07-23T10:00:01.000Z'),
-    ),
-    1,
-  );
+test('unread counts use the supplied per-message projection, not a timestamp cursor', () => {
+  assert.equal(resolveThreadUnreadCount('reader', 'peer-read', 4, new Date('2026-07-23T09:59:59Z')), 4);
+  assert.equal(resolveThreadUnreadCount('reader', 'peer-read', 1, new Date('2026-07-23T10:00:01Z')), 1);
+  assert.equal(resolveThreadUnreadCount('reader', 'peer-read', -1), 0);
 });
 
 test('auth recovery does not treat unknown or disconnected NetInfo state as online', () => {

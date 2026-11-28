@@ -4,6 +4,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.110.7';
 import { corsHeaders } from '../_shared/cors.ts';
 import { getSupabaseAdminKey } from '../_shared/supabase-admin-key.ts';
 import { getSupabasePublicApiKey } from '../_shared/supabase-public-key.ts';
+import { ChatWorkerRecoveryHold, chatRecoveryHoldResponse, createLegacyChatWorkerFence } from '../_shared/chat-recovery-route-gate.ts';
+import { chatMaintenanceHoldResponse, createChatMaintenanceFence, isChatMaintenanceError } from '../_shared/chat-maintenance-route-gate.ts';
 import {
   assessPrivateMessageRules,
   classifyTextSolicitation,
@@ -139,6 +141,21 @@ serve(async (request) => {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { 'X-Content-Safety-Version': 'content-safety-v1' } },
   });
+  const assertRecovery = createLegacyChatWorkerFence(admin);
+  const assertMaintenance = createChatMaintenanceFence(url, admin);
+  const getHold = async () => {
+    try {
+      await assertRecovery();
+      await assertMaintenance();
+      return null;
+    } catch (error) {
+      if (error instanceof ChatWorkerRecoveryHold) return chatRecoveryHoldResponse(error.state, corsHeaders);
+      if (isChatMaintenanceError(error)) return chatMaintenanceHoldResponse(corsHeaders);
+      throw error;
+    }
+  };
+  const hold = await getHold();
+  if (hold) return hold;
   if (!providerExpression) {
     const { data: rateLimit, error: rateLimitError } = await admin.rpc(
       'rpc_service_consume_content_guard_rate_limit',
@@ -161,6 +178,8 @@ serve(async (request) => {
       }
     : assessPrivateMessageRules(text);
   if (messageType === 'text' && assessment.decision !== 'BLOCK') {
+    const moderationHold = await getHold();
+    if (moderationHold) return moderationHold;
     const harm = await moderateWithOpenAI(text);
     if (harm.failureReason) {
       console.error(JSON.stringify({
@@ -173,9 +192,12 @@ serve(async (request) => {
       return json(503, { code: 'MESSAGE_GUARD_UNAVAILABLE', retryable: true });
     }
 
-    const solicitation = shouldClassifyPrivateMessageSolicitation(text)
-      ? await classifyTextSolicitation(text)
-      : undefined;
+    let solicitation;
+    if (shouldClassifyPrivateMessageSolicitation(text)) {
+      const solicitationHold = await getHold();
+      if (solicitationHold) return solicitationHold;
+      solicitation = await classifyTextSolicitation(text);
+    }
     assessment = mergePrivateMessageSafetyAssessments(assessment, harm, solicitation);
 
     if (solicitation?.failureReason) {
@@ -190,6 +212,8 @@ serve(async (request) => {
   }
 
   if (assessment.decision === 'REVIEW') {
+    const reviewHold = await getHold();
+    if (reviewHold) return reviewHold;
     return json(200, {
       ok: false,
       code: 'MESSAGE_REPHRASE_REQUIRED',
@@ -208,6 +232,8 @@ serve(async (request) => {
     p_provider_request_id: assessment.providerRequestId,
     p_failure_reason: assessment.failureReason,
   };
+  const publicationHold = await getHold();
+  if (publicationHold) return publicationHold;
   const { data, error } = action === 'edit'
     ? await admin.rpc('rpc_service_edit_moderated_private_message', {
         ...moderationArgs,
@@ -230,7 +256,10 @@ serve(async (request) => {
         p_reply_to_message_id: replyToMessageId,
         p_storage_path: storagePath,
       });
+  const responseHold = await getHold();
+  if (responseHold) return responseHold;
   if (error) {
+    if (isChatMaintenanceError(error)) return chatMaintenanceHoldResponse(corsHeaders);
     const diagnostic = String(error.message ?? '');
     const code = [
       'MESSAGING_BLOCKED', 'MESSAGE_EDIT_FORBIDDEN', 'INVALID_MODERATED_MESSAGE',

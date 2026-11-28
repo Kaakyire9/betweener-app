@@ -23,6 +23,10 @@ export const formatVoiceDuration = (seconds: number) => {
   return `${minutes}:${remaining}`;
 };
 
+// The darker variant preserves contrast on light neutral surfaces.
+export const getReadReceiptColor = (isDark: boolean, surface: 'bubble' | 'neutral' = 'bubble') =>
+  surface === 'neutral' && !isDark ? '#805600' : '#FFE08A';
+
 export const getReceiptIconState = (
   status: MessageType['status'],
   isDark: boolean,
@@ -30,19 +34,20 @@ export const getReceiptIconState = (
   name: ComponentProps<typeof MaterialCommunityIcons>['name'];
   color: string;
   size: number;
+  label: string;
 } => {
   switch (status) {
     case 'failed':
-      return { name: 'alert-circle-outline', color: isDark ? '#FF908B' : '#D14343', size: 14 };
+      return { name: 'alert-circle-outline', color: isDark ? '#FF908B' : '#D14343', size: 14, label: 'Message failed to send' };
     case 'queued':
-      return { name: 'clock-outline', color: isDark ? '#CFE1DD' : '#2F6660', size: 13 };
+      return { name: 'clock-outline', color: isDark ? '#CFE1DD' : '#2F6660', size: 13, label: 'Message queued' };
     case 'read':
-      return { name: 'check-all', color: isDark ? '#18E0D2' : '#12B3AC', size: 14 };
+      return { name: 'check-all', color: getReadReceiptColor(isDark), size: 14, label: 'Message read' };
     case 'delivered':
-      return { name: 'check-all', color: isDark ? '#CAD8D5' : '#245E58', size: 14 };
+      return { name: 'check-all', color: isDark ? '#CAD8D5' : '#245E58', size: 14, label: 'Message delivered' };
     case 'sent':
-      return { name: 'check', color: isDark ? '#AAB8B4' : '#245E58', size: 14 };
+      return { name: 'check', color: isDark ? '#AAB8B4' : '#245E58', size: 14, label: 'Message sent' };
     default:
-      return { name: 'clock-outline', color: isDark ? '#C6D7D3' : '#2F6660', size: 13 };
+      return { name: 'clock-outline', color: isDark ? '#C6D7D3' : '#2F6660', size: 13, label: 'Message sending' };
   }
 };

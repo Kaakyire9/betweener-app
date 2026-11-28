@@ -23,7 +23,7 @@ const VideoPlaybackSurface = ({
   resolvedUrl,
   onError,
 }: Omit<VideoPreviewProps, 'posterUri'>) => {
-  const player = useVideoPlayer(resolvedUrl || url, (p) => {
+  const player = useVideoPlayer({ uri: resolvedUrl || url, useCaching: false }, (p) => {
     p.loop = false;
     p.muted = true;
     p.keepScreenOnWhilePlaying = false;
@@ -60,7 +60,7 @@ const VideoPreview = memo(({ styles, url, resolvedUrl, posterUri, recyclingKey, 
           recyclingKey={recyclingKey}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
-          cachePolicy="memory-disk"
+          cachePolicy="none"
           transition={80}
         />
       ) : (

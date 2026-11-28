@@ -175,15 +175,16 @@ test('legacy attachment identities are repaired only when the mismatch is determ
   );
 });
 
-test('view-once photos are moderated before server-owned encryption', () => {
-  assert.match(viewOnceModerationClient, /bucket: MODERATION_BUCKET/);
-  assert.match(viewOnceModerationClient, /mode: 'finalize_view_once_plaintext'/);
-  assert.match(finalizeFunction, /await assessChatImage\(inspectionUrl\.signedUrl, plainBytes, mime\)/);
-  assert.match(finalizeFunction, /exact downloaded bytes into a service-only, immutable object/);
-  assert.match(finalizeFunction, /encryptApprovedViewOnceImage/);
-  assert.match(finalizeFunction, /nacl\.secretbox\(plainBytes, mediaNonce, mediaKey\)/);
-  assert.match(chatScreen, /kind === 'image' && !networkReady/);
-  assert.match(chatScreen, /moderateEncryptAndSendViewOnceImage/);
+test('legacy server plaintext flow is disabled and the chat screen encrypts on the phone', () => {
+  assert.match(viewOnceModerationClient, /view_once_plaintext_disabled/);
+  assert.doesNotMatch(viewOnceModerationClient, /ChatUploadTransport/);
+  assert.match(finalizeFunction, /view_once_plaintext_disabled/);
+  assert.match(finalizeFunction, /await assertScope\(\)\s*return assessChatImages\(assets\)/);
+  assert.match(finalizeFunction, /publishCapturedBytes/);
+  assert.doesNotMatch(finalizeFunction, /encryptApprovedViewOnceImage/);
+  assert.doesNotMatch(chatScreen, /moderateEncryptAndSendViewOnceImage/);
+  assert.match(chatScreen, /prepareDurableViewOnceAttachment/);
+  assert.doesNotMatch(chatScreen, /Checking this photo, then encrypting it/);
 });
 
 test('a client cannot self-assert that encrypted image moderation passed', () => {
@@ -196,7 +197,6 @@ test('a client cannot self-assert that encrypted image moderation passed', () =>
 
 test('view-once plaintext has bounded storage and crash cleanup', () => {
   assert.match(viewOnceModerationMigration, /'view-once-moderation'[\s\S]*false,[\s\S]*15728624/);
-  assert.match(finalizeFunction, /plainBytes\?\.fill\(0\)/);
   assert.match(finalizeFunction, /storage\.from\(stagingBucket\)\.remove\(\[stagingPath\]\)/);
   assert.match(retentionFunction, /rpc_service_list_stale_view_once_moderation_objects/);
   assert.match(retentionFunction, /moderationStagingDeleted/);
@@ -210,7 +210,7 @@ test('v1.2 attachment calls carry an explicit safety contract without changing l
   assert.match(finalizeFunction, /hardenedContract && \['video', 'document'\]\.includes/);
 });
 
-test('album moderation is receipt-backed, resumable, and cleans partial publication', () => {
+test('album moderation is receipt-backed, resumable, and defers approved-object cleanup', () => {
   const lifecycle = readFileSync('lib/chat/attachment-lifecycle.ts', 'utf8');
   const receiptMigration = readFileSync(
     'supabase/migrations/20260921120000_chat_image_moderation_receipts.sql',
@@ -228,8 +228,10 @@ test('album moderation is receipt-backed, resumable, and cleans partial publicat
   );
   assert.doesNotMatch(finalizeFunction, /mapBounded\(moderationTasks, 3/);
   assert.match(finalizeFunction, /allowExistingExact: true/);
-  assert.match(finalizeFunction, /const failBatch = async/);
-  assert.match(finalizeFunction, /removeApprovedChatImages\(service, publishedObjects\)/);
+  assert.match(finalizeFunction, /retainOnVerificationFailure: true/);
+  assert.doesNotMatch(finalizeFunction, /removeApprovedChatImages|publishedObjects/);
+  assert.match(finalizeFunction, /if \(source\.bucket !== CHAT_ATTACHMENT_STAGING_BUCKET\) continue/);
+  assert.match(finalizeFunction, /attachment_publication_result_unavailable/);
   assert.match(receiptMigration, /primary key \(sender_user_id, client_message_id, attachment_id, sha256, mime_type, policy_version\)/);
   assert.match(receiptMigration, /revoke all on table public\.chat_image_moderation_receipts/);
   assert.match(finalizeFunction, /mode === 'moderate_image_item'/);
@@ -266,6 +268,8 @@ test('album moderation is receipt-backed, resumable, and cleans partial publicat
   assert.match(lifecycle, /assetRole: 'pair'/);
   assert.doesNotMatch(lifecycle, /for \(const assetRole of \['original', 'preview'\] as const\)/);
   assert.match(finalizeFunction, /const captured = await readChatImageBytes/);
+  assert.match(finalizeFunction, /holdPath = `\$\{userId\}\/\$\{clientMessageId\}\/\$\{attachmentId\}-\$\{crypto\.randomUUID\(\)\}/);
+  assert.match(finalizeFunction, /\.upload\(holdPath, bytes, \{ contentType: mime, upsert: false \}\)/);
   assert.match(finalizeFunction, /p_sender_user_id: user\.id/);
   assert.match(finalizeFunction, /consumeRateLimit: false/);
 });
@@ -370,14 +374,9 @@ test('service-published moderated chat images require exact private provenance',
   assert.match(chatMediaProvenanceMigration, /revoke all on table public\.approved_chat_media_objects[\s\S]*authenticated/);
   assert.match(finalizeFunction, /rpc_service_register_approved_chat_media/);
   assert.match(finalizeFunction, /approved_chat_media_provenance_registration_failed/);
-  assert.match(finalizeFunction, /removeApprovedChatImages/);
-  assert.match(finalizeFunction, /const encryptedSha256 = await sha256Hex\(encrypted\.cipherBytes\)/);
-  assert.match(finalizeFunction, /const encryptedPath = approvedChatImagePath/);
-  assert.match(
-    finalizeFunction,
-    /p_object_path: encryptedPath,[\s\S]*p_sha256: encryptedSha256,[\s\S]*p_byte_size: encrypted\.cipherBytes\.length/,
-  );
-  assert.match(finalizeFunction, /await removeApprovedChatImages\(service, \[encryptedPath\]\)/);
+  assert.doesNotMatch(finalizeFunction, /removeApprovedChatImages/);
+  assert.match(finalizeFunction, /await publishCapturedBytes\(/);
+  assert.match(finalizeFunction, /p_object_path: finalPath,\s*p_sha256: sha256,\s*p_byte_size: bytes\.byteLength/);
 });
 
 test('v1.2 photo sends expose Standard and HD preparation plus stage timings', () => {

@@ -2,13 +2,12 @@ import type { MessageType } from '@/components/chat/types';
 
 const getMessageVisualMediaPaths = (
   message?: MessageType,
-  options?: { isReply?: boolean },
 ): (string | null | undefined)[] => {
   if (
     !message ||
     message.deletedForAll ||
-    !['image', 'video', 'document'].includes(message.type) ||
-    (options?.isReply && message.isViewOnce && (message.type === 'image' || message.type === 'video'))
+    message.isViewOnce ||
+    !['image', 'video', 'document'].includes(message.type)
   ) {
     return [];
   }
@@ -25,7 +24,7 @@ const getMessageVisualMediaPaths = (
 export const getChatMessageVisualMediaPaths = (message: MessageType) =>
   [
     ...getMessageVisualMediaPaths(message),
-    ...getMessageVisualMediaPaths(message.replyTo, { isReply: true }),
+    ...getMessageVisualMediaPaths(message.replyTo),
   ]
     .filter((path): path is string => Boolean(path?.trim()));
 

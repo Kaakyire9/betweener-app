@@ -7,6 +7,44 @@ export type ChatAttachmentKind = 'image' | 'video' | 'document' | 'audio';
 export type CanonicalChatAttachmentMessage = Database['public']['Tables']['messages']['Row'];
 export const CHAT_ATTACHMENT_GUARD_CONTRACT_V1_2 = '1.2.0';
 
+export type ChatAttachmentPublicationOutcome =
+  | { outcome: 'ACCEPTED'; messageId: string }
+  | { outcome: 'TERMINALLY_REJECTED'; reason: 'image_content_not_allowed' }
+  | { outcome: 'PENDING' }
+  | { outcome: 'UNKNOWN' };
+
+export const getChatAttachmentPublicationOutcome = async (
+  input: {
+    receiverId: string;
+    clientMessageId: string;
+    isViewOnce: boolean;
+    attachments: Pick<ChatAttachmentFinalizeInput, 'attachmentId' | 'attachmentType' | 'mimeType'>[];
+  },
+  client: Pick<typeof supabase, 'functions'>,
+): Promise<ChatAttachmentPublicationOutcome> => {
+  const { data, error } = await client.functions.invoke('chat-attachment-finalize', {
+    body: {
+      mode: 'get_publication_outcome',
+      contractVersion: CHAT_ATTACHMENT_GUARD_CONTRACT_V1_2,
+      receiverId: input.receiverId,
+      clientMessageId: input.clientMessageId,
+      isViewOnce: input.isViewOnce,
+      attachments: input.attachments.map(({ attachmentId, attachmentType, mimeType }) => ({
+        attachmentId, attachmentType, mimeType,
+      })),
+    },
+  });
+  if (error) throw error;
+  const result = data as { outcome?: unknown; messageId?: unknown; reason?: unknown } | null;
+  if (result?.outcome === 'ACCEPTED' && typeof result.messageId === 'string' && result.messageId) {
+    return { outcome: 'ACCEPTED', messageId: result.messageId };
+  }
+  if (result?.outcome === 'TERMINALLY_REJECTED' && result.reason === 'image_content_not_allowed') {
+    return { outcome: 'TERMINALLY_REJECTED', reason: result.reason };
+  }
+  return { outcome: result?.outcome === 'PENDING' ? 'PENDING' : 'UNKNOWN' };
+};
+
 export type ChatAttachmentFinalizeInput = {
   receiverId: string;
   clientMessageId: string;
@@ -216,6 +254,7 @@ export const buildDeterministicChatPreviewPath = (args: {
 
 export const finalizeChatAttachment = async (
   input: ChatAttachmentFinalizeInput,
+  client: Pick<typeof supabase, 'functions'> = supabase,
 ): Promise<CanonicalChatAttachmentMessage> => {
   if (__DEV__) {
     console.log('[chat][attachment-finalize] invoke:start', {
@@ -226,7 +265,7 @@ export const finalizeChatAttachment = async (
       hasSenderPublicKey: Boolean(input.senderPublicKey),
     });
   }
-  const { data, error } = await supabase.functions.invoke('chat-attachment-finalize', {
+  const { data, error } = await client.functions.invoke('chat-attachment-finalize', {
     body: { contractVersion: CHAT_ATTACHMENT_GUARD_CONTRACT_V1_2, ...input },
   });
   if (error) {
@@ -261,9 +300,10 @@ export const finalizeChatAttachment = async (
 
 export const finalizeChatAttachmentBatch = async (
   input: ChatAttachmentBatchFinalizeInput,
+  client: Pick<typeof supabase, 'functions'> = supabase,
 ): Promise<CanonicalChatAttachmentMessage> => {
   const startedAt = Date.now();
-  const { data, error } = await supabase.functions.invoke('chat-attachment-finalize', {
+  const { data, error } = await client.functions.invoke('chat-attachment-finalize', {
     body: {
       mode: 'finalize_batch',
       contractVersion: CHAT_ATTACHMENT_GUARD_CONTRACT_V1_2,
@@ -341,10 +381,11 @@ export const preflightChatImageAttachment = async (
  */
 export const preflightChatImageAttachmentBatch = async (
   input: ChatImageModerationBatchPreflightInput,
+  client: Pick<typeof supabase, 'functions'> = supabase,
 ): Promise<void> => {
   if (input.attachments.length === 0) return;
   const startedAt = Date.now();
-  const { data, error } = await supabase.functions.invoke('chat-attachment-finalize', {
+  const { data, error } = await client.functions.invoke('chat-attachment-finalize', {
     body: {
       mode: 'moderate_image_batch',
       contractVersion: CHAT_ATTACHMENT_GUARD_CONTRACT_V1_2,
@@ -386,8 +427,8 @@ export const cancelChatAttachmentBatch = async (input: {
   receiverId: string;
   clientMessageId: string;
   attachments: Pick<ChatAttachmentFinalizeInput, 'attachmentId' | 'bucketId' | 'storagePath' | 'previewStoragePath'>[];
-}) => {
-  const { error } = await supabase.functions.invoke('chat-attachment-finalize', {
+}, client: Pick<typeof supabase, 'functions'> = supabase) => {
+  const { error } = await client.functions.invoke('chat-attachment-finalize', {
     body: { mode: 'cancel', ...input },
   });
   if (error) throw error;
@@ -397,8 +438,8 @@ export const cancelChatAttachmentItem = async (input: {
   receiverId: string;
   clientMessageId: string;
   attachment: Pick<ChatAttachmentFinalizeInput, 'attachmentId' | 'bucketId' | 'storagePath' | 'previewStoragePath'>;
-}) => {
-  const { error } = await supabase.functions.invoke('chat-attachment-finalize', {
+}, client: Pick<typeof supabase, 'functions'> = supabase) => {
+  const { error } = await client.functions.invoke('chat-attachment-finalize', {
     body: { mode: 'cancel_item', ...input },
   });
   if (error) throw error;
@@ -409,9 +450,12 @@ const extractInvokeErrorCode = async (error: unknown) => {
   return details.code === 'attachment_finalize_failed' ? null : details.code;
 };
 
-export const prepareViewOnceAttachment = async (messageId: string) => {
+export const prepareViewOnceAttachment = async (
+  messageId: string,
+  client: Pick<typeof supabase, 'functions'> = supabase,
+) => {
   if (__DEV__) console.log('[chat][view-once-prepare] invoke:start');
-  const { data, error } = await supabase.functions.invoke('chat-attachment-consume', {
+  const { data, error } = await client.functions.invoke('chat-attachment-consume', {
     body: { messageId, mode: 'consume' },
   });
   if (error) {

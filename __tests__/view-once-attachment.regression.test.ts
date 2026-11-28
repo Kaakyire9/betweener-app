@@ -27,6 +27,7 @@ test('keeps view-once size and finalize metadata rules outside the screen', () =
   assert.equal(getViewOnceSizeError({ kind: 'image', byteSize: 16, imageLimitBytes: 15, videoLimitBytes: 25 }), 'view_once_media_exceeds_0mb');
   assert.equal(getViewOnceSizeError({ kind: 'video', byteSize: 25, imageLimitBytes: 15, videoLimitBytes: 25 }), null);
   assert.match(getViewOnceUploadErrorMessage('video', new Error('view_once_media_exceeds_25mb')), /video smaller than 25 MB/);
+  assert.match(getViewOnceUploadErrorMessage('image', new Error('attachment_upload_expired')), /Choose the photo again/);
   assert.deepEqual(buildViewOnceFinalizeMetadata({
     payload: { encryptedKeySenderB64: 'sender', encryptedKeyReceiverB64: 'receiver', keyNonceB64: 'key', mediaNonceB64: 'media' },
     senderPublicKey: 'public',

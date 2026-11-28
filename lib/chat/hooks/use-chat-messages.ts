@@ -3,6 +3,8 @@ import { createCoalescedAsyncRunner } from "@/lib/chat/local/coalesced-async-run
 import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 
+const EMPTY_MESSAGE_ROWS: ChatMessageRow[] = [];
+
 type UseChatMessagesArgs = {
   ownerUserId?: string | null;
   threadId?: string | null;
@@ -113,7 +115,7 @@ export const useChatMessages = ({
   }, [limit, ownerUserId, threadId]);
 
   return {
-    rows,
+    rows: rows[0]?.owner_user_id === ownerUserId && rows[0]?.thread_id === threadId ? rows : EMPTY_MESSAGE_ROWS,
     hasLoadedLocal,
   };
 };

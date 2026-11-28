@@ -21,6 +21,9 @@ export const areMessageRowPropsEqual = (
   next: Readonly<MessageRowItemProps>,
 ) =>
   prev.item === next.item &&
+  prev.theme === next.theme &&
+  prev.isDark === next.isDark &&
+  prev.styles === next.styles &&
   prev.isMyMessage === next.isMyMessage &&
   prev.showAvatar === next.showAvatar &&
   prev.showAvatarSpacer === next.showAvatarSpacer &&

@@ -9,6 +9,7 @@ import {
 import { canSendWebsocketBroadcast } from "@/lib/chat/realtime-channel";
 import { subscribeUserChatBroadcast } from "@/lib/realtime/user-chat-broadcast";
 
+import { captureOrdinaryChatRealtimeScope } from './chat-realtime-admission';
 import type {
   ChatRealtimeStatus,
   RemoteMessageViewRow,
@@ -38,19 +39,21 @@ export const subscribeThreadMessageRealtime = ({
   onSentUpdate,
   onSystemInsert,
 }: SubscribeThreadMessageRealtimeArgs) => {
+  const isCurrentScope = captureOrdinaryChatRealtimeScope(currentUserId);
+  if (!isCurrentScope) return () => {};
   let stopped = false;
   const reportStatus = (status: ChatRealtimeStatus) => {
     // Removing a Supabase channel emits CLOSED. That is an intentional
     // teardown, not a connectivity failure, and must never start recovery
     // work while the user is navigating away from the thread.
-    if (stopped) return;
+    if (stopped || !isCurrentScope()) return;
     onStatus(status);
   };
 
   const unsubscribe = subscribeUserChatBroadcast(
     currentUserId,
     (change) => {
-      if (change.eventType === 'DELETE') return;
+      if (stopped || !isCurrentScope() || change.eventType === 'DELETE' || !change.new) return;
       if (change.table === 'messages') {
         const row = change.new as unknown as RemoteThreadMessageRow;
         if (row.receiver_id === currentUserId && row.sender_id === peerUserId) {
@@ -97,6 +100,9 @@ export const subscribeThreadAncillaryRealtime = ({
   onReactionDelete,
   onMessageViewInsert,
 }: SubscribeThreadAncillaryRealtimeArgs) => {
+  const isCurrentScope = captureOrdinaryChatRealtimeScope(currentUserId);
+  if (!isCurrentScope) return () => {};
+  let stopped = false;
   const channel = supabase
     .channel(`chat:ancillary:${conversationId}:${currentUserId}`)
     .on(
@@ -107,6 +113,7 @@ export const subscribeThreadAncillaryRealtime = ({
         table: 'message_reactions',
       },
       (payload) => {
+        if (stopped || !isCurrentScope()) return;
         const row = (payload.eventType === 'DELETE' ? payload.old : payload.new) as RemoteReactionRow;
         if (row.user_id !== currentUserId && row.user_id !== peerUserId) return;
         if (payload.eventType === 'INSERT') {
@@ -126,7 +133,7 @@ export const subscribeThreadAncillaryRealtime = ({
         table: 'message_views',
       },
       (payload) => {
-        if (payload.eventType === 'DELETE') return;
+        if (stopped || !isCurrentScope() || payload.eventType === 'DELETE') return;
         const row = payload.new as RemoteMessageViewRow;
         if (row.viewer_id !== currentUserId && row.viewer_id !== peerUserId) return;
         onMessageViewInsert(row);
@@ -135,6 +142,7 @@ export const subscribeThreadAncillaryRealtime = ({
     .subscribe();
 
   return () => {
+    stopped = true;
     supabase.removeChannel(channel);
   };
 };
@@ -160,6 +168,8 @@ export const startThreadPresenceSession = ({
   onPeerTypingBroadcast,
   onAppActive,
 }: StartThreadPresenceSessionArgs) => {
+  const isCurrentScope = captureOrdinaryChatRealtimeScope(currentUserId);
+  if (!isCurrentScope) return { broadcastTyping: () => {}, stop: () => {} };
   const presenceRoom = buildPairScopedRealtimeTopic('presence:chat', currentUserId, peerUserId);
   const chatListTypingRoom = buildUserScopedRealtimeTopic('typing:chatlist', peerUserId);
   type ThreadRealtimeChannel = ReturnType<typeof supabase.channel>;
@@ -179,6 +189,7 @@ export const startThreadPresenceSession = ({
   const foregroundAnnouncementTimers = new Set<ReturnType<typeof setTimeout>>();
   let peerAbsenceTimer: ReturnType<typeof setTimeout> | null = null;
   let peerWasPresent = false;
+  const isCurrent = () => !stopped && isCurrentScope();
 
   const clearForegroundAnnouncementTimers = () => {
     foregroundAnnouncementTimers.forEach((timer) => clearTimeout(timer));
@@ -205,7 +216,7 @@ export const startThreadPresenceSession = ({
 
   const trackThreadPresence = (typing: boolean, reason: string) => {
     const channel = presenceChannel;
-    if (stopped || !channel || !presenceSubscribed || !appIsActive) {
+    if (!isCurrent() || !channel || !presenceSubscribed || !appIsActive) {
       return;
     }
     void channel.track({
@@ -217,7 +228,7 @@ export const startThreadPresenceSession = ({
 
   const announceThreadOpen = (reason: string) => {
     const channel = presenceChannel;
-    if (stopped || !channel || !presenceSubscribed || !appIsActive) return;
+    if (!isCurrent() || !channel || !presenceSubscribed || !appIsActive) return;
     const openedAt = new Date().toISOString();
     trackThreadPresence(false, reason);
     if (canSendWebsocketBroadcast(channel as any)) {
@@ -236,7 +247,7 @@ export const startThreadPresenceSession = ({
 
   const syncPeerPresence = (sourceChannel = presenceChannel) => {
     if (
-      stopped ||
+      !isCurrent() ||
       !appIsActive ||
       AppState.currentState !== 'active' ||
       !sourceChannel ||
@@ -258,7 +269,7 @@ export const startThreadPresenceSession = ({
     peerAbsenceTimer = setTimeout(() => {
       peerAbsenceTimer = null;
       if (
-        stopped ||
+        !isCurrent() ||
         !appIsActive ||
         AppState.currentState !== 'active' ||
         sourceChannel !== presenceChannel
@@ -288,7 +299,7 @@ export const startThreadPresenceSession = ({
     THREAD_ACTIVITY_FOREGROUND_REANNOUNCE_DELAYS_MS.forEach((delayMs) => {
       const timer = setTimeout(() => {
         foregroundAnnouncementTimers.delete(timer);
-        if (stopped || !appIsActive || AppState.currentState !== 'active') return;
+        if (!isCurrent() || !appIsActive || AppState.currentState !== 'active') return;
         announceThreadOpen(reason);
         syncPeerPresence();
       }, delayMs);
@@ -308,7 +319,7 @@ export const startThreadPresenceSession = ({
 
   function schedulePresenceReconnect(_reason: string) {
     if (
-      stopped ||
+      !isCurrent() ||
       !appIsActive ||
       AppState.currentState !== 'active' ||
       presenceReconnectTimer ||
@@ -326,7 +337,7 @@ export const startThreadPresenceSession = ({
 
   function scheduleChatListTypingReconnect(_reason: string) {
     if (
-      stopped ||
+      !isCurrent() ||
       !appIsActive ||
       AppState.currentState !== 'active' ||
       chatListTypingReconnectTimer ||
@@ -343,7 +354,7 @@ export const startThreadPresenceSession = ({
   }
 
   const broadcastTyping = (typing: boolean) => {
-    if (stopped) return;
+    if (!isCurrent()) return;
     const activePresenceChannel = presenceChannel;
     if (
       activePresenceChannel &&
@@ -362,6 +373,7 @@ export const startThreadPresenceSession = ({
     if (
       activeTypingChannel &&
       chatListTypingSubscribed &&
+      appIsActive &&
       canSendWebsocketBroadcast(activeTypingChannel as any)
     ) {
       void activeTypingChannel.send({
@@ -373,7 +385,7 @@ export const startThreadPresenceSession = ({
   };
 
   const leaveThreadRoom = () => {
-    if (stopped) return;
+    if (!isCurrent()) return;
     appIsActive = false;
     const activeTypingChannel = chatListTypingChannel;
     if (
@@ -393,7 +405,7 @@ export const startThreadPresenceSession = ({
   };
 
   function connectChatListTypingChannel(_reason: string) {
-    if (stopped || chatListTypingConnecting || chatListTypingSubscribed) return;
+    if (!isCurrent() || chatListTypingConnecting || chatListTypingSubscribed) return;
     clearChatListTypingReconnectTimer();
     chatListTypingConnecting = true;
     const previousChannel = chatListTypingChannel;
@@ -403,7 +415,7 @@ export const startThreadPresenceSession = ({
       removeChatListTypingChannel(previousChannel);
     }
     channel.subscribe((status) => {
-      if (stopped || channel !== chatListTypingChannel) return;
+      if (!isCurrent() || channel !== chatListTypingChannel) return;
       if (status === 'SUBSCRIBED') {
         chatListTypingConnecting = false;
         chatListTypingSubscribed = true;
@@ -421,7 +433,7 @@ export const startThreadPresenceSession = ({
   }
 
   function connectPresenceChannel(_reason: string) {
-    if (stopped || presenceConnecting || presenceSubscribed) return;
+    if (!isCurrent() || presenceConnecting || presenceSubscribed) return;
     clearPresenceReconnectTimer();
     presenceConnecting = true;
     const previousChannel = presenceChannel;
@@ -439,6 +451,7 @@ export const startThreadPresenceSession = ({
       .on('presence', { event: 'sync' }, () => syncPeerPresence(channel))
       .on('presence', { event: 'join' }, ({ key }) => {
         if (
+          !isCurrent() ||
           !appIsActive ||
           AppState.currentState !== 'active' ||
           channel !== presenceChannel ||
@@ -453,6 +466,7 @@ export const startThreadPresenceSession = ({
       })
       .on('presence', { event: 'leave' }, ({ key }) => {
         if (
+          !isCurrent() ||
           !appIsActive ||
           AppState.currentState !== 'active' ||
           channel !== presenceChannel ||
@@ -464,6 +478,7 @@ export const startThreadPresenceSession = ({
       })
       .on('broadcast', { event: 'opened_thread' }, ({ payload }) => {
         if (
+          !isCurrent() ||
           !appIsActive ||
           AppState.currentState !== 'active' ||
           channel !== presenceChannel ||
@@ -476,6 +491,7 @@ export const startThreadPresenceSession = ({
       })
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
         if (
+          !isCurrent() ||
           !appIsActive ||
           AppState.currentState !== 'active' ||
           channel !== presenceChannel ||
@@ -490,7 +506,7 @@ export const startThreadPresenceSession = ({
         });
       })
       .subscribe((status) => {
-        if (stopped || channel !== presenceChannel) return;
+        if (!isCurrent() || channel !== presenceChannel) return;
         if (status === 'SUBSCRIBED') {
           presenceConnecting = false;
           presenceSubscribed = true;
@@ -517,7 +533,7 @@ export const startThreadPresenceSession = ({
   connectPresenceChannel('initial');
 
   const appStateSubscription = AppState.addEventListener('change', (state) => {
-    if (stopped) return;
+    if (!isCurrent()) return;
     if (state !== 'active') {
       clearForegroundAnnouncementTimers();
       clearPresenceReconnectTimer();
@@ -539,12 +555,12 @@ export const startThreadPresenceSession = ({
     }
     scheduleThreadOpenAnnouncements('app_active');
     setTimeout(() => {
-      onAppActive?.();
+      if (isCurrent() && appIsActive) onAppActive?.();
     }, 250);
   });
 
   const presenceHeartbeat = setInterval(() => {
-    if (stopped || !appIsActive || AppState.currentState !== 'active') return;
+    if (!isCurrent() || !appIsActive || AppState.currentState !== 'active') return;
     trackThreadPresence(false, 'heartbeat');
     syncPeerPresence();
   }, THREAD_ACTIVITY_HEARTBEAT_MS);

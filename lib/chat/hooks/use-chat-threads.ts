@@ -70,6 +70,9 @@ export const useChatThreads = ({
     };
 
     const unsubscribe = ChatRepository.observeThreads(ownerUserId, () => {
+      // Retire an in-flight read immediately. Waiting for the debounce to
+      // start the next read allows an older result to publish in between.
+      loadVersion += 1;
       if (refreshTimer) clearTimeout(refreshTimer);
       refreshTimer = setTimeout(() => {
         refreshTimer = null;

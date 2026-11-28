@@ -5,7 +5,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Colors } from "@/constants/theme";
 import type { MessageType } from "@/components/chat/types";
 import type { ChatMessageStyles } from "@/components/chat/message-variants/shared";
-import { getReceiptIconState } from "@/components/chat/message-variants/shared";
+import { getReadReceiptColor, getReceiptIconState } from "@/components/chat/message-variants/shared";
 import VideoPreview from "@/components/chat/message-variants/VideoPreview";
 import { resolveChatImageUri, resolveChatVideoUri } from "@/lib/chat/media-uri";
 import { getMessageImageItems } from "@/lib/chat/media-album";
@@ -43,11 +43,7 @@ type MediaMessageContentProps = {
   receiptPulseStyle: any;
   framePolicy?: ChatBubbleFramePolicy;
   onMediaLoadError?: (message: MessageType) => void;
-  onMediaLoadSuccess?: (
-    message: MessageType,
-    renderedUri: string,
-    nativeCacheUri?: string | null,
-  ) => void;
+  onMediaLoadSuccess?: (message: MessageType, renderedUri: string) => void;
   onRetryMedia?: (message: MessageType) => void;
   onRetryFailedMessage?: (messageId: string) => void;
   onViewImage?: (message: MessageType, renderedUrl: string, albumIndex?: number) => void;
@@ -156,23 +152,6 @@ const MediaMessageContent = memo(
         : null;
     const providerUnavailable = isMyMessage && item.status === 'failed' &&
       isChatMediaProviderUnavailable(item.sendErrorCode);
-    const reportLoadedImage = (
-      message: MessageType,
-      renderedUri: string,
-      cacheKey?: string | null,
-    ) => {
-      if (!cacheKey || !renderedUri.startsWith('http')) {
-        onMediaLoadSuccess?.(message, renderedUri);
-        return;
-      }
-      void ExpoImage.getCachePathAsync(cacheKey)
-        .then((nativeCacheUri) => {
-          onMediaLoadSuccess?.(message, renderedUri, nativeCacheUri);
-        })
-        .catch(() => {
-          onMediaLoadSuccess?.(message, renderedUri);
-        });
-    };
     const receiptIcon = isMyMessage ? getReceiptIconState(item.status, isDark) : null;
     const unavailableTitle = mediaFailure ? 'Media unavailable' : null;
     const unavailableCopy =
@@ -373,20 +352,15 @@ const MediaMessageContent = memo(
           >
             {uri && !failedVisualUris.has(uri) ? (
               <ExpoImage
-                source={{
-                  uri,
-                  cacheKey: previewUri
-                    ? mediaItem.previewStoragePath || undefined
-                    : mediaItem.storagePath || undefined,
-                }}
+                source={{ uri }}
                 style={StyleSheet.absoluteFill}
                 recyclingKey={`${item.id}:${mediaItem.attachmentId || tileIndex}:${uri}`}
-                cachePolicy="memory-disk"
+                cachePolicy="none"
                 contentFit="cover"
                 transition={100}
                 onLoad={() => {
                   markVisualLoaded(uri);
-                  reportLoadedImage(
+                  onMediaLoadSuccess?.(
                     {
                       ...item,
                       storagePath: previewUri
@@ -394,9 +368,6 @@ const MediaMessageContent = memo(
                         : mediaItem.storagePath || item.storagePath,
                     },
                     uri,
-                    previewUri
-                      ? mediaItem.previewStoragePath
-                      : mediaItem.storagePath || item.storagePath,
                   );
                 }}
                 onError={() => {
@@ -497,27 +468,21 @@ const MediaMessageContent = memo(
                 ) : primaryImageUri && !failedVisualUris.has(primaryImageUri) ? (
                   <ExpoImage
                     ref={expressionImageRef}
-                    source={{
-                      uri: primaryImageUri,
-                      cacheKey: primaryPreviewUri
-                        ? mediaItems[0]?.previewStoragePath || undefined
-                        : mediaItems[0]?.storagePath || item.storagePath || undefined,
-                    }}
+                    source={{ uri: primaryImageUri }}
                     style={StyleSheet.absoluteFill}
                     recyclingKey={`${item.id}:expression:${primaryImageUri}`}
-                    cachePolicy="memory-disk"
+                    cachePolicy="none"
                     contentFit={transparentExpression ? 'contain' : 'cover'}
                     transition={100}
                     autoplay={!reduceMotion && expressionPlaybackActive}
                     onLoad={() => {
                       markVisualLoaded(primaryImageUri);
-                      reportLoadedImage(
-                        item,
-                        primaryImageUri,
-                        primaryPreviewUri
-                          ? mediaItems[0]?.previewStoragePath
+                      onMediaLoadSuccess?.({
+                        ...item,
+                        storagePath: primaryPreviewUri
+                          ? mediaItems[0]?.previewStoragePath || null
                           : mediaItems[0]?.storagePath || item.storagePath,
-                      );
+                      }, primaryImageUri);
                     }}
                     onError={() => {
                       markVisualFailed(primaryImageUri);
@@ -553,7 +518,9 @@ const MediaMessageContent = memo(
                 <MaterialCommunityIcons
                   name={receiptIcon?.name || 'clock-outline'}
                   size={receiptIcon?.size || 13}
-                  color={receiptIcon?.color || _theme.textMuted}
+                  color={item.status === 'read' ? getReadReceiptColor(isDark, 'neutral') : receiptIcon?.color || _theme.textMuted}
+                  accessible
+                  accessibilityLabel={receiptIcon?.label}
                 />
               ) : null}
             </Animated.View>
@@ -613,20 +580,15 @@ const MediaMessageContent = memo(
             >
               {primaryImageUri && !failedVisualUris.has(primaryImageUri) ? (
                 <ExpoImage
-                  source={{
-                    uri: primaryImageUri,
-                    cacheKey: primaryPreviewUri
-                      ? mediaItems[0].previewStoragePath || undefined
-                      : mediaItems[0].storagePath || item.storagePath || undefined,
-                  }}
+                  source={{ uri: primaryImageUri }}
                   style={StyleSheet.absoluteFill}
                   recyclingKey={`${item.id}:${mediaItems[0].attachmentId || 'primary'}:${primaryImageUri}`}
-                  cachePolicy="memory-disk"
+                  cachePolicy="none"
                   contentFit={transparentExpression ? 'contain' : 'cover'}
                   transition={100}
                   onLoad={() => {
                     markVisualLoaded(primaryImageUri);
-                    reportLoadedImage(
+                    onMediaLoadSuccess?.(
                       {
                         ...item,
                         storagePath: primaryPreviewUri
@@ -634,9 +596,6 @@ const MediaMessageContent = memo(
                           : mediaItems[0].storagePath || item.storagePath,
                       },
                       primaryImageUri,
-                      primaryPreviewUri
-                        ? mediaItems[0].previewStoragePath
-                        : mediaItems[0].storagePath || item.storagePath,
                     );
                   }}
                   onError={() => {
@@ -683,6 +642,8 @@ const MediaMessageContent = memo(
                 size={receiptIcon?.size || 13}
                 color={receiptIcon?.color || '#C6D7D3'}
                 style={styles.mediaMetaIcon}
+                accessible
+                accessibilityLabel={receiptIcon?.label}
               />
             ) : null}
           </Animated.View>
@@ -793,6 +754,8 @@ const MediaMessageContent = memo(
                 size={receiptIcon?.size || 13}
                 color={receiptIcon?.color || '#C6D7D3'}
                 style={styles.mediaMetaIcon}
+                accessible
+                accessibilityLabel={receiptIcon?.label}
               />
             ) : null}
           </Animated.View>

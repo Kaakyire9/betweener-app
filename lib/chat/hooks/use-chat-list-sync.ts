@@ -6,8 +6,14 @@ import { AppState } from "react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { UserPresenceRow } from "@/lib/user-presence";
 import { subscribeUserChatBroadcast } from "@/lib/realtime/user-chat-broadcast";
+import {
+  hasOrderedChatMutationFeed,
+  subscribeChatMutationProjection,
+  wakeOwnerChatMutationSync,
+} from "@/lib/chat/sync/chat-owner-mutation-sync";
+import type { CanonicalReceiptColumns } from '@/lib/chat/canonical-receipts';
 
-export type ChatListMessageRealtimeRow = {
+export type ChatListMessageRealtimeRow = CanonicalReceiptColumns & {
   id: string;
   client_message_id?: string | null;
   text: string;
@@ -39,11 +45,12 @@ export type ChatListChatPrefRow = {
 
 type UseChatListSyncArgs = {
   userId?: string | null;
+  isCurrentChatScope: () => boolean;
   refreshConversationsOnFocus: () => void;
   fetchConversations: () => void | Promise<void>;
   fetchNewMatches: () => void | Promise<void>;
   setPeerTypingState: (peerUserId: string, typing: boolean, expiresAtOverride?: number) => void;
-  onMessageInsert: (row: ChatListMessageRealtimeRow) => void;
+  onMessageInsert: (row: ChatListMessageRealtimeRow, projectMessage?: boolean) => void;
   onMessageReceiverUpdate: (row: ChatListMessageRealtimeRow) => void;
   onMessageSenderUpdate: (row: ChatListMessageRealtimeRow) => void;
   onReactionChange: (row: ChatListReactionRow) => void | Promise<void>;
@@ -54,6 +61,7 @@ type UseChatListSyncArgs = {
 
 export const useChatListSync = ({
   userId,
+  isCurrentChatScope,
   refreshConversationsOnFocus,
   fetchConversations,
   fetchNewMatches,
@@ -85,15 +93,31 @@ export const useChatListSync = ({
 
   useEffect(() => {
     return subscribeToNetworkRestored(() => {
-      if (!realtimeActive) return;
+      if (!realtimeActive || !isCurrentChatScope()) return;
       void fetchConversations();
     });
-  }, [fetchConversations, realtimeActive]);
+  }, [fetchConversations, isCurrentChatScope, realtimeActive]);
+
+  useEffect(() => {
+    if (!userId || !realtimeActive) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribeChatMutationProjection(userId, () => {
+      if (!isCurrentChatScope()) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (isCurrentChatScope()) void fetchConversations();
+      }, 400);
+    });
+    return () => {
+      unsubscribe();
+      if (timer) clearTimeout(timer);
+    };
+  }, [fetchConversations, isCurrentChatScope, realtimeActive, userId]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       setAppState(state);
-      if (state !== 'active' || !isFocused) return;
+      if (state !== 'active' || !isFocused || !isCurrentChatScope()) return;
       refreshConversationsOnFocus();
       void fetchNewMatches();
     });
@@ -101,38 +125,49 @@ export const useChatListSync = ({
     return () => {
       subscription.remove();
     };
-  }, [fetchNewMatches, isFocused, refreshConversationsOnFocus]);
+  }, [fetchNewMatches, isCurrentChatScope, isFocused, refreshConversationsOnFocus]);
 
   useEffect(() => {
     if (!userId || !realtimeActive) return;
+    let cancelled = false;
     const channel = supabase.channel(buildUserScopedRealtimeTopic('typing:chatlist', userId));
 
     channel
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (cancelled || !isCurrentChatScope()) return;
         if (!payload || typeof payload.senderId !== 'string') return;
         setPeerTypingState(payload.senderId, Boolean(payload.typing));
       })
       .subscribe();
 
     return () => {
+      cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [realtimeActive, setPeerTypingState, userId]);
+  }, [isCurrentChatScope, realtimeActive, setPeerTypingState, userId]);
 
   useEffect(() => {
     if (!userId || !realtimeActive) return;
     let cancelled = false;
+    let subscribed = false;
     const unsubscribe = subscribeUserChatBroadcast(
       userId,
       (change) => {
-          if (cancelled) return;
+          if (cancelled || !isCurrentChatScope()) return;
           if (change.table !== 'messages') return;
+          const row = change.new as unknown as ChatListMessageRealtimeRow;
+          if (hasOrderedChatMutationFeed(userId)) {
+            if (change.eventType === 'INSERT' && row?.id && row.receiver_id === userId) {
+              onMessageInsert(row, false);
+            }
+            wakeOwnerChatMutationSync(userId);
+            return;
+          }
           if (change.eventType === 'DELETE') {
             void fetchConversations();
             return;
           }
 
-          const row = change.new as unknown as ChatListMessageRealtimeRow;
           if (!row?.id) return;
           if (change.eventType === 'INSERT') {
             onMessageInsert(row);
@@ -142,7 +177,12 @@ export const useChatListSync = ({
           if (row.sender_id === userId) onMessageSenderUpdate(row);
       },
       (status) => {
-        if (cancelled) return;
+        if (cancelled || !isCurrentChatScope()) return;
+        if (status === 'SUBSCRIBED') {
+          if (subscribed) void fetchConversations();
+          subscribed = true;
+          return;
+        }
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           void fetchConversations();
         }
@@ -155,6 +195,7 @@ export const useChatListSync = ({
     };
   }, [
     fetchConversations,
+    isCurrentChatScope,
     onMessageInsert,
     onMessageReceiverUpdate,
     onMessageSenderUpdate,
@@ -172,13 +213,17 @@ export const useChatListSync = ({
         'postgres_changes',
         { event: '*', schema: 'public', table: 'message_reactions' },
         (payload) => {
-          if (cancelled) return;
+          if (cancelled || !isCurrentChatScope()) return;
+          if (hasOrderedChatMutationFeed(userId)) {
+            wakeOwnerChatMutationSync(userId);
+            return;
+          }
           const row = (payload.new || payload.old) as ChatListReactionRow;
           void onReactionChange(row);
         },
       )
       .subscribe((status) => {
-        if (cancelled) return;
+        if (cancelled || !isCurrentChatScope()) return;
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
           void fetchConversations();
         }
@@ -188,10 +233,11 @@ export const useChatListSync = ({
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [fetchConversations, onReactionChange, realtimeActive, userId]);
+  }, [fetchConversations, isCurrentChatScope, onReactionChange, realtimeActive, userId]);
 
   useEffect(() => {
     if (!userId || !realtimeActive) return;
+    let cancelled = false;
     const channel = supabase
       .channel(`chat_prefs:${userId}`)
       .on(
@@ -202,25 +248,29 @@ export const useChatListSync = ({
           table: 'chat_prefs',
           filter: `user_id=eq.${userId}`,
         },
-        (payload) => onChatPrefChange((payload.new || payload.old) as ChatListChatPrefRow),
+        (payload) => {
+          if (!cancelled && isCurrentChatScope()) onChatPrefChange((payload.new || payload.old) as ChatListChatPrefRow);
+        },
       )
       .subscribe();
 
     return () => {
+      cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [onChatPrefChange, realtimeActive, userId]);
+  }, [isCurrentChatScope, onChatPrefChange, realtimeActive, userId]);
 
   useEffect(() => {
     if (!userId || !realtimeActive || visiblePeerUserIdSet.size === 0) return;
     let cancelled = false;
     const peerUserIds = Array.from(visiblePeerUserIdSet);
     const refreshPresence = async () => {
+      if (!isCurrentChatScope()) return;
       const { data, error } = await supabase
         .from('user_presence')
         .select('user_id,online,last_active,updated_at')
         .in('user_id', peerUserIds);
-      if (cancelled || error) return;
+      if (cancelled || error || !isCurrentChatScope()) return;
       (data || []).forEach((row) => onPresenceChange(row as UserPresenceRow));
     };
 
@@ -230,5 +280,5 @@ export const useChatListSync = ({
       cancelled = true;
       clearInterval(interval);
     };
-  }, [onPresenceChange, realtimeActive, userId, visiblePeerUserIdSet]);
+  }, [isCurrentChatScope, onPresenceChange, realtimeActive, userId, visiblePeerUserIdSet]);
 };

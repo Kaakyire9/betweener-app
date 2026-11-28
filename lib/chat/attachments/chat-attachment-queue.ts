@@ -207,6 +207,7 @@ export const createQueuedMediaOutboxRow = ({
     owner_user_id: ownerUserId,
     payload_json: JSON.stringify({
       kind: 'chat_media_send',
+      ...(mediaType === 'image' || mediaType === 'video' ? { publicationOutcomeRequired: false } : {}),
       senderId: ownerUserId,
       receiverId: threadId,
       clientMessageId: localMessageId,
@@ -280,6 +281,7 @@ export const createQueuedViewOnceOutboxRow = ({
     owner_user_id: ownerUserId,
     payload_json: JSON.stringify({
       kind: 'chat_view_once_send',
+      publicationOutcomeRequired: false,
       senderId: ownerUserId,
       receiverId: threadId,
       clientMessageId: localMessageId,

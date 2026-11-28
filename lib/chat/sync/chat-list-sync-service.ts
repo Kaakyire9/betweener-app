@@ -2,6 +2,14 @@ import { fetchPeerVisibilityPrefs } from "@/lib/peer-visibility";
 import { supabase } from "@/lib/supabase";
 import { fetchUsersPresence, type UserPresenceRow } from "@/lib/user-presence";
 import {
+  CANONICAL_RECEIPT_SELECT,
+  isCanonicalReceiptColumnsUnavailable,
+  type CanonicalReceiptColumns,
+} from '@/lib/chat/canonical-receipts';
+import { beginChatOutboxDispatch, type ChatOutboxDispatch } from '@/lib/chat/outbox/chat-outbox-dispatch';
+import { fetchPrivateUnreadCounts } from '@/lib/chat/sync/chat-private-unread';
+import { isVersionedPrivateUnreadListEnabled } from '@/lib/chat/sync/chat-private-unread-list-gate';
+import {
   buildChatListEnrichmentPlan,
   getPeerUserIdsNeedingLocalHistory,
 } from "@/lib/chat/sync/chat-list-enrichment-plan";
@@ -31,7 +39,7 @@ type RemoteConversationSummaryRow = {
   unread_count: number;
 };
 
-export type RemoteChatListMessageRow = {
+export type RemoteChatListMessageRow = CanonicalReceiptColumns & {
   id: string;
   text: string;
   created_at: string;
@@ -60,6 +68,28 @@ const withTimeoutFallback = async <T>(promise: Promise<T>, timeoutMs: number, fa
   } finally {
     if (timer) clearTimeout(timer);
   }
+};
+
+const fetchOutgoingSummaryReceipts = async (dispatch: ChatOutboxDispatch, summaries: RemoteConversationSummaryRow[]) => {
+  const ownerUserId = dispatch.ownerUserId;
+  const ids = [...new Set(summaries
+    .filter((row) => row.last_message_sender_id === ownerUserId && !row.last_message_deleted_for_all)
+    .map((row) => row.last_message_id)
+    .filter(Boolean))];
+  const batches: string[][] = [];
+  for (let offset = 0; offset < ids.length; offset += 50) batches.push(ids.slice(offset, offset + 50));
+  const results = await Promise.all(batches.map((batch) => dispatch.client
+    .from('messages')
+    .select(`id,${CANONICAL_RECEIPT_SELECT}`)
+    .eq('sender_id', ownerUserId)
+    .in('id', batch)));
+  if (!dispatch.isCurrent()) return [];
+  return results.flatMap(({ data, error }) => {
+    if (error && !isCanonicalReceiptColumnsUnavailable(error)) {
+      console.log('[chat][conversations][remote] receipt-fetch-error');
+    }
+    return (data ?? []) as (CanonicalReceiptColumns & { id: string })[];
+  });
 };
 
 export const fetchRemoteChatListMessageMeta = async (messageId: string) => {
@@ -121,8 +151,6 @@ export const fetchRemoteChatListNewMatches = async <TNewMatch>({
 }: FetchRemoteChatListNewMatchesArgs<TNewMatch>): Promise<TNewMatch[]> => {
   const startedAt = Date.now();
   console.log('[chat][new-matches][remote] start', {
-    currentProfileId,
-    userId,
     messagedPeerCount: messagedPeerUserIds.size,
   });
   const { data: matches, error } = await supabase
@@ -135,10 +163,6 @@ export const fetchRemoteChatListNewMatches = async <TNewMatch>({
 
   if (error || !matches) {
     console.log('[chat][new-matches][remote] matches-fetch-error', {
-      currentProfileId,
-      userId,
-      code: error?.code ?? null,
-      message: error?.message ?? 'Failed to fetch new matches',
       durationMs: Date.now() - startedAt,
     });
     throw error ?? new Error('Failed to fetch new matches');
@@ -154,8 +178,6 @@ export const fetchRemoteChatListNewMatches = async <TNewMatch>({
 
   if (otherProfileIds.length === 0) {
     console.log('[chat][new-matches][remote] no-accepted-match-peers', {
-      currentProfileId,
-      userId,
       acceptedMatchCount: matches.length,
       durationMs: Date.now() - startedAt,
     });
@@ -169,11 +191,7 @@ export const fetchRemoteChatListNewMatches = async <TNewMatch>({
 
   if (peerProfilesError || !peerProfiles) {
     console.log('[chat][new-matches][remote] peer-profiles-error', {
-      currentProfileId,
-      userId,
       peerProfileCount: otherProfileIds.length,
-      code: peerProfilesError?.code ?? null,
-      message: peerProfilesError?.message ?? 'Failed to fetch peer profiles for new matches',
       durationMs: Date.now() - startedAt,
     });
     throw peerProfilesError ?? new Error('Failed to fetch peer profiles for new matches');
@@ -208,8 +226,6 @@ export const fetchRemoteChatListNewMatches = async <TNewMatch>({
     if (cachedMessagedPeerUserIds.size === 0 && Date.now() - localCheckStartedAt >= 1750) {
       timedOutLocalHistoryChecks = peerUserIdsNeedingLocalHistory.length;
       console.log('[chat][new-matches][remote] local-history-batch-timeout', {
-        currentProfileId,
-        userId,
         peerUserCount: peerUserIdsNeedingLocalHistory.length,
         durationMs: Date.now() - localCheckStartedAt,
       });
@@ -235,8 +251,6 @@ export const fetchRemoteChatListNewMatches = async <TNewMatch>({
   next.sort((a, b) => (order.get(getMatchProfileId(a)) ?? 0) - (order.get(getMatchProfileId(b)) ?? 0));
   const result = next.slice(0, 18);
   console.log('[chat][new-matches][remote] success', {
-    currentProfileId,
-    userId,
     acceptedMatchCount: matches.length,
     peerProfileCount: mergedPeerProfiles.length,
     cachedMessagedPeerCount: cachedMessagedPeerUserIds.size,
@@ -292,10 +306,9 @@ export const fetchRemoteChatListConversations = async <
 }: FetchRemoteChatListConversationsArgs<TConversation, TFallbackPreview, TCurrentConversation>) => {
   const startedAt = Date.now();
   console.log('[chat][conversations][remote] start', {
-    currentProfileId: currentProfileId ?? null,
-    userId,
     currentConversationCount: currentConversationsByUserId.size,
   });
+  const receiptDispatch = beginChatOutboxDispatch(userId);
   const summariesRequest = supabase.rpc('rpc_get_chat_conversation_summaries', {
     p_limit: 200,
     p_offset: 0,
@@ -316,10 +329,6 @@ export const fetchRemoteChatListConversations = async <
 
   if (error) {
     console.log('[chat][conversations][remote] summaries-error', {
-      currentProfileId: currentProfileId ?? null,
-      userId,
-      code: error.code ?? null,
-      message: error.message,
       durationMs: Date.now() - startedAt,
     });
     throw error;
@@ -329,8 +338,6 @@ export const fetchRemoteChatListConversations = async <
     (row) => row?.other_user_id && row?.last_message_id,
   );
   console.log('[chat][conversations][remote] summaries-success', {
-    currentProfileId: currentProfileId ?? null,
-    userId,
     rawSummaryCount: Array.isArray(conversationSummaries) ? conversationSummaries.length : 0,
     usableSummaryCount: summaryRows.length,
     durationMs: Date.now() - startedAt,
@@ -410,16 +417,10 @@ export const fetchRemoteChatListConversations = async <
   if (currentProfileId) {
     if (acceptedMatchesError) {
       console.log('[chat][conversations][remote] accepted-matches-fallback-error', {
-        currentProfileId,
-        userId,
-        code: acceptedMatchesError.code ?? null,
-        message: acceptedMatchesError.message,
         durationMs: Date.now() - startedAt,
       });
     } else if (acceptedMatches) {
       console.log('[chat][conversations][remote] accepted-matches-fallback-success', {
-        currentProfileId,
-        userId,
         acceptedMatchCount: acceptedMatches.length,
         durationMs: Date.now() - startedAt,
       });
@@ -448,17 +449,11 @@ export const fetchRemoteChatListConversations = async <
 
         if (acceptedPeerProfilesError) {
           console.log('[chat][conversations][remote] accepted-peer-profiles-error', {
-            currentProfileId,
-            userId,
             peerProfileCount: acceptedOtherProfileIds.length,
-            code: acceptedPeerProfilesError.code ?? null,
-            message: acceptedPeerProfilesError.message,
             durationMs: Date.now() - startedAt,
           });
         } else {
           console.log('[chat][conversations][remote] accepted-peer-profiles-success', {
-            currentProfileId,
-            userId,
             peerProfileCount: acceptedPeerProfiles?.length ?? 0,
             durationMs: Date.now() - startedAt,
           });
@@ -530,6 +525,20 @@ export const fetchRemoteChatListConversations = async <
     .select('peer_id,muted,pinned')
     .eq('user_id', userId)
     .in('peer_id', enrichmentPlan.peerUserIds);
+  const summaryReceiptsRequest = receiptDispatch?.isCurrent()
+    ? withTimeoutFallback(fetchOutgoingSummaryReceipts(receiptDispatch, summaryRows), 2_500, [])
+    : Promise.resolve([]);
+  const privateUnreadPeers = summaryRows.map((row) => row.other_user_id);
+  const privateUnreadRequest = !isVersionedPrivateUnreadListEnabled() && receiptDispatch && privateUnreadPeers.length > 0
+    ? fetchPrivateUnreadCounts({
+        peerIds: privateUnreadPeers,
+        isCurrent: receiptDispatch.isCurrent,
+        fetchRows: () => receiptDispatch.client.rpc('rpc_chat_private_unread' as never, {
+          p_peer_user_ids: privateUnreadPeers,
+        } as never),
+        timeoutMs: 2_500,
+      })
+    : Promise.resolve({ status: 'not_requested' as const });
   const enrichmentStartedAt = Date.now();
   const [
     { data: profilesData, error: profilesError },
@@ -537,28 +546,46 @@ export const fetchRemoteChatListConversations = async <
     presenceResult,
     peerVisibilityPrefs,
     { data: prefsData, error: prefsError },
+    summaryReceipts,
+    privateUnread,
   ] = await Promise.all([
     profilesRequest,
     blocksRequest,
     presenceRequest,
     peerVisibilityRequest,
     chatPrefsRequest,
+    summaryReceiptsRequest,
+    privateUnreadRequest,
   ]);
+
+  const receiptByMessageId = new Map(
+    (receiptDispatch?.isCurrent() ? summaryReceipts : []).map((row) => [row.id, row] as const),
+  );
+  console.log('[chat][conversations][remote] private-unread', {
+    status: privateUnread.status,
+    ...(privateUnread.status === 'unavailable' ? { reason: privateUnread.reason } : {}),
+  });
+  if (receiptDispatch?.isCurrent() && privateUnread.status === 'available') {
+    for (const row of privateUnread.rows) {
+      const entry = convoMap.get(row.peerId);
+      if (entry) entry.unread = row.unread;
+    }
+  }
+  convoMap.forEach(({ last }) => {
+    if (last.sender_id !== userId) return;
+    const receipt = receiptByMessageId.get(last.id);
+    last.recipient_delivered_at = receipt?.recipient_delivered_at;
+    last.recipient_read_at = receipt?.recipient_read_at;
+  });
 
   if (profilesError) {
     console.log('[chat][conversations][remote] profiles-error', {
-      currentProfileId: currentProfileId ?? null,
-      userId,
       combinedOtherUserCount: combinedOtherUserIds.length,
-      code: profilesError.code ?? null,
-      message: profilesError.message,
       durationMs: Date.now() - startedAt,
     });
     throw profilesError;
   }
   console.log('[chat][conversations][remote] profiles-success', {
-    currentProfileId: currentProfileId ?? null,
-    userId,
     combinedOtherUserCount: combinedOtherUserIds.length,
     fetchedProfileCount: profilesData?.length ?? 0,
     reusedProfileCount: enrichmentPlan.reusedProfileCount,
@@ -568,9 +595,6 @@ export const fetchRemoteChatListConversations = async <
 
   if (blocksError) {
     console.log('[chat][conversations][remote] blocks-error', {
-      userId,
-      code: blocksError.code ?? null,
-      message: blocksError.message,
       durationMs: Date.now() - startedAt,
     });
   }
@@ -604,7 +628,6 @@ export const fetchRemoteChatListConversations = async <
   });
 
   console.log('[chat][conversations][remote] peer-visibility-success', {
-    userId,
     combinedOtherUserCount: combinedOtherUserIds.length,
     hiddenCount: Object.values(peerVisibilityPrefs).filter((row) => row?.hidden).length,
     archivedCount: Object.values(peerVisibilityPrefs).filter((row) => row?.archived).length,
@@ -630,9 +653,6 @@ export const fetchRemoteChatListConversations = async <
   const serverPrefs = new Map<string, { muted: boolean; pinned: boolean }>();
   if (prefsError) {
     console.log('[chat][conversations][remote] chat-prefs-error', {
-      userId,
-      code: prefsError.code ?? null,
-      message: prefsError.message,
       durationMs: Date.now() - startedAt,
     });
   }
@@ -643,8 +663,6 @@ export const fetchRemoteChatListConversations = async <
 
   const conversations = await applyChatPrefs(nextConversations, serverPrefs);
   console.log('[chat][conversations][remote] success', {
-    currentProfileId: currentProfileId ?? null,
-    userId,
     combinedOtherUserCount: combinedOtherUserIds.length,
     nextConversationCount: nextConversations.length,
     finalConversationCount: conversations.length,

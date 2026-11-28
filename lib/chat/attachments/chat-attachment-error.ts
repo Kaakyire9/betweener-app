@@ -6,6 +6,12 @@ export type ChatAttachmentFailurePresentation = {
 
 const normalizeErrorCode = (value: unknown) => String(value ?? '').trim().toLowerCase();
 
+export const CHAT_MEDIA_POLICY_REJECTED = 'MEDIA_POLICY_REJECTED';
+export const CHAT_MEDIA_OUTCOME_REJECTED = 'MEDIA_OUTCOME_REJECTED';
+export const CHAT_MEDIA_OUTCOME_UNRESOLVED = 'MEDIA_OUTCOME_UNRESOLVED';
+export const CHAT_MEDIA_OUTCOME_FAILURE_MESSAGE =
+  'We could not confirm whether this attachment was sent. Your draft is saved. Check its status when connected.';
+
 const MODERATION_REJECTION_ERROR_CODES = new Set([
   'image_content_not_allowed',
   'image_review_required',
@@ -14,7 +20,8 @@ const MODERATION_REJECTION_ERROR_CODES = new Set([
 /** A conclusive media-policy decision, never a transport/provider outage. */
 export const isChatMediaModerationRejection = (value: unknown) => {
   const code = normalizeErrorCode(value);
-  if (MODERATION_REJECTION_ERROR_CODES.has(code)) return true;
+  if (code === CHAT_MEDIA_POLICY_REJECTED.toLowerCase() ||
+    code === CHAT_MEDIA_OUTCOME_REJECTED.toLowerCase() || MODERATION_REJECTION_ERROR_CODES.has(code)) return true;
   return Array.from(MODERATION_REJECTION_ERROR_CODES).some((candidate) =>
     code.includes(candidate),
   );
@@ -31,10 +38,13 @@ export const isChatMediaProviderUnavailable = (value: unknown) => {
 };
 
 const TERMINAL_ATTACHMENT_ERROR_CODES = new Set([
+  CHAT_MEDIA_POLICY_REJECTED.toLowerCase(),
+  CHAT_MEDIA_OUTCOME_REJECTED.toLowerCase(),
   'attachment_content_mismatch',
   'attachment_metadata_invalid',
   'attachment_size_invalid',
   'attachment_source_missing',
+  'attachment_upload_expired',
   'attachment_upload_not_authorized',
   'image_content_not_allowed',
   'image_review_required',
@@ -61,6 +71,10 @@ export const getChatAttachmentFailurePresentation = (
   value: unknown,
 ): ChatAttachmentFailurePresentation => {
   const code = normalizeErrorCode(value);
+
+  if (code === CHAT_MEDIA_OUTCOME_UNRESOLVED.toLowerCase()) {
+    return { title: 'Send status unconfirmed', message: CHAT_MEDIA_OUTCOME_FAILURE_MESSAGE, retryable: false };
+  }
 
   if (code === 'image_content_not_allowed') {
     return {
@@ -122,6 +136,13 @@ export const getChatAttachmentFailurePresentation = (
     return {
       title: 'Photo is no longer available',
       message: 'Choose the photo again to send it.',
+      retryable: false,
+    };
+  }
+  if (code === 'attachment_upload_expired') {
+    return {
+      title: 'Upload expired',
+      message: 'Choose the photo again to start a new send.',
       retryable: false,
     };
   }

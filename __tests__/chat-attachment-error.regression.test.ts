@@ -59,6 +59,15 @@ test('explains staging upload authorization failures without offering a futile r
   assert.match(failure.message, /Sign in again/);
 });
 
+test('an expired unpublished path requires a new photo send identity', () => {
+  const failure = getChatAttachmentFailurePresentation('attachment_upload_expired');
+
+  assert.equal(isTerminalChatAttachmentError('attachment_upload_expired'), true);
+  assert.equal(failure.retryable, false);
+  assert.equal(failure.title, 'Upload expired');
+  assert.match(failure.message, /Choose the photo again/);
+});
+
 test('caption moderation failures explain edit recovery without retrying unchanged content', () => {
   const rejected = getChatAttachmentFailurePresentation('caption_rephrase_required');
   const tooLong = getChatAttachmentFailurePresentation('caption_too_long');

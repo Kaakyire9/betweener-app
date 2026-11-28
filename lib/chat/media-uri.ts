@@ -100,11 +100,11 @@ export const resolveChatImageViewerUri = async (
     }
   }
 
-  let remoteUri = fallbackUri?.startsWith('http') ? fallbackUri : null;
+  let remoteUri = !storagePath && fallbackUri?.startsWith('http') ? fallbackUri : null;
   let refreshedRemoteUri: string | null = null;
   if (resolver.online && storagePath) {
     refreshedRemoteUri = await resolver.createSignedUrl(storagePath);
-    remoteUri = refreshedRemoteUri ?? remoteUri;
+    remoteUri = refreshedRemoteUri;
   }
 
   if (resolver.online && remoteUri && cacheKey) {
@@ -115,7 +115,7 @@ export const resolveChatImageViewerUri = async (
   }
 
   return {
-    uri: remoteUri ?? fallbackUri,
+    uri: remoteUri ?? (storagePath ? null : fallbackUri),
     cacheKey,
     cachedUri: null,
     refreshedRemoteUri,

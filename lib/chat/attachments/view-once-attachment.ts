@@ -73,6 +73,9 @@ export const getViewOnceUploadErrorMessage = (kind: ViewOnceAttachmentKind, erro
   if (message.includes('view_once_auth_required')) {
     return 'Please reconnect or sign in again before sending a view-once photo.';
   }
+  if (message === 'attachment_upload_expired') {
+    return `The upload expired. Choose the ${kind === 'image' ? 'photo' : 'video'} again to start a new send.`;
+  }
   return 'Unable to send encrypted media.';
 };
 

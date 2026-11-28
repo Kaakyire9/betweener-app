@@ -7,16 +7,19 @@ import { areMessageRowPropsEqual } from '@/components/chat/message-row-memo';
 import type { MessageRowItemProps } from '@/components/chat/message-row-contract';
 import { DatePlanMessageContent } from '@/components/chat/message-variants/DatePlanMessageContent';
 import { DocumentMessageContent, LocationMessageContent, MediaMessageContent, VoiceMessageContent } from '@/components/chat/message-variants';
-import { getReceiptIconState } from '@/components/chat/message-variants/shared';
+import { getReadReceiptColor, getReceiptIconState } from '@/components/chat/message-variants/shared';
 import type { MessageType } from '@/components/chat/types';
 import { BLOCKED_AVATAR_SOURCE, CHAT_BUBBLE_TAIL_PATH, QUICK_REACTIONS } from '@/constants/chat';
 import { Colors } from '@/constants/theme';
 import { withAlpha } from '@/lib/chat/ui/color-utils';
+import { CHAT_MEDIA_OUTCOME_FAILURE_MESSAGE, CHAT_MEDIA_OUTCOME_UNRESOLVED } from '@/lib/chat/attachments/chat-attachment-error';
+import { CHAT_GUARDED_RECONCILE_ONLY } from '@/lib/chat/outbox/chat-guarded-status';
 import { getChatBubbleFramePolicy } from '@/lib/chat/ui/bubble-frame-policy';
 import { getChatBubbleFrameStyle } from '@/lib/chat/ui/bubble-frame-style';
 import { formatRemainingTime } from '@/lib/chat/ui/message-formatters';
 import { resolveChatImageUri, resolveChatVideoUri } from '@/lib/chat/media-uri';
 import { canRetryFailedTextMessage } from '@/lib/chat/thread-behavior';
+import { CHAT_MESSAGING_BLOCKED, getChatGuardFailurePresentation } from '@/lib/chat/moderation/chat-guard-error-presentation';
 import { isChatExpression } from '@/lib/chat/expressions/chat-expression-presentation';
 import { getEmojiOnlyPresentation } from '@/lib/chat/expressions/emoji-only';
 import { getChatMessagePreviewText } from '@/lib/message-preview';
@@ -141,13 +144,6 @@ export const MessageRowItem = memo(
       backgroundColor: withAlpha(accent, isMyMessage ? 0.12 : isDark ? 0.16 : 0.1),
     }) as const, [accent, isDark, isMyMessage]);
     const receiptIcon = isMyMessage ? getReceiptIconState(item.status, isDark) : null;
-    const viewOnceReceiptIcon = useMemo(() => {
-      if (!isMyMessage) return null;
-      if (viewOnceViewedByPeer) {
-        return getReceiptIconState('read', isDark);
-      }
-      return receiptIcon;
-    }, [isDark, isMyMessage, receiptIcon, viewOnceViewedByPeer]);
     const receiptBadgeToneStyle = useMemo(() => {
       if (!isMyMessage) return null;
       switch (item.status) {
@@ -161,13 +157,6 @@ export const MessageRowItem = memo(
           return styles.receiptMetaBadgeSent;
       }
     }, [isMyMessage, item.status, styles.receiptMetaBadgeDelivered, styles.receiptMetaBadgeRead, styles.receiptMetaBadgeSent]);
-    const viewOnceReceiptBadgeToneStyle = useMemo(() => {
-      if (!isMyMessage) return null;
-      if (viewOnceViewedByPeer) {
-        return styles.receiptMetaBadgeRead;
-      }
-      return receiptBadgeToneStyle;
-    }, [isMyMessage, receiptBadgeToneStyle, styles.receiptMetaBadgeRead, viewOnceViewedByPeer]);
     const rowSpotlightStyle = useMemo(() => ({
       opacity: focusPulse,
     }) as const, [focusPulse]);
@@ -191,11 +180,8 @@ export const MessageRowItem = memo(
     ]), [isMyMessage, styles.inlineMetaRowText, styles.inlineMetaRowTextMy, styles.inlineMetaRowTextTheir]);
     const inlineReceiptIconColor = useMemo(() => {
       if (!isMyMessage) return receiptIcon?.color || '#C6D7D3';
-      if (item.status === 'read') {
-        return isDark
-          ? withAlpha(Colors.light.background, 0.9)
-          : '#D8FFFC';
-      }
+      if (item.status === 'read') return getReadReceiptColor(isDark);
+      if (item.status === 'failed') return receiptIcon?.color || '#D14343';
       return isDark
         ? withAlpha(Colors.light.background, 0.66)
         : withAlpha(Colors.light.background, 0.72);
@@ -416,6 +402,13 @@ export const MessageRowItem = memo(
         ),
       [isMyMessage, item]
     );
+    const consentFailure = isMyMessage && item.status === 'failed' && !item.deletedForAll &&
+      item.sendErrorCode === CHAT_MESSAGING_BLOCKED
+      ? getChatGuardFailurePresentation({ code: item.sendErrorCode })
+      : null;
+    const consentFailureReason = consentFailure ? `${consentFailure.title}. ${consentFailure.message}` : null;
+    const mediaOutcomeUnresolved = isMyMessage && item.status === 'failed' && !item.deletedForAll &&
+      item.sendErrorCode === CHAT_MEDIA_OUTCOME_UNRESOLVED;
 
     const showEdited = Boolean(item.editedAt) && !item.deletedForAll;
     const isEncryptedViewOnce = Boolean(
@@ -679,7 +672,7 @@ export const MessageRowItem = memo(
         >
           <ChatMessageBubblePressable
           messageId={item.id}
-          canRetryFailedText={canRetryFailedText}
+          canRetryFailedText={canRetryFailedText && !consentFailure}
           styles={styles}
           isMyMessage={isMyMessage}
           centerContent={shouldCenterMedia}
@@ -820,7 +813,7 @@ export const MessageRowItem = memo(
                         source={{ uri: replyMeta.thumbnailUri }}
                         recyclingKey={`${item.id}:reply:${replyMeta.thumbnailUri}`}
                         style={styles.replyChipThumbImage}
-                        cachePolicy="disk"
+                        cachePolicy="none"
                         contentFit="cover"
                         transition={0}
                       />
@@ -893,7 +886,16 @@ export const MessageRowItem = memo(
               </Pressable>
             )}
 
-            {item.type === 'text' ? (
+            {mediaOutcomeUnresolved ? (
+              <View>
+                <ChatFailedRetryHint visible={false} isMyMessage={isMyMessage} styles={styles}
+                  failureReason={CHAT_MEDIA_OUTCOME_FAILURE_MESSAGE} />
+                <Pressable accessibilityRole="button" accessibilityLabel="Check attachment send status"
+                  onPress={() => onRetryFailedMessage?.(item.id)}>
+                  <Text style={[styles.failedRetryHint, styles.failedRetryHintMy]}>Check status</Text>
+                </Pressable>
+              </View>
+            ) : item.type === 'text' ? (
               <View style={[styles.textWithMeta, emojiOnlyPresentation && styles.emojiOnlyTextWithMeta]}>
                 {messageTextNode}
                 <View
@@ -935,6 +937,8 @@ export const MessageRowItem = memo(
                         size={inlineReceiptIconSize}
                         color={inlineReceiptIconColor}
                         style={styles.inlineMetaIconText}
+                        accessible
+                        accessibilityLabel={receiptIcon?.label}
                       />
                     </Animated.View>
                   )}
@@ -943,7 +947,15 @@ export const MessageRowItem = memo(
                   visible={canRetryFailedText}
                   isMyMessage={isMyMessage}
                   styles={styles}
+                  failureReason={consentFailureReason}
                 />
+                {isMyMessage && item.status === 'queued' && !item.deletedForAll &&
+                  item.sendErrorCode === CHAT_GUARDED_RECONCILE_ONLY ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel="Check message send status"
+                      onPress={() => onRetryFailedMessage?.(item.id)}>
+                      <Text style={[styles.failedRetryHint, styles.failedRetryHintMy]}>Check status</Text>
+                    </Pressable>
+                  ) : null}
               </View>
             ) : isEncryptedViewOnce ? (
               <Pressable
@@ -992,11 +1004,7 @@ export const MessageRowItem = memo(
                   {viewOnceTitle}
                 </Text>
                 <View
-                  style={[
-                    styles.viewOnceInlineMetaRow,
-                    isMyMessage ? styles.receiptMetaBadge : null,
-                    isMyMessage ? viewOnceReceiptBadgeToneStyle : null,
-                  ]}
+                  style={styles.viewOnceInlineMetaRow}
                   pointerEvents="none"
                 >
                   <Text
@@ -1010,10 +1018,12 @@ export const MessageRowItem = memo(
                   {isMyMessage ? (
                     <Animated.View style={receiptPulseStyle}>
                       <MaterialCommunityIcons
-                        name={viewOnceReceiptIcon?.name || 'clock-outline'}
+                        name={receiptIcon?.name || 'clock-outline'}
                         size={inlineReceiptIconSize}
-                        color={viewOnceReceiptIcon?.color || inlineReceiptIconColor}
+                        color={inlineReceiptIconColor}
                         style={styles.inlineMetaIconText}
+                        accessible
+                        accessibilityLabel={receiptIcon?.label}
                       />
                     </Animated.View>
                   ) : null}
@@ -1147,12 +1157,23 @@ export const MessageRowItem = memo(
                   <MaterialCommunityIcons
                     name={receiptIcon?.name || 'clock-outline'}
                     size={receiptIcon?.size || 13}
-                    color={receiptIcon?.color || '#C6D7D3'}
+                    color={item.status === 'read' ? getReadReceiptColor(isDark, 'neutral') : receiptIcon?.color || '#C6D7D3'}
                     style={styles.messageMetaIcon}
+                    accessible
+                    accessibilityLabel={receiptIcon?.label}
                   />
                 )}
               </Animated.View>
             )}
+
+            {item.type !== 'text' && consentFailureReason ? (
+              <ChatFailedRetryHint
+                visible={false}
+                isMyMessage={isMyMessage}
+                styles={styles}
+                failureReason={consentFailureReason}
+              />
+            ) : null}
 
             {reactionNodes}
 

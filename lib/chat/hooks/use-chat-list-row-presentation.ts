@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 
+import { getReadReceiptColor } from '@/components/chat/message-variants/shared';
 import { getChatMessagePreviewText } from "@/lib/message-preview";
 import { getProfilePlaceholderPalette } from "@/lib/profile-placeholders";
 import { getAuthoritativePresenceDisplay } from "@/lib/presence";
@@ -8,6 +9,7 @@ import {
   resolveChatListPreview,
 } from "@/lib/chat/chat-list-preview";
 import type { ChatExpressionMediaKind } from '@/lib/chat/expressions/chat-gif-provider';
+import type { CanonicalReceipt } from '@/lib/chat/canonical-receipts';
 
 type MessageType = 'text' | 'voice' | 'image' | 'mood_sticker' | 'video' | 'document' | 'location';
 type LocalStatus = 'deleted' | 'queued' | 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -24,6 +26,7 @@ export type ChatConversationRowItem = {
   isPinned: boolean;
   isMuted: boolean;
   unreadCount: number;
+  unreadKnown?: boolean;
   peerHasLeft: boolean;
   blockStatus?: 'blocked_by_me' | 'blocked_me' | null;
   latestActivity?: {
@@ -50,6 +53,7 @@ export type ChatConversationRowItem = {
     isViewOnce?: boolean;
     isRead: boolean;
     deliveredAt: Date | null;
+    canonicalReceipt?: CanonicalReceipt;
     editedAt?: Date | null;
     localStatus?: LocalStatus;
     deletedForAll?: boolean;
@@ -75,22 +79,21 @@ type UseChatListRowPresentationArgs = {
 
 const getConversationReceiptIconState = (
   lastMessage: ChatConversationRowItem['lastMessage'],
-  theme: ThemePalette,
   isDark: boolean,
 ) => {
   if (lastMessage.localStatus === 'failed') {
-    return { name: 'alert-circle-outline' as const, color: isDark ? '#FF908B' : '#D14343' };
+    return { name: 'alert-circle-outline' as const, color: isDark ? '#FF908B' : '#D14343', label: 'Message failed to send', isRead: false };
   }
   if (lastMessage.localStatus === 'queued' || lastMessage.localStatus === 'sending') {
-    return { name: 'clock-outline' as const, color: isDark ? '#CFE1DD' : '#8A9895' };
+    return { name: 'clock-outline' as const, color: isDark ? '#CFE1DD' : '#8A9895', label: 'Message queued', isRead: false };
   }
-  if (lastMessage.isRead) {
-    return { name: 'check-all' as const, color: theme.tint };
+  if (lastMessage.canonicalReceipt?.readAt) {
+    return { name: 'check-all' as const, color: getReadReceiptColor(isDark, 'neutral'), label: 'Message read', isRead: true };
   }
-  if (lastMessage.deliveredAt) {
-    return { name: 'check-all' as const, color: isDark ? '#AAB8B4' : '#8A9895' };
+  if (lastMessage.canonicalReceipt?.deliveredAt) {
+    return { name: 'check-all' as const, color: isDark ? '#AAB8B4' : '#8A9895', label: 'Message delivered', isRead: false };
   }
-  return { name: 'check' as const, color: isDark ? '#AAB8B4' : '#8A9895' };
+  return { name: 'check' as const, color: isDark ? '#AAB8B4' : '#8A9895', label: 'Message sent', isRead: false };
 };
 
 const formatLastMessageTime = (date: Date) => {
@@ -178,7 +181,9 @@ export const useChatListRowPresentation = ({
       presenceNow,
     );
     const isOnline = !isBlocked && peerPresence.online;
-    const receiptIcon = isMyLastMessage ? getConversationReceiptIconState(item.lastMessage, theme, isDark) : null;
+    const receiptIcon = isMyLastMessage && !isLastMessageDeleted && item.lastMessage.id
+      ? getConversationReceiptIconState(item.lastMessage, isDark)
+      : null;
     const reactionPreview = isLastMessageDeleted
       ? null
       : getLastMessageReactionPreview(item.lastMessage, item.matchedUser.name, userId || '');
