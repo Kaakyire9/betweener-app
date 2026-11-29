@@ -40,6 +40,8 @@ Compatible dependency updates were applied within the current Expo SDK 57 and pa
 
 EAS environment `preview` was read back without recording values. `EXPO_PUBLIC_SUPABASE_URL` resolved to the exact staging origin, the client key used the `sb_publishable_` class, and the Android/iOS Firebase file variables were present. No legacy service-role key or Stream client key was accepted as staging client configuration.
 
+The exact Android and iOS EAS input archives are pinned by [the source manifest](bmre-2-0-eas-source-manifest-20261129.json). Both archives contain 1,872 files and 109,963,694 bytes and have the same canonical tree SHA-256, `fe6fdd9ae28d19f68532cd4eea72f8695355ac26e58501316a2a1398607485c1`. The archive-content baseline is commit `36c289ec569204cbdd63249315241264cc55c58d`; the final EAS source commit is recorded after this manifest is committed and before submission.
+
 Before submitting either EAS build, stop unless all of these still pass:
 
 1. The exact target is staging project `xsgzxadwuxuziubglvps`; production `jbyblhithbqwojhwlenv` is out of scope.
@@ -77,8 +79,8 @@ The following fields are mandatory and must be completed from the EAS readback a
 |---|---|---|
 | EAS build ID | Pending submission | Pending submission |
 | EAS status/artifact | Pending | Pending |
-| Source commit | Pending final freeze | Pending final freeze |
-| EAS archive manifest SHA-256 | Pending final freeze | Pending final freeze |
+| Source commit | Pending manifest commit | Pending manifest commit |
+| EAS archive manifest SHA-256 | `fe6fdd9ae28d19f68532cd4eea72f8695355ac26e58501316a2a1398607485c1` | `fe6fdd9ae28d19f68532cd4eea72f8695355ac26e58501316a2a1398607485c1` |
 | App/runtime version | `1.2.0` / `1.2.0` | `1.2.0` / `1.2.0` |
 | Build profile/channel | `development120` / `development-120-no-connect-live` | `development120` / `development-120-no-connect-live` |
 | Native app ID | `com.aduboffour.betweener.staging` | `com.aduboffour.betweener.staging` |

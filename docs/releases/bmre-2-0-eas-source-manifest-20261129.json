@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-29",
+  "profile": "development120",
+  "environment": "preview",
+  "archiveContentBaselineCommit": "36c289ec569204cbdd63249315241264cc55c58d",
+  "archiveContentBaselineGitTree": "f08daf3e00a0dc1f1b14b929acc940184aa285ad",
+  "easCliVersion": "27.11.0",
+  "nodeVersion": "24.18.0",
+  "npmVersion": "12.0.2",
+  "app": {
+    "version": "1.2.0",
+    "runtimeVersion": "1.2.0",
+    "channel": "development-120-no-connect-live",
+    "androidApplicationId": "com.aduboffour.betweener.staging",
+    "iosBundleIdentifier": "com.aduboffour.betweener.staging",
+    "iosBuilderImage": "sdk-57"
+  },
+  "environmentReadback": {
+    "supabaseProjectRef": "xsgzxadwuxuziubglvps",
+    "supabaseKeyClass": "sb_publishable_",
+    "androidFirebaseFileVariablePresent": true,
+    "iosFirebaseFileVariablePresent": true,
+    "streamClientKeyPresent": false,
+    "secretValuesRecorded": false
+  },
+  "archive": {
+    "android": {
+      "fileCount": 1872,
+      "totalBytes": 109963694,
+      "treeSha256": "fe6fdd9ae28d19f68532cd4eea72f8695355ac26e58501316a2a1398607485c1"
+    },
+    "ios": {
+      "fileCount": 1872,
+      "totalBytes": 109963694,
+      "treeSha256": "fe6fdd9ae28d19f68532cd4eea72f8695355ac26e58501316a2a1398607485c1"
+    },
+    "canonicalTreeHashFormat": "UTF-8 lines sorted by relative path: path<TAB>size<TAB>sha256<LF>",
+    "platformArchivesByteEquivalent": true,
+    "keyFileSha256": {
+      "package.json": "1dbcc3f66507c177f44fc1bc9696bd94f2fa9ab9913744aff4f4678dc4ca1c5f",
+      "package-lock.json": "bccf499f3ab995ac2129e2c65bb149b5d6712865b493c62f8d4bdcaa02c0ef4d",
+      "eas.json": "e76c2754b58e07b4f40fb4b4f2a1079757724054c54c339a5bb290ea1bca40cd",
+      "app.config.js": "d9ec00e83cb83df9789094b8f2fdf8a2bc160d5eddc277d3a4652f453dadb0bc",
+      "index.js": "7fca197c22a07d7b56909a962bc4f7afe6898c7220e5c6aeb7e3a34402f3f5b9",
+      ".easignore": "eacd7ab0a28f8409e23d343a2249dc71019b8a4eeaae8a1f4d89d3bc0c43fd7e"
+    }
+  },
+  "qualification": {
+    "fullRepositoryTestsPassed": true,
+    "typescriptPassed": true,
+    "eslintMaxWarningsZeroPassed": true,
+    "expoDoctorChecks": "21/21",
+    "expoInstallCheckPassed": true,
+    "patchPackagePatchesApplied": "8/8",
+    "installedDeviceIdentity": "pending"
+  }
+}
