@@ -6,10 +6,10 @@ const path = require('node:path');
 const { createReceipt } = require('../scripts/lib/bmre-repo-history-receipt.cjs');
 const { EXPECTED } = require('../scripts/lib/bmre-repo-history-inventory.cjs');
 
-function setup(t) {
+function setup(t, options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bmre-receipt-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const receipt = createReceipt(root, `sha256:${'a'.repeat(64)}`);
+  const receipt = createReceipt(root, `sha256:${'a'.repeat(64)}`, options);
   const add = (name) => {
     const filename = path.join(root, name);
     fs.mkdirSync(path.dirname(filename), { recursive: true });
@@ -22,7 +22,7 @@ function setup(t) {
     'supabase/tests/fixtures/bmre_synthetic_dr2_normal_path.sql',
     'supabase/tests/fixtures/relationship_acceptance_legacy.sql',
     'supabase/tests/fixtures/chat_certification_legacy_m16.sql']) add(name);
-  for (let i = 0; i < 318; i += 1) {
+  for (let i = 0; i < 319; i += 1) {
     const name = `${String(i).padStart(14, '0')}_synthetic.sql`;
     const item = add(`supabase/migrations/${name}`);
     (i < 294 ? receipt.record.history : receipt.record.chain).push(item);
@@ -42,7 +42,7 @@ test('receipt requires all evidence and refuses overwrite', (t) => {
   const result = JSON.parse(fs.readFileSync(output, 'utf8'));
   assert.equal(result.outcome, 'pass');
   assert.equal(result.history.length, 294);
-  assert.equal(result.chain.length, 24);
+  assert.equal(result.chain.length, 25);
   assert.equal(result.scope, 'local-research-not-staging-or-production');
   assert.throws(() => receipt.finish(root), /EEXIST/);
 });
@@ -54,6 +54,27 @@ test('modified input and missing cleanup cannot produce a passing receipt', (t) 
   receipt.finish(root);
   assert.equal(receipt.record.inputsUnchanged, false);
   assert.equal(receipt.record.outcome, 'incomplete');
+});
+
+test('supports a distinct production history count with pinned dependencies', (t) => {
+  const { root, receipt } = setup(t, {
+    historyCount: 193,
+    chainCount: 23,
+    productionDependencies: true,
+    inventoryVerifier: () => true,
+  });
+  receipt.record.history.splice(193);
+  receipt.record.chain.splice(23);
+  const dependency = '20260915125000_synthetic_dependency.sql';
+  const filename = path.join(root, 'supabase/migrations', dependency);
+  fs.writeFileSync(filename, dependency);
+  const sha256 = require('node:crypto').createHash('sha256').update(dependency).digest('hex');
+  receipt.read(`supabase/migrations/${dependency}`);
+  receipt.record.productionChatDependencies = [{ name: dependency, sha256 }];
+  receipt.finish(root);
+  assert.equal(receipt.record.expectedHistoryCount, 193);
+  assert.equal(receipt.record.expectedChainCount, 23);
+  assert.equal(receipt.record.outcome, 'pass');
 });
 
 test('rejects duplicate migrations, invalid isolation and unsafe input paths', (t) => {

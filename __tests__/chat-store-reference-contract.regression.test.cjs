@@ -100,4 +100,18 @@ for (const [platform, revision] of Object.entries(revisions)) {
     assert.match(list, /unread:\s*Math\.max\(0, Number\(row\.unread_count\) \|\| 0\)/);
     assert.match(screen, /unreadCount:\s*resolveThreadUnreadCount\(/);
   });
+
+  test(`${platform} source: legacy relationship acceptance order is bridgeable without match writes`, () => {
+    const intent = readSource(revision, 'app/(tabs)/intent.tsx');
+    const intentDecision = intent.indexOf('decideIntentRequestOfflineSafe({');
+    const intentMatchFollowup = intent.indexOf('await ensureMatch(item.actor_id, item.recipient_id);', intentDecision);
+    assert.ok(intentDecision >= 0 && intentMatchFollowup > intentDecision,
+      'Intent acceptance reaches the authoritative decision RPC before the legacy match lookup');
+
+    const profile = readSource(revision, 'app/profile-view.tsx');
+    const signalTransition = profile.indexOf(".update({ status: 'responded', responded_at: respondedAt })");
+    const signalMatchFollowup = profile.indexOf('await ensureProfileMatch(resolvedProfile.id, currentProfile.id);', signalTransition);
+    assert.ok(signalTransition >= 0 && signalMatchFollowup > signalTransition,
+      'Signal acceptance records the receiver transition before the legacy match lookup');
+  });
 }

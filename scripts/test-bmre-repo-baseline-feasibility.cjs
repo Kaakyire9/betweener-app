@@ -412,6 +412,7 @@ try {
           '20261126084908_chat_legacy_read_privacy_containment.sql',
           '20261126094724_chat_legacy_summary_private_unread.sql',
           '20261126095449_chat_legacy_canonical_delivery_bridge.sql',
+          '20261129114706_chat_receipt_inner_acl_grantor_containment.sql',
         ];
         for (const name of chain) {
           step = name;

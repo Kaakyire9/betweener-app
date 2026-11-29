@@ -41,6 +41,8 @@ const requiredReviewPaths = new Set([
   'docs/releases/bmre-2-0-staging-apply-manifest-20261127.json',
   'scripts/verify-bmre-staging-apply-manifest.cjs',
   '__tests__/bmre-staging-apply-manifest.regression.test.cjs',
+  'docs/releases/bmre-2-0-production-apply-manifest-20261128.json',
+  'scripts/verify-bmre-production-apply-manifest.cjs',
   'supabase/operations/chat-maintenance-supported-bootstrap.sql',
   'supabase/functions/_shared/chat-maintenance-route-gate.ts',
   'supabase/functions/_shared/chat-maintenance-storage.ts',

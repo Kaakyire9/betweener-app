@@ -10,7 +10,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '../..');
 const manifestPath = 'docs/releases/bmre-2-0-staging-apply-manifest-20261127.json';
-const manifestHash = '9265702d8b78f8e026144f6580403a956d222033e2a033d1d6596d07051b8679';
+const manifestHash = '621394c6f691f0c27afbe24d3b9414282128034915563e7608c5e693a70e5680';
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 function loadUnits({ rootDir = root } = {}) {

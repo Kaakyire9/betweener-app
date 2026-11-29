@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { readFileSync, statSync } = require('node:fs');
 const path = require('node:path');
+const { CANDIDATE_ROUTES, loadDisposableCutoverArtifacts } = require('./lib/bmre-disposable-cutover-artifacts.cjs');
 
 const STAGING_PROJECT = 'xsgzxadwuxuziubglvps';
 const PRODUCTION_PROJECT = 'jbyblhithbqwojhwlenv';
@@ -20,6 +21,9 @@ const EXPECTED_MIGRATIONS = [
   '20261126084908_chat_legacy_read_privacy_containment.sql',
   '20261126094724_chat_legacy_summary_private_unread.sql',
   '20261126095449_chat_legacy_canonical_delivery_bridge.sql',
+];
+const EXPECTED_FORWARD_REPAIRS = [
+  '20261129114706_chat_receipt_inner_acl_grantor_containment.sql',
 ];
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -58,6 +62,28 @@ function verifyManifest(root, manifest) {
     readbackMayExposeKeyValues: false,
     drainStartsAfter: 'hold_entry_and_credential_revocation',
   });
+  assert.equal(manifest.edgeCandidate.pinStatus, 'repinned_after_retention_jwt_correction');
+  assert.equal(manifest.edgeCandidate.deploymentBlockedUntilPostDrainReadback, true);
+  assert.equal(manifest.edgeCandidate.supersedesExecutionPacketEdgeTable, true);
+  const edgeArtifacts = loadDisposableCutoverArtifacts({ rootDir: root });
+  assert.equal(manifest.edgeCandidate.candidateSetSha256, edgeArtifacts.candidateSetSha256,
+    'Staging Edge candidate set changed');
+  assert.deepEqual(manifest.edgeCandidate.config, edgeArtifacts.routes[0].config,
+    'Staging Edge configuration changed');
+  assert.deepEqual(manifest.edgeCandidate.held, edgeArtifacts.held,
+    'Staging held Edge artifact changed');
+  assert.deepEqual(manifest.edgeCandidate.routes.map(({ route }) => route), CANDIDATE_ROUTES);
+  for (const [index, pinned] of manifest.edgeCandidate.routes.entries()) {
+    const actual = edgeArtifacts.routes[index];
+    assert.equal(pinned.order, index + 1);
+    assert.equal(pinned.route, actual.route);
+    assert.equal(pinned.verifyJwt, actual.verifyJwt, `${pinned.route} JWT mode changed`);
+    assert.equal(pinned.sourceGraphSha256, actual.sourceGraphSha256,
+      `${pinned.route} source graph changed`);
+  }
+  assert.equal(manifest.edgeCandidate.routes
+    .find(({ route }) => route === 'chat-attachment-retention').verifyJwt, false,
+  'Scheduled attachment retention must authenticate x-cron-secret in the handler');
   assert.equal(manifest.migrationPostcondition,
     'In each migration transaction, call private.chat_maintenance_attach_candidate_tables with the held revision before commit.');
   const bootstrapPath = path.join(root, manifest.maintenanceBootstrap.path);
@@ -76,6 +102,10 @@ function verifyManifest(root, manifest) {
   assert.deepEqual(manifest.requiredRemoteBaselineMigrations, ['20261125183007', '20261125185553']);
   assert.deepEqual(manifest.migrations.map(({ path: file }) => path.posix.basename(file)), EXPECTED_MIGRATIONS);
   assert.equal(new Set(manifest.migrations.map(({ id }) => id)).size, EXPECTED_MIGRATIONS.length);
+  assert.deepEqual(manifest.forwardRepairs.map(({ path: file }) => path.posix.basename(file)),
+    EXPECTED_FORWARD_REPAIRS);
+  assert.equal(new Set(manifest.forwardRepairs.map(({ id }) => id)).size,
+    EXPECTED_FORWARD_REPAIRS.length);
   assert.equal(manifest.blockingPreconditions.length, 9);
 
   let previousId = '';
@@ -93,7 +123,27 @@ function verifyManifest(root, manifest) {
       `${migration.path} contains the production project reference`);
     previousId = migration.id;
   }
-  return { targetProjectRef: manifest.targetProjectRef, migrations: manifest.migrations.length, status: manifest.status };
+  for (const [index, repair] of manifest.forwardRepairs.entries()) {
+    assert.equal(repair.order, index + 1);
+    assert.match(repair.id, /^[0-9]{14}$/);
+    assert.ok(repair.id > previousId, 'Forward repair IDs must follow the base suffix');
+    assert.equal(path.posix.basename(repair.path).slice(0, 14), repair.id);
+    assert.match(repair.path, /^supabase\/migrations\/[0-9]{14}_[a-z0-9_]+\.sql$/);
+    const absolute = path.join(root, repair.path);
+    const bytes = readFileSync(absolute);
+    assert.equal(statSync(absolute).size, repair.bytes, `${repair.path} byte count changed`);
+    assert.equal(sha256(bytes), repair.sha256, `${repair.path} hash changed`);
+    assert.doesNotMatch(bytes.toString('utf8'), new RegExp(PRODUCTION_PROJECT),
+      `${repair.path} contains the production project reference`);
+    previousId = repair.id;
+  }
+  return {
+    targetProjectRef: manifest.targetProjectRef,
+    migrations: manifest.migrations.length,
+    forwardRepairs: manifest.forwardRepairs.length,
+    edgeRoutes: manifest.edgeCandidate.routes.length,
+    status: manifest.status,
+  };
 }
 
 function loadAndVerify(root = path.resolve(__dirname, '..')) {
@@ -110,4 +160,10 @@ if (require.main === module) {
   }
 }
 
-module.exports = { EXPECTED_MIGRATIONS, MANIFEST_PATH, loadAndVerify, verifyManifest };
+module.exports = {
+  EXPECTED_FORWARD_REPAIRS,
+  EXPECTED_MIGRATIONS,
+  MANIFEST_PATH,
+  loadAndVerify,
+  verifyManifest,
+};

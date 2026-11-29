@@ -35,6 +35,43 @@
     "readbackMayExposeKeyValues": false,
     "drainStartsAfter": "hold_entry_and_credential_revocation"
   },
+  "edgeCandidate": {
+    "pinStatus": "repinned_after_retention_jwt_correction",
+    "candidateSetSha256": "a880d193ab4a75e56719fb1012fbf694913baf2494c9f8bb9494bd6aed65cf39",
+    "config": {
+      "path": "supabase/config.toml",
+      "sha256": "56940082519d52e9b11e2edfa040f657eb9c1cc5fa96d5d8d74fe49999463213"
+    },
+    "held": {
+      "path": "supabase/operations/chat-maintenance-edge-hold/index.ts",
+      "bytes": 1633,
+      "sha256": "53d909afc5bcbab1f3e7dd9c7ebb3f9fbe698c10bf96854ed59e6495aa3eb19c",
+      "routes": [
+        "private-message-guard-send",
+        "chat-attachment-finalize",
+        "chat-attachment-consume"
+      ],
+      "verifyJwt": true
+    },
+    "routes": [
+      {"order":1,"route":"private-message-guard-send","verifyJwt":true,"sourceGraphSha256":"e825fc67f96a611ab4f13344de59dffd11f73e7d01862a9814b777166f5c9d9a"},
+      {"order":2,"route":"chat-attachment-finalize","verifyJwt":true,"sourceGraphSha256":"1b6891ae47300f4e6bbde0c27040ab8e60a7d1502188055012ae00e8ad9107d7"},
+      {"order":3,"route":"chat-attachment-consume","verifyJwt":true,"sourceGraphSha256":"3846ae106e81c8bdbeda108399742bae30aaab31851912e4bc5c4efab09039e6"},
+      {"order":4,"route":"push-notifications","verifyJwt":false,"sourceGraphSha256":"1862ebc892b2ee2d37ce4b24c551cbf57c8b6ae87b3a8c99fda85953c4514d00"},
+      {"order":5,"route":"chat-attachment-retention","verifyJwt":false,"sourceGraphSha256":"accb20ed8b83f856c3c36f30a3656ac228f9ad814085c61f6135cfbfc99c9b2d"},
+      {"order":6,"route":"mark_viewonce_viewed","verifyJwt":true,"sourceGraphSha256":"a76813aa61622637cc3b781cba1b55228636784aee9eaa532af8698b14c3d1fa"},
+      {"order":7,"route":"get_signed_viewonce_url","verifyJwt":true,"sourceGraphSha256":"778d82dfa613144ba38cea6155b25a0a7d25c0d265f453a80e2718547ec278ba"},
+      {"order":8,"route":"moderation-evidence-retention","verifyJwt":false,"sourceGraphSha256":"a9688126d40caafbb90bd193a6b2ed1ead7bfd4999bfbae452677ee124e68f3b"},
+      {"order":9,"route":"content-moderation-evidence","verifyJwt":true,"sourceGraphSha256":"6cbae3369dd0391be2d95afff84df80aad3720d579fbf308c382647be8cd361a"},
+      {"order":10,"route":"profile-media-guard-v1-2","verifyJwt":true,"sourceGraphSha256":"b8f279a6614f6e6b204b3f01f5893f399d1cf10a0753f725c84e666ed90959c7"},
+      {"order":11,"route":"profile-media-remediation-v1-2","verifyJwt":false,"sourceGraphSha256":"f4ef789c84ccc82a055b066559b95710a1a56899b7af4801b5c2608715aa8043"},
+      {"order":12,"route":"profile-guard-update","verifyJwt":true,"sourceGraphSha256":"7d05bb3b33df1f9a9c3c8300e286892170338e3c13f97be3600c7e20fde7f8a7"},
+      {"order":13,"route":"profile-onboarding-submit","verifyJwt":true,"sourceGraphSha256":"03688425d93d1edca9154e811dd1b54bb798abeea33346ce114bc97af1018235"},
+      {"order":14,"route":"profile-onboarding-submit-v2","verifyJwt":true,"sourceGraphSha256":"d90147008f037659d59652924f582ff8bc75789135a97335e40938101489dd92"}
+    ],
+    "deploymentBlockedUntilPostDrainReadback": true,
+    "supersedesExecutionPacketEdgeTable": true
+  },
   "migrationPostcondition": "In each migration transaction, call private.chat_maintenance_attach_candidate_tables with the held revision before commit.",
   "requiredRemoteBaselineMigrations": [
     "20261125183007",
@@ -124,6 +161,16 @@
       "path": "supabase/migrations/20261126095449_chat_legacy_canonical_delivery_bridge.sql",
       "sha256": "7ec6d49a758b71f6c7608e4613d0ca12906760fceef02f55556e047e49385413",
       "bytes": 1038
+    }
+  ],
+  "forwardRepairs": [
+    {
+      "order": 1,
+      "id": "20261129114706",
+      "path": "supabase/migrations/20261129114706_chat_receipt_inner_acl_grantor_containment.sql",
+      "sha256": "b8f649fde6f0bd6199a4f08bc1cca044f640cecc5af934a529072cae44cd3881",
+      "bytes": 3081,
+      "reason": "Remove owner-granted direct EXECUTE that survived the DR2 transport migration while preserving the postgres wrapper path."
     }
   ],
   "blockingPreconditions": [

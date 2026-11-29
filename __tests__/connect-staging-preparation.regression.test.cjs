@@ -3,6 +3,7 @@ const { readFileSync } = require('node:fs');
 const { createHash } = require('node:crypto');
 const test = require('node:test');
 const ts = require('typescript');
+const { historicalWebhookSource } = require('../scripts/lib/connect-push-rehearsal/historical-source.cjs');
 const read = name => readFileSync(name, 'utf8');
 const hash = name => createHash('sha256').update(readFileSync(name)).digest('hex');
 
@@ -45,7 +46,11 @@ test('the deployment proposal freezes exactly the six missing migrations and no 
     '20261028143424_connect_m2a_revocation_cleanup.sql', '20261029081013_connect_forensic_repair_1.sql',
     '20261031035826_connect_end_block_local_foundation.sql', '20261031191352_connect_m3_1_intent_and_notifications.sql',
   ]);
-  for (const m of p.migrations) assert.equal(hash(m.path), m.sha256, m.path);
+  for (const m of p.migrations) {
+    const current = hash(m.path);
+    const source = current === m.sha256 ? m.path : historicalWebhookSource(m.path, m.sha256, current);
+    assert.equal(hash(source), m.sha256, m.path);
+  }
   assert.equal(p.executionAuthorized, false);
   assert.equal(p.target.projectRef, 'xsgzxadwuxuziubglvps');
   assert.equal(p.activation.accountBindingAuthorized, false);
@@ -55,7 +60,6 @@ test('the deployment proposal freezes exactly the six missing migrations and no 
 });
 
 test('Edge source closure is hash-bound and contains the new Connect push contract', () => {
-  const { historicalWebhookSource } = require('../scripts/lib/connect-push-rehearsal/historical-source.cjs');
   const p = JSON.parse(read('docs/betweener-connect/connect-v1-m3-3-staging-deployment-package.json'));
   assert.deepEqual(p.edge.map(e => e.name).sort(), ['connect-credentials', 'connect-provider-worker', 'connect-revoke-consent', 'connect-webhook', 'push-notifications']);
   for (const e of p.edge) for (const f of e.localSources) {

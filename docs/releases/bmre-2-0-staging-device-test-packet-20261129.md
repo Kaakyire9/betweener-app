@@ -1,0 +1,157 @@
+# BMRE 2.0 staging device-test packet — 29 November 2026
+
+**Verdict after the hosted reopen: READY FOR AN EXACT DEVELOPMENT BUILD, NOT YET FOR DEVICE EXECUTION OR PRODUCTION.** The real drain, exact staging SQL application, forward ACL repair and revision-2 reopen completed on `xsgzxadwuxuziubglvps`. The owner subsequently authorized preparation and EAS development builds for Android and iOS. This packet does not authorize an OTA, production change, account deletion, moderation-retention activation, provider change or use of real user data. Device execution begins only after the exact build IDs and installed identities are recorded below.
+
+## What is qualified locally
+
+- The staging manifest pins 12 SQL migrations, 14 current Edge source graphs, the held artifact and the current Edge configuration. Its verifier fails on SQL, source-graph, configuration or JWT-mode drift.
+- The privileged Storage-writer inventory is closed for the checked-in repository.
+- Maintenance/cutover and hard-off gate tests pass.
+- Queue ordering, account-switch containment, canonical receipt/private-unread logic and sender-encrypted view-once tests pass locally.
+- Public-read replay, the versioned private-unread list and media reservation remain deliberately disabled. Connect, Live and native Connect incoming remain disabled in `development120`.
+
+This is source and synthetic evidence. It is not a provider-built Edge artifact, native build, installed-client or two-phone result.
+
+## Completed hosted gate and mandatory pre-build readback
+
+The hosted checkpoint completed as follows:
+
+- Pre-reopen readback at `2026-11-29 12:11:44.919124+00`: revision 1 held, real drain `ready=true`, active 0, uncertain 0 and unexpired grants 0.
+- Reopen change ID `66b0a979-89e9-4f9d-a6be-0d8859b659f6`: revision 1 to revision 2.
+- Post-reopen readback at `2026-11-29 12:12:50.066092+00`: `held=false`, revision 2, zero operation-ledger blockers, all 12 base migrations plus repair `20261129114706`, 44/44 maintenance triggers `ENABLE ALWAYS`, and the private receipt function denied to `anon`, `authenticated` and `service_role`.
+- Jobs 12, 13 and 17 active with their reviewed command digests; moderation job 15 inactive; no `chat-attachment-retention` Cron job.
+- All 14 expected Edge routes active at their reviewed versions and JWT modes. `chat-attachment-retention` remains gateway-JWT-off and handler-authenticated.
+- Health advisors returned zero findings. The `12:12:00`–`12:15:30 UTC` aggregate-log window contained zero error-text and zero HTTP 5xx entries; jobs 12 and 17 completed successful post-reopen runs.
+
+The mandatory pre-build readback was repeated at `2026-11-29 14:45:51.263972+00`. The project was `ACTIVE_HEALTHY` on PostgreSQL 17.6.1; maintenance remained open at revision 2; active, uncertain and unexpired-grant counts remained zero; all 13 expected migrations and all 44 `ENABLE ALWAYS` triggers were present; jobs 12, 13 and 17 were active; job 15 was inactive; no `chat-attachment-retention` Cron job existed; and the private receipt function remained executable only by `postgres`. All 14 exact Edge routes were active with their reviewed JWT modes. Health advisors remained empty. From `14:45:00 UTC` through the readback, aggregate Edge, Function and PostgreSQL logs contained zero HTTP 5xx, zero function error-text and zero PostgreSQL `ERROR`/`FATAL`/`PANIC` entries. Existing broad security and performance advisor backlogs remain separate work and are not represented as cleared by this packet.
+
+## Final local build-source gates
+
+The exact working source and refreshed dependency tree passed the following before source freeze:
+
+- React Native/Jest: **101/101 suites, 574/574 tests**.
+- Node regression runner: **375 suites, 3,668/3,668 tests**, with external networking denied and required disposable Docker fixtures removed.
+- The full `test:logic` chain passed, including Chat, Vibes, Intent, liveness, Circle readiness, Live, push and admin-operation groups.
+- Root TypeScript, Studio TypeScript/build, Program Audio check/test, and Program Compositor check/test/build passed.
+- ESLint passed with `--max-warnings 0`; Expo Doctor passed **21/21**; `expo install --check` reported the Expo SDK 57 dependencies compatible.
+- All eight maintained `patch-package` patches applied cleanly.
+
+Compatible dependency updates were applied within the current Expo SDK 57 and package-version ranges. Major upgrades, Expo SDK 58, React Native 0.88 and intentionally exact-pinned provider/native packages remain deferred because they require a separate native migration and device qualification; they are not silently included in this build.
+
+EAS environment `preview` was read back without recording values. `EXPO_PUBLIC_SUPABASE_URL` resolved to the exact staging origin, the client key used the `sb_publishable_` class, and the Android/iOS Firebase file variables were present. No legacy service-role key or Stream client key was accepted as staging client configuration.
+
+Before submitting either EAS build, stop unless all of these still pass:
+
+1. The exact target is staging project `xsgzxadwuxuziubglvps`; production `jbyblhithbqwojhwlenv` is out of scope.
+2. Maintenance is open at revision 2, with zero active or uncertain operations and zero unexpired grants. `ready=false` is expected while the system is open and must not be treated as a drain failure.
+3. All 12 base migrations and forward repair `20261129114706` are present; all 44 maintenance triggers remain `ENABLE ALWAYS`.
+4. Jobs 12, 13 and 17 are active with unchanged names, schedules and command digests; job 15 remains inactive; no `chat-attachment-retention` Cron job exists.
+5. The private receipt function remains unavailable to `anon`, `authenticated` and `service_role`.
+6. All 14 expected Edge routes and JWT modes match the current staging manifest.
+7. EAS preview variables resolve to the staging URL and a publishable client key without revealing its value. Required Firebase file variables are present for both platforms.
+8. The exact source archive, dependency lockfile, app configuration and build profile are frozen and hashed after the final tests and commits.
+
+Any mismatch stops build submission and device testing. Re-entering maintenance or changing a hosted worker requires separate authorization.
+
+## Exact test build
+
+Use only EAS profile `development120`:
+
+- app ID `com.aduboffour.betweener.staging`
+- channel `development-120-no-connect-live`
+- runtime/app version `1.2.0`
+- staging Supabase project `xsgzxadwuxuziubglvps`
+- Connect Off
+- Live Off
+- native Connect incoming Off
+- staging text-maintenance bypass absent
+- iOS EAS builder image `sdk-57`
+
+Record the build ID, source commit/manifest, runtime version, update ID if present, device OS versions and installed app version before testing. A Metro bundle or source hash alone is not installed-client provenance.
+
+### Build and installation receipt
+
+The following fields are mandatory and must be completed from the EAS readback and the installed applications before device execution:
+
+| Evidence | Android | iOS |
+|---|---|---|
+| EAS build ID | Pending submission | Pending submission |
+| EAS status/artifact | Pending | Pending |
+| Source commit | Pending final freeze | Pending final freeze |
+| EAS archive manifest SHA-256 | Pending final freeze | Pending final freeze |
+| App/runtime version | `1.2.0` / `1.2.0` | `1.2.0` / `1.2.0` |
+| Build profile/channel | `development120` / `development-120-no-connect-live` | `development120` / `development-120-no-connect-live` |
+| Native app ID | `com.aduboffour.betweener.staging` | `com.aduboffour.betweener.staging` |
+| Builder image | EAS profile default for SDK 57 | `sdk-57` |
+| Installed version/build/device OS | Not installed | Not installed |
+
+Do not convert a successful cloud build into device approval. Installed version/build identities and device OS versions are recorded only after each artifact is installed on the intended test phone.
+
+## Two-phone test matrix
+
+Use disposable staging accounts and disposable content only.
+
+### 1. Admission and ordinary text
+
+1. Send one text Android to iPhone and one iPhone to Android while both are online.
+2. Verify one canonical message per stable ID, correct ordering and no duplicate after refresh/restart.
+3. Put the sender offline, enqueue two texts in one conversation and one in another, reconnect, and verify per-conversation order plus cross-conversation progress.
+4. Interrupt the app after submission but before the response, restart, and verify same-ID reconciliation rather than a duplicate send.
+
+Expected: text sends converge once, retries preserve stable identity, and maintenance errors remain retryable without deleting queued work.
+
+### 2. Receipts and unread privacy
+
+1. Verify canonical delivery only after server evidence.
+2. Open the conversation on the recipient and verify private-seen/unread behavior across restart and reconnect.
+3. Confirm the Chat privacy screen reports public read sharing unavailable.
+4. Confirm no new public-read submission is created by the candidate and do not require a new gold Read state.
+5. Verify an already canonical public receipt still renders consistently if a disposable fixture supplies one.
+
+Expected: private seen and legacy-compatible private unread work; public-read replay and the versioned unread overlay remain Off.
+
+### 3. Account retirement boundary
+
+1. With no pending native permission prompt, enqueue disposable account A work, switch to B before a delayed result settles, and verify A data never appears under B.
+2. Exercise A to B to A only as an observation test. Stop immediately on cross-account publication, queue replacement or stale UI state.
+
+Expected: the tested A to B interleaving is contained. A to B to A, cross-runtime locking and already-submitted native/network side effects are not release-qualified by this packet.
+
+### 4. Ordinary media and recovery
+
+1. Send one photo, one small album and one voice note in each direction.
+2. Interrupt one upload/finalizer response and verify retry/reconciliation does not publish twice.
+3. Verify staged sources are retained on an uncertain result and that no unrelated local file is removed.
+
+Expected: canonical media publication or a clear retryable/uncertain state; never silent loss or duplicate publication.
+
+### 5. Sender-encrypted view-once
+
+1. Confirm prepared/uploaded bytes are ciphertext and plaintext is not placed in Storage.
+2. Exercise identity-checked retry of an already committed disposable item.
+3. If new encrypted publication returns `encrypted_image_moderation_unavailable`, treat that as the expected safe block, not a failure to bypass.
+4. For an already published encrypted fixture, verify exact-recipient open, one-time consumption and denial to an unrelated account.
+
+Expected: encryption and replay safety pass; do not claim general new view-once publication unless moderation and deployed policy are separately qualified.
+
+### 6. Post-reopen containment
+
+1. Confirm the three ingress routes accept the bounded disposable Chat operations while revision 2 is open.
+2. Confirm a retryable client-side failure retains queued work and reconciles by stable identity after reconnect.
+3. On an unknown deployment, database or Storage outcome, stop the test and reconcile; do not retry blindly or re-enter maintenance without authorization.
+
+## Abort conditions
+
+- Maintenance is held, its revision is not 2, or any active, uncertain or unexpired-grant count is nonzero.
+- Any of the 12 base migrations or repair `20261129114706` is absent, or any maintenance trigger is weaker than `ENABLE ALWAYS`.
+- Any Edge source/JWT mode differs from the manifest.
+- Job 12, 13 or 17 is inactive, job 15 is active, or any reviewed command digest changes.
+- Any protected Storage writer is unclassified, unwrapped or uses a retired credential.
+- A queue item changes owner, duplicates, disappears after an uncertain outcome, or publishes after retirement.
+- Plaintext view-once bytes are observed at the upload boundary.
+- Connect or Live initializes, or the build uses the wrong project/app/channel.
+- A test requires account deletion, real user content, production data or restoring a disabled worker.
+
+## Release interpretation
+
+Passing this packet qualifies a bounded staging test of the enabled BMRE core: durable send/retry, canonical delivery, private seen/unread compatibility, ordinary media recovery, sender-encrypted view-once safety and held-cutover behavior. It does not enable public-read replay, the versioned unread overlay, media reservation, account deletion, Connect or Live, and it does not authorize production.

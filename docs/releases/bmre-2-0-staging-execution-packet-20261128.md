@@ -2,6 +2,8 @@
 
 **Status: STAGING CUTOVER AUTHORIZED IN CURRENT OWNER SESSION; IN PROGRESS.** This packet binds the exact local source, dependencies, database order, Edge source graphs, scheduled-worker controls, verification queries and rollback boundaries for existing staging project `xsgzxadwuxuziubglvps`. The owner authorized the no-enquiry staging sequence at `2026-11-28T10:12:20.221Z`. Restores, add-on purchases, phones, builds/OTA, production and broad `supabase db push` remain forbidden.
 
+**28 November pre-test Edge correction:** The Edge source-graph table below is historical and must not be deployed. The current [staging apply manifest](bmre-2-0-staging-apply-manifest-20261127.json) now pins all 14 current source graphs, current `supabase/config.toml`, the held artifact and candidate-set SHA-256 `a880d193ab4a75e56719fb1012fbf694913baf2494c9f8bb9494bd6aed65cf39`. In particular, `chat-attachment-retention` is now pinned with gateway JWT verification **Off** because the database scheduler cannot mint an end-user JWT and the handler authenticates `x-cron-secret`. The strengthened verifier fails on source, config or JWT drift. Deployment remains blocked until the post-drain hosted readback; no hosted change follows from this correction.
+
 ## Frozen local candidate
 
 | Item | Exact identity |
@@ -14,7 +16,7 @@
 | Physical execution copy | `.tmp/bmre-MlHNKd-cutover-execution/source` |
 | Dependency inventory | 89,384 files; four confined workspace links |
 | Dependency SHA-256 | `cf1558ec589a17342c2809bdcc31a7fa426d528919bbf4d5fbc37c6347c7b671` |
-| Apply manifest SHA-256 | `9265702d8b78f8e026144f6580403a956d222033e2a033d1d6596d07051b8679` |
+| Apply manifest SHA-256 | `9ce87de32704f05f194990bb8512009821ca2fc3e36255647a40c21e3ff86391` |
 
 The source graph includes shared Auth, notification, offline-queue and startup changes required by the candidate. Dirty Connect and Live implementation files remain excluded; their staging startup gates are selected and must remain literal `false`. Production Connect and Live release work remains independent.
 

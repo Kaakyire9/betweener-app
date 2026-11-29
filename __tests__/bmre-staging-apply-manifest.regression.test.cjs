@@ -12,6 +12,8 @@ test('staging apply manifest pins the complete reviewed suffix', () => {
   assert.deepEqual(loadAndVerify(root), {
     targetProjectRef: 'xsgzxadwuxuziubglvps',
     migrations: 12,
+    forwardRepairs: 1,
+    edgeRoutes: 14,
     status: 'authorized_staging_cutover_in_progress',
   });
 });
@@ -28,6 +30,19 @@ test('staging apply manifest rejects production, authorization and source drift'
   const drifted = readManifest();
   drifted.migrations[0].sha256 = '0'.repeat(64);
   assert.throws(() => verifyManifest(root, drifted), /hash changed/);
+
+  const repairDrifted = readManifest();
+  repairDrifted.forwardRepairs[0].sha256 = '0'.repeat(64);
+  assert.throws(() => verifyManifest(root, repairDrifted), /hash changed/);
+
+  const edgeDrifted = readManifest();
+  edgeDrifted.edgeCandidate.routes[0].sourceGraphSha256 = '0'.repeat(64);
+  assert.throws(() => verifyManifest(root, edgeDrifted), /source graph changed/);
+
+  const unsafeRetentionJwt = readManifest();
+  unsafeRetentionJwt.edgeCandidate.routes
+    .find(({ route }) => route === 'chat-attachment-retention').verifyJwt = true;
+  assert.throws(() => verifyManifest(root, unsafeRetentionJwt), /JWT mode changed/);
 
   const unsafeBootstrap = readManifest();
   unsafeBootstrap.maintenanceBootstrap.usesManagedStorageTriggers = true;

@@ -5,7 +5,28 @@ const path = require('node:path');
 const { verifyHistoryInventory } = require('./bmre-repo-history-inventory.cjs');
 
 const hash = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
-function createReceipt(root, image) {
+function createReceipt(root, image, options = {}) {
+  const expectedHistoryCount = options.historyCount ?? 294;
+  if (!Number.isSafeInteger(expectedHistoryCount) || expectedHistoryCount < 1) {
+    throw new Error('Invalid expected history count');
+  }
+  const expectedChainCount = options.chainCount ?? 25;
+  if (!Number.isSafeInteger(expectedChainCount) || expectedChainCount < 1) {
+    throw new Error('Invalid expected chain count');
+  }
+  const productionDependenciesRequired = options.productionDependencies === true;
+  const inventoryVerifier = options.inventoryVerifier ?? verifyHistoryInventory;
+  const requiredInputs = options.requiredInputs ?? [
+    'supabase/migrations/20260713034644_remote_production_baseline.sql',
+    'supabase/tests/fixtures/bmre_synthetic_dr2_normal_path.sql',
+    'supabase/tests/fixtures/relationship_acceptance_legacy.sql',
+    'supabase/tests/fixtures/chat_certification_legacy_m16.sql',
+  ];
+  if (!Array.isArray(requiredInputs) || requiredInputs.length === 0
+      || requiredInputs.some((name) => typeof name !== 'string' || path.isAbsolute(name)
+        || name.split(/[\\/]/).includes('..'))) {
+    throw new Error('Invalid required receipt inputs');
+  }
   const inputs = new Map();
   const record = {
     kind: 'network-isolated-synthetic-history-chat', version: 1, image,
@@ -14,7 +35,7 @@ function createReceipt(root, image) {
     assertions: { normalAndFencedPrivacy: false, syntheticCronJobsFenced: false, promotionAndHold: false },
     cutoverRequired: false, disposableCutover: null,
     networkMode: null, inputsUnchanged: false, containerRemoved: false,
-    outcome: 'incomplete', stoppedAt: null,
+    outcome: 'incomplete', stoppedAt: null, expectedHistoryCount, expectedChainCount,
   };
   function read(relative) {
     if (typeof relative !== 'string' || !relative || path.isAbsolute(relative)
@@ -33,15 +54,15 @@ function createReceipt(root, image) {
     try { record.inputsUnchanged = verifyInputs(); } catch { record.inputsUnchanged = false; }
     record.inputs = Object.fromEntries([...inputs].sort(([a], [b]) => a.localeCompare(b)));
     let inventoryValid = false;
-    try { inventoryValid = verifyHistoryInventory(record.inventory); } catch { /* Fail closed. */ }
-    const applied = [...record.history, ...record.chain];
+    try { inventoryValid = inventoryVerifier(record.inventory); } catch { /* Fail closed. */ }
+    const productionDependencies = productionDependenciesRequired
+      ? record.productionChatDependencies : [];
+    const applied = [...record.history, ...record.chain, ...(productionDependencies || [])];
     const appliedValid = new Set(applied.map((item) => item.name)).size === applied.length
       && applied.every((item) => /^[0-9]{14}_[a-z0-9_]+\.sql$/.test(item.name)
         && inputs.get(`supabase/migrations/${item.name}`) === item.sha256);
-    const required = ['supabase/migrations/20260713034644_remote_production_baseline.sql',
-      'supabase/tests/fixtures/bmre_synthetic_dr2_normal_path.sql',
-      'supabase/tests/fixtures/relationship_acceptance_legacy.sql',
-      'supabase/tests/fixtures/chat_certification_legacy_m16.sql'];
+    const productionDependenciesValid = !productionDependenciesRequired
+      || (Array.isArray(productionDependencies) && productionDependencies.length > 0);
     const allowedJobs = new Set(['chat-attachment-retention', 'moderation-evidence-retention',
       'push-notification-event-dispatch', 'push-notification-event-retention']);
     const jobs = record.syntheticCronJobs;
@@ -69,8 +90,10 @@ function createReceipt(root, image) {
       && cutover.reopenState?.revision === '2'
       && Array.isArray(cutover.limitations) && cutover.limitations.length >= 3);
     record.outcome = record.containerRemoved && record.networkMode === 'none' && record.inputsUnchanged
-      && record.stoppedAt === null && record.history.length === 294 && record.chain.length === 24
-      && appliedValid && inventoryValid && jobsValid && cutoverValid && required.every((name) => inputs.has(name))
+      && record.stoppedAt === null && record.history.length === expectedHistoryCount
+      && record.chain.length === expectedChainCount
+      && appliedValid && productionDependenciesValid && inventoryValid && jobsValid && cutoverValid
+      && requiredInputs.every((name) => inputs.has(name))
       && record.assertions.normalAndFencedPrivacy && record.assertions.syntheticCronJobsFenced
       && record.assertions.promotionAndHold ? 'pass' : 'incomplete';
     const output = path.join(directory, 'receipt.json');
