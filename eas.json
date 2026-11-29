@@ -11,7 +11,7 @@
       "distribution": "internal",
       "environment": "preview",
       "ios": {
-        "image": "latest",
+        "image": "sdk-57",
         "cache": { "disabled": true }
       },
       "env": {
