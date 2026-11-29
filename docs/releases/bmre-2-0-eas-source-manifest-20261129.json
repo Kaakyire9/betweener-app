@@ -5,6 +5,7 @@
   "environment": "preview",
   "archiveContentBaselineCommit": "36c289ec569204cbdd63249315241264cc55c58d",
   "archiveContentBaselineGitTree": "f08daf3e00a0dc1f1b14b929acc940184aa285ad",
+  "buildSourceCommit": "ebff5c95a8408cad41f2d6bf1f51e3e3951868c1",
   "easCliVersion": "27.11.0",
   "nodeVersion": "24.18.0",
   "npmVersion": "12.0.2",
@@ -44,6 +45,26 @@
       "app.config.js": "d9ec00e83cb83df9789094b8f2fdf8a2bc160d5eddc277d3a4652f453dadb0bc",
       "index.js": "7fca197c22a07d7b56909a962bc4f7afe6898c7220e5c6aeb7e3a34402f3f5b9",
       ".easignore": "eacd7ab0a28f8409e23d343a2249dc71019b8a4eeaae8a1f4d89d3bc0c43fd7e"
+    }
+  },
+  "builds": {
+    "android": {
+      "id": "08e03fd6-ee4d-4895-b31f-38fe095b927a",
+      "status": "FINISHED",
+      "completedAt": "2026-11-29T16:01:41.654Z",
+      "fingerprint": "ad9d75d0e4fc1c66f4f672b79c384c93e8446e8d",
+      "appBuildVersion": "1",
+      "artifactType": "apk",
+      "artifactUrl": "https://expo.dev/artifacts/eas/FJrkrKEb0Hx6NCYB0n4wnV3s2bbtm3obqTeWjyh1uY4.apk"
+    },
+    "ios": {
+      "id": "a459fde0-b7c4-4b72-ad9c-531bb0d4b83d",
+      "status": "FINISHED",
+      "completedAt": "2026-11-29T15:34:11.615Z",
+      "fingerprint": "47467ed74f97e9fbf7ce3e96560d1759686a5869",
+      "appBuildVersion": "1",
+      "artifactType": "ipa",
+      "artifactUrl": "https://expo.dev/artifacts/eas/17LsAYWn32vb7C5W5BSxi1msDywDptqWPOUayucv8Yg.ipa"
     }
   },
   "qualification": {

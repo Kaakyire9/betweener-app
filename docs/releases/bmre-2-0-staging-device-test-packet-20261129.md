@@ -1,6 +1,6 @@
 # BMRE 2.0 staging device-test packet — 29 November 2026
 
-**Verdict after the hosted reopen: READY FOR AN EXACT DEVELOPMENT BUILD, NOT YET FOR DEVICE EXECUTION OR PRODUCTION.** The real drain, exact staging SQL application, forward ACL repair and revision-2 reopen completed on `xsgzxadwuxuziubglvps`. The owner subsequently authorized preparation and EAS development builds for Android and iOS. This packet does not authorize an OTA, production change, account deletion, moderation-retention activation, provider change or use of real user data. Device execution begins only after the exact build IDs and installed identities are recorded below.
+**Verdict after the hosted reopen and EAS build: READY FOR CONTROLLED INSTALLATION AND STAGING DEVICE TESTS, NOT YET A DEVICE PASS OR PRODUCTION RELEASE.** The real drain, exact staging SQL application, forward ACL repair and revision-2 reopen completed on `xsgzxadwuxuziubglvps`. The exact Android and iOS `development120` builds finished successfully from the frozen commit. This packet does not authorize an OTA, production change, account deletion, moderation-retention activation, provider change or use of real user data. Device execution begins only after each installed identity is recorded below.
 
 ## What is qualified locally
 
@@ -40,7 +40,9 @@ Compatible dependency updates were applied within the current Expo SDK 57 and pa
 
 EAS environment `preview` was read back without recording values. `EXPO_PUBLIC_SUPABASE_URL` resolved to the exact staging origin, the client key used the `sb_publishable_` class, and the Android/iOS Firebase file variables were present. No legacy service-role key or Stream client key was accepted as staging client configuration.
 
-The exact Android and iOS EAS input archives are pinned by [the source manifest](bmre-2-0-eas-source-manifest-20261129.json). Both archives contain 1,872 files and 109,963,694 bytes and have the same canonical tree SHA-256, `fe6fdd9ae28d19f68532cd4eea72f8695355ac26e58501316a2a1398607485c1`. The archive-content baseline is commit `36c289ec569204cbdd63249315241264cc55c58d`; the final EAS source commit is recorded after this manifest is committed and before submission.
+The exact Android and iOS EAS input archives are pinned by [the source manifest](bmre-2-0-eas-source-manifest-20261129.json). Both archives contain 1,872 files and 109,963,694 bytes and have the same canonical tree SHA-256, `fe6fdd9ae28d19f68532cd4eea72f8695355ac26e58501316a2a1398607485c1`. The archive-content baseline is commit `36c289ec569204cbdd63249315241264cc55c58d`; the submitted EAS source commit is `ebff5c95a8408cad41f2d6bf1f51e3e3951868c1`.
+
+EAS accepted both builds from exact source commit `ebff5c95a8408cad41f2d6bf1f51e3e3951868c1`. Android build `08e03fd6-ee4d-4895-b31f-38fe095b927a` finished at `2026-11-29 16:01:41.654 UTC` with fingerprint `ad9d75d0e4fc1c66f4f672b79c384c93e8446e8d`. iOS build `a459fde0-b7c4-4b72-ad9c-531bb0d4b83d` finished at `2026-11-29 15:34:11.615 UTC` with fingerprint `47467ed74f97e9fbf7ce3e96560d1759686a5869`. Both report app version `1.2.0`, native build version `1`, runtime `1.2.0`, SDK 57, internal distribution, profile `development120`, channel `development-120-no-connect-live` and app identifier `com.aduboffour.betweener.staging`. The Android Gradle build completed successfully; its emitted warnings were dependency/compiler deprecations and did not fail the build.
 
 Before submitting either EAS build, stop unless all of these still pass:
 
@@ -77,11 +79,11 @@ The following fields are mandatory and must be completed from the EAS readback a
 
 | Evidence | Android | iOS |
 |---|---|---|
-| EAS build ID | Pending submission | Pending submission |
-| EAS status/artifact | Pending | Pending |
-| Source commit | Pending manifest commit | Pending manifest commit |
+| EAS build ID | `08e03fd6-ee4d-4895-b31f-38fe095b927a` | `a459fde0-b7c4-4b72-ad9c-531bb0d4b83d` |
+| EAS status/artifact | [FINISHED / APK](https://expo.dev/artifacts/eas/FJrkrKEb0Hx6NCYB0n4wnV3s2bbtm3obqTeWjyh1uY4.apk) | [FINISHED / IPA](https://expo.dev/artifacts/eas/17LsAYWn32vb7C5W5BSxi1msDywDptqWPOUayucv8Yg.ipa) |
+| Source commit | `ebff5c95a8408cad41f2d6bf1f51e3e3951868c1` | `ebff5c95a8408cad41f2d6bf1f51e3e3951868c1` |
 | EAS archive manifest SHA-256 | `fe6fdd9ae28d19f68532cd4eea72f8695355ac26e58501316a2a1398607485c1` | `fe6fdd9ae28d19f68532cd4eea72f8695355ac26e58501316a2a1398607485c1` |
-| App/runtime version | `1.2.0` / `1.2.0` | `1.2.0` / `1.2.0` |
+| App/build/runtime version | `1.2.0` / `1` / `1.2.0` | `1.2.0` / `1` / `1.2.0` |
 | Build profile/channel | `development120` / `development-120-no-connect-live` | `development120` / `development-120-no-connect-live` |
 | Native app ID | `com.aduboffour.betweener.staging` | `com.aduboffour.betweener.staging` |
 | Builder image | EAS profile default for SDK 57 | `sdk-57` |
