@@ -115,7 +115,27 @@ const jwt = (secret, sub) => {
     const finalStatus = sql("select status from public.intent_requests where id='d0140000-0000-4000-8000-000000000004'").trim();
     assert.ok(['accepted', 'cancelled'].includes(finalStatus));
     assert.match(sql(asUser(12, "select public.rpc_is_relationship_mutually_verified('d0120000-0000-4000-8000-000000000011')")), finalStatus === 'accepted' ? /^t$/m : /^f$/m);
-    console.log(JSON.stringify({ separateConnectionConcurrencyCases: 6, failures: 0 }));
+    const legacySignalId = sql("select id from public.profile_signal_gestures where sender_profile_id='d0120000-0000-4000-8000-000000000013' and receiver_profile_id='d0120000-0000-4000-8000-000000000014'").trim();
+    assert.match(legacySignalId, /^[0-9a-f-]{36}$/);
+    const legacyPairLock = concurrentSql(`begin; select private.relationship_lock_pair(
+      'd0120000-0000-4000-8000-000000000013','d0120000-0000-4000-8000-000000000014');
+      select pg_sleep(3); commit;`);
+    for (let attempt = 0; ; attempt += 1) {
+      if (Number(sql("select count(*) from pg_locks where locktype='advisory' and granted").trim()) > 0) break;
+      if (attempt >= 40) throw new Error('legacy_pair_lock_not_observed');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const contendedLegacyUpdate = await Promise.allSettled([
+      concurrentSql(asUser(14, `update public.profile_signal_gestures set status='responded',responded_at=clock_timestamp() where id='${legacySignalId}'`)),
+      legacyPairLock,
+    ]);
+    assert.equal(contendedLegacyUpdate[0].status, 'rejected');
+    assert.match(contendedLegacyUpdate[0].reason.message, /relationship_retry/);
+    assert.equal(contendedLegacyUpdate[1].status, 'fulfilled');
+    await concurrentSql(asUser(14, `update public.profile_signal_gestures set status='responded',responded_at=clock_timestamp() where id='${legacySignalId}'`));
+    assert.match(sql(asUser(14, "select public.rpc_is_relationship_mutually_verified('d0120000-0000-4000-8000-000000000013')")), /^t$/m);
+    console.log(JSON.stringify({ separateConnectionConcurrencyCases: 7, failures: 0,
+      legacySignalContention: 'failed_closed_then_retry_passed' }));
 
     // Reuse the installed local PostgREST image/network, with a random test-only
     // JWT key and the disposable DB. Never retarget the app's REST container.

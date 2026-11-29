@@ -495,6 +495,64 @@ end;
 $$;
 revoke all on function public.rpc_accept_profile_signal(uuid) from public,anon;
 grant execute on function public.rpc_accept_profile_signal(uuid) to authenticated;
+
+-- Store builds 1.1.1 accepted a Signal by updating the receiver-owned state
+-- before attempting a direct matches write. Preserve only that exact,
+-- authenticated transition. New signals already carry an independently
+-- captured sender decision; historical rows without it remain untrusted.
+--
+-- A direct UPDATE has already selected/locked the signal row. Never wait for
+-- the pair lock here because authoritative RPCs take the pair lock first and
+-- then the row lock. Failing with 40001 lets a caller retry without creating a
+-- row/pair lock cycle.
+create function private.relationship_capture_legacy_signal_response()
+returns trigger language plpgsql security definer set search_path=pg_catalog as $$
+declare v_match uuid; v_pair_locked boolean;
+begin
+  if old.status not in ('sent','seen') or new.status <> 'responded' then
+    return new;
+  end if;
+  if auth.uid() is null or auth.uid() is distinct from new.receiver_user_id
+    or auth.uid() is distinct from (select user_id from public.profiles where id=new.receiver_profile_id)
+    or new.sender_user_id is distinct from (select user_id from public.profiles where id=new.sender_profile_id) then
+    raise exception 'signal_accept_forbidden' using errcode='42501';
+  end if;
+  -- The current RPC creates the proof before updating the signal. Its update
+  -- reaches this trigger as an idempotent no-op.
+  if exists(select 1 from private.relationship_acceptance_proofs p
+    where p.source_type='signal' and p.source_key=new.id::text and p.revoked_at is null
+      and private.relationship_has_proof(p.match_id,new.sender_profile_id,new.receiver_profile_id)) then
+    return new;
+  end if;
+  select pg_try_advisory_xact_lock(hashtextextended(
+    least(new.sender_profile_id::text,new.receiver_profile_id::text)||'|'||
+    greatest(new.sender_profile_id::text,new.receiver_profile_id::text),0)) into v_pair_locked;
+  if not v_pair_locked then
+    raise exception 'relationship_retry' using errcode='40001';
+  end if;
+  if not private.relationship_pair_available(new.sender_profile_id,new.receiver_profile_id) then
+    raise exception 'relationship_unavailable' using errcode='42501';
+  end if;
+  if not exists(select 1 from private.relationship_consent_decisions d
+    where d.source_type='signal' and d.source_key=new.id::text
+      and d.actor_profile_id=new.sender_profile_id and d.peer_profile_id=new.receiver_profile_id
+      and d.actor_user_id=new.sender_user_id and d.revoked_at is null) then
+    raise exception 'relationship_reconfirmation_required' using errcode='42501';
+  end if;
+  perform private.relationship_record_decision(new.receiver_profile_id,new.sender_profile_id,'signal',new.id::text);
+  v_match:=private.relationship_finish_acceptance(new.sender_profile_id,new.receiver_profile_id,'signal',new.id::text);
+  if v_match is null then
+    raise exception 'relationship_mutual_consent_required' using errcode='42501';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.relationship_capture_legacy_signal_response()
+  from public,anon,authenticated,service_role;
+create trigger relationship_capture_legacy_signal_response
+before update of status on public.profile_signal_gestures
+for each row when (old.status is distinct from new.status)
+execute function private.relationship_capture_legacy_signal_response();
 -- Keep seen/dismissed UX; immutable identity guards still apply to direct updates.
 
 -- Private Spark already authenticates each response and its table has no client

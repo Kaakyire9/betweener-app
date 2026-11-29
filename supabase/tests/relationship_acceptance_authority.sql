@@ -171,6 +171,35 @@ select ok(public.rpc_is_relationship_mutually_verified('e0120000-0000-4000-8000-
  'signal sender and recipient establish verified mutual acceptance');
 select lives_ok(format('select public.rpc_accept_profile_signal(%L)',:'signal_id'),
  'duplicate signal acceptance is idempotent');
+
+-- Exact 1.1.1 compatibility sequence: a sender-owned Signal is followed by a
+-- receiver-owned direct state transition. The transition must create the same
+-- proof as the current RPC so the legacy follow-up match lookup is read-only.
+select set_config('request.jwt.claim.sub','e0110000-0000-4000-8000-000000000011',true);
+select lives_ok($$select public.rpc_send_signal('e0120000-0000-4000-8000-000000000012','feels_intentional')$$,
+ 'legacy compatibility source is created through the authenticated sender RPC');
+select id as legacy_signal_id from public.profile_signal_gestures
+ where sender_profile_id='e0120000-0000-4000-8000-000000000011'
+   and receiver_profile_id='e0120000-0000-4000-8000-000000000012' \gset
+select set_config('request.jwt.claim.sub','e0110000-0000-4000-8000-000000000012',true);
+select lives_ok(format('update public.profile_signal_gestures set status=''responded'',responded_at=clock_timestamp() where id=%L',
+ :'legacy_signal_id'), 'legacy receiver state transition succeeds without a matches grant');
+select ok(public.rpc_is_relationship_mutually_verified('e0120000-0000-4000-8000-000000000011'),
+ 'legacy Signal acceptance produces verified two-party evidence');
+set local role postgres;
+select is((select count(*) from private.relationship_consent_decisions where source_type='signal'
+ and source_key=:'legacy_signal_id'),2::bigint,'legacy Signal transition records exactly two participant decisions');
+select is((select count(*) from private.relationship_acceptance_proofs where source_type='signal'
+ and source_key=:'legacy_signal_id'),1::bigint,'legacy Signal transition records one acceptance proof');
+select is((select count(*) from public.matches where status='ACCEPTED' and
+ ((user1_id='e0120000-0000-4000-8000-000000000011' and user2_id='e0120000-0000-4000-8000-000000000012') or
+  (user1_id='e0120000-0000-4000-8000-000000000012' and user2_id='e0120000-0000-4000-8000-000000000011'))),
+ 1::bigint,'legacy follow-up lookup finds one accepted match and needs no write');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','e0110000-0000-4000-8000-000000000018',true);
+select throws_ok($$update public.profile_signal_gestures set status='responded',responded_at=clock_timestamp()
+ where id='e0150000-0000-4000-8000-000000000002'$$,
+ '42501','relationship_reconfirmation_required','historical mutable signal is not certified by the compatibility trigger');
 select set_config('request.jwt.claim.sub','e0110000-0000-4000-8000-000000000018',true);
 select throws_ok($$select public.rpc_accept_profile_signal('e0150000-0000-4000-8000-000000000002')$$,
  '42501','relationship_reconfirmation_required','historical mutable signal identity is not silently certified');
