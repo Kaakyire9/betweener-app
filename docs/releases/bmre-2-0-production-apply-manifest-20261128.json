@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "name": "BMRE 2.0 Chat-only production qualification manifest",
+  "targetProjectRef": "jbyblhithbqwojhwlenv",
+  "forbiddenStagingProjectRef": "xsgzxadwuxuziubglvps",
+  "environment": "production",
+  "status": "blocked_qualification_only",
+  "hostedExecutionAuthorized": false,
+  "edgeDeploymentAuthorized": false,
+  "productionChangesAuthorized": false,
+  "supabaseDbPushAllowed": false,
+  "executionMode": "explicit_forward_only_units_after_specific_authorization",
+  "remoteBaseline": {
+    "ledgerRows": 201,
+    "latestVersion": "20261128192959",
+    "mappedHistoryRows": 193,
+    "appliedContainmentVersions": [
+      "20261128162008",
+      "20261128164659",
+      "20261128181533",
+      "20261128182549",
+      "20261128185038",
+      "20261128191409",
+      "20261128192959"
+    ],
+    "readAtUtc": "2026-11-28T19:47:57.515563Z"
+  },
+  "alreadySatisfiedByContainment": [
+    {
+      "path": "supabase/migrations/20261126080022_chat_summary_writer_execution.sql",
+      "reason": "Production migration 20261128181533 supplies the same client-role revocation with stronger definition and ACL guards."
+    }
+  ],
+  "dependencies": [
+    {"order":1,"id":"20260915125000","path":"supabase/migrations/20260915125000_moderation_evidence_retention_worker.sql","sha256":"f50c91298eea527eeec0a5c06f3b677c1d734eb7b48c7947185c7fafd601f782","bytes":9049},
+    {"order":2,"id":"20260915133000","path":"supabase/migrations/20260915133000_child_safety_evidence_hold.sql","sha256":"1ac8d056a4179b6a758b3470d1703d2ec15cac06ea13d1bf2f571a7c3695fc20","bytes":10347},
+    {"order":3,"id":"20260915134000","path":"supabase/migrations/20260915134000_child_safety_retention_exclusion.sql","sha256":"bf9f6366cf81f83f29a39a933ef124ef8a990cdc4a8c47ea72bc81d1486ba66b","bytes":3988},
+    {"order":4,"id":"20261128150528","path":"supabase/migrations/20261128150528_chat_staging_storage_boundary_production.sql","sha256":"80a299bf1574210038982f2462d18203a0d26660371c384c87c1411fb6f3f2df","bytes":1754},
+    {"order":5,"id":"20260921120000","path":"supabase/migrations/20260921120000_chat_image_moderation_receipts.sql","sha256":"6653528975348bc88568d44ec6d73dd8c73a37228a4be5df02e030522e449119","bytes":2628},
+    {"order":6,"id":"20260921121000","path":"supabase/migrations/20260921121000_content_safety_weighted_enforcement.sql","sha256":"b193da705f36d6320c23d6a7e9bdfaf61e2f0a35c5db0e984b77b273cf6395e6","bytes":9219},
+    {"order":7,"id":"20260921123000","path":"supabase/migrations/20260921123000_chat_media_publication_provenance.sql","sha256":"26206e733f87b5170f783b73530a322c3c121fa02b1c7c7b75254cbff8407d36","bytes":11725},
+    {"order":8,"id":"20260923220000","path":"supabase/migrations/20260923220000_chat_expression_media_presentation.sql","sha256":"39258a8907c5af9813aa01192b51974f56eb04d2109e7799e803f0724ee33374","bytes":2767},
+    {"order":9,"id":"20260924100000","path":"supabase/migrations/20260924100000_chat_expression_semantic_previews.sql","sha256":"adbec80322e2cd66f12ff111ce7f1e8d0885460f28dd2f4463d951fdffd855a6","bytes":11790},
+    {"order":10,"id":"20260924230000","path":"supabase/migrations/20260924230000_giphy_provider_reference_messages.sql","sha256":"07c6aa8b96e56861be6664df4450e973b722aacd221d987d9d84c202a67f970a","bytes":7885},
+    {"order":11,"id":"20260925090000","path":"supabase/migrations/20260925090000_provider_expression_fast_path.sql","sha256":"fac4eaeeebabef00164fe72db5d96108577529acf8862a44486fa5745903bc9b","bytes":4612},
+    {"order":12,"id":"20260926110000","path":"supabase/migrations/20260926110000_user_scoped_chat_broadcast.sql","sha256":"0aa5d8bfde82a7e2f74016700aaf547c3c5e66708d6c5845c9e308088cea0cf2","bytes":2193},
+    {"order":13,"id":"20261028064220","path":"supabase/migrations/20261028064220_relationship_acceptance_authority.sql","sha256":"84b2dae3246a7ddaa0946987e504123a8094680a2522100be46581eabaa395cc","bytes":48349}
+  ],
+  "migrations": [
+    {"order":1,"id":"20261119120000","path":"supabase/migrations/20261119120000_chat_conversation_authority.sql","sha256":"cf60791b2b0c9a398d20aa27bf380e0a94922a40eee70b64977534ddf6215612","bytes":9387},
+    {"order":2,"id":"20261119121000","path":"supabase/migrations/20261119121000_chat_attachment_authority.sql","sha256":"0444793dc1a6594eab79217db062f1789bbb2df1d55023be7aac6275824aad69","bytes":14712},
+    {"order":3,"id":"20261119122000","path":"supabase/migrations/20261119122000_chat_relationship_authority.sql","sha256":"e237cfec4892da20be961c09f2e05f8e8373bb6e45477dce0213c25a43e90b42","bytes":9464},
+    {"order":4,"id":"20261119123000","path":"supabase/migrations/20261119123000_chat_message_write_authority.sql","sha256":"6683bd14a72f2eb74137294a3e023bf8c6ce177593bbce040412a2e2f62712fa","bytes":4133},
+    {"order":5,"id":"20261119124000","path":"supabase/migrations/20261119124000_chat_canonical_receipts.sql","sha256":"6c3fa2abb77ae57474a1f4607879569ffeba45239d3ae9fead3421f9f66b7adb","bytes":15059},
+    {"order":6,"id":"20261119125000","path":"supabase/migrations/20261119125000_chat_media_publication_recovery.sql","sha256":"51c8adb3b78dfd503f11610651a81c4320dbfacb406799578a6940d0e7b676c3","bytes":17308},
+    {"order":7,"id":"20261119126000","path":"supabase/migrations/20261119126000_chat_mutation_feed.sql","sha256":"db34eab8c0badde4ead7f7d8cb81bccc602ba5f01a9b45a6728a6dd60f791392","bytes":12854},
+    {"order":8,"id":"20261119130000","path":"supabase/migrations/20261119130000_chat_media_terminal_outcome_authority.sql","sha256":"b359a3f4828312dae4ac9234340467cec74a1779d2bcd5df383896d7d9b37186","bytes":4570},
+    {"order":9,"id":"20261119131000","path":"supabase/migrations/20261119131000_chat_terminal_decision_retention.sql","sha256":"eecc0ae9a0cc7fe533eae23f9d844539260d59ba343dabf7e1a5281a84614d95","bytes":16321},
+    {"order":10,"id":"20261120215258","path":"supabase/migrations/20261120215258_chat_recovery_generation.sql","sha256":"5e152841b007ef031f3e6fc2692b3980c6b561834441f55230602bbd38ff9f7e","bytes":21386},
+    {"order":11,"id":"20261120232814","path":"supabase/migrations/20261120232814_chat_authorized_recovery_contract.sql","sha256":"c29e355bf6fc114f827a1ecc6ee417c4cce801de6f2c07c6b2b221c545f1bedf","bytes":16733},
+    {"order":12,"id":"20261120235124","path":"supabase/migrations/20261120235124_chat_recovery_mobile_live.sql","sha256":"fdc7fdf468bddc3c4fd7dbc3a89992068a7047f1acea073094c3d985c5b90a89","bytes":7858},
+    {"order":13,"id":"20261121090000","path":"supabase/migrations/20261121090000_chat_dr1_recovered_projection.sql","sha256":"cdc3f3525b8bbf691bbf1f19d9a94ada7744a2e0cd140e021a647a2749897760","bytes":20833},
+    {"order":14,"id":"20261121091000","path":"supabase/migrations/20261121091000_chat_dr1_recovered_media_authority.sql","sha256":"fc06574da9be64d48200fec33637ab09a4113aaed316f8346f0feb53a3acbeeb","bytes":3830},
+    {"order":15,"id":"20261121100000","path":"supabase/migrations/20261121100000_chat_dr2_controlled_activation.sql","sha256":"be4771125d4684ff1c8474658f287ae9ade3578f7494f30eda8c386a606fecb8","bytes":31989},
+    {"order":16,"id":"20261121101000","path":"supabase/migrations/20261121101000_chat_dr2_permit_renewal.sql","sha256":"277ef0afe12239092535d6a12788be2563b0b4ed9898c934e76ede59b3d49e16","bytes":4405},
+    {"order":17,"id":"20261121102000","path":"supabase/migrations/20261121102000_chat_dr2_transport_enforcement.sql","sha256":"fa3fe4f02ee27a9c76f921bec8986bd0ece08a47425577f39593669d279643cc","bytes":24509},
+    {"order":18,"id":"20261121103000","path":"supabase/migrations/20261121103000_chat_dr2a_privileged_containment.sql","sha256":"9faea7d73961912f30b7106627f84d453d3e25870bfbea5c062c85b82a03805b","bytes":21957},
+    {"order":19,"id":"20261125234928","path":"supabase/migrations/20261125234928_chat_read_preference_revision.sql","sha256":"ebd1324acdbc946b68451879a25760365aeaf436af2c708730d9d4caa1bb6caa","bytes":28661},
+    {"order":20,"id":"20261126072200","path":"supabase/migrations/20261126072200_chat_private_unread_revision.sql","sha256":"60387835e2f61d8aed706fa48a9d0e456e5f57971c8b4cb56ceedcd958ae6963","bytes":7624},
+    {"order":21,"id":"20261126084908","path":"supabase/migrations/20261126084908_chat_legacy_read_privacy_containment.sql","sha256":"de21ad23c248a8f84d45d93e8aba96470e12fbe2f1dd390d48f5147c05c9d73c","bytes":16204},
+    {"order":22,"id":"20261126094724","path":"supabase/migrations/20261126094724_chat_legacy_summary_private_unread.sql","sha256":"c2d874e2e161166404c23c83e0b623dbe769f68e480f232eba79985e5140eac0","bytes":2631},
+    {"order":23,"id":"20261126095449","path":"supabase/migrations/20261126095449_chat_legacy_canonical_delivery_bridge.sql","sha256":"7ec6d49a758b71f6c7608e4613d0ca12906760fceef02f55556e047e49385413","bytes":1038},
+    {"order":24,"id":"20261129114706","path":"supabase/migrations/20261129114706_chat_receipt_inner_acl_grantor_containment.sql","sha256":"b8f649fde6f0bd6199a4f08bc1cca044f640cecc5af934a529072cae44cd3881","bytes":3081}
+  ],
+  "edgeConfig": {
+    "path": "supabase/config.toml",
+    "sha256": "56940082519d52e9b11e2edfa040f657eb9c1cc5fa96d5d8d74fe49999463213"
+  },
+  "edgeRoutes": [
+    {"order":1,"route":"private-message-guard-send","sourceGraphSha256":"e825fc67f96a611ab4f13344de59dffd11f73e7d01862a9814b777166f5c9d9a","verifyJwt":true},
+    {"order":2,"route":"chat-attachment-finalize","sourceGraphSha256":"1b6891ae47300f4e6bbde0c27040ab8e60a7d1502188055012ae00e8ad9107d7","verifyJwt":true},
+    {"order":3,"route":"chat-attachment-consume","sourceGraphSha256":"3846ae106e81c8bdbeda108399742bae30aaab31851912e4bc5c4efab09039e6","verifyJwt":true},
+    {"order":4,"route":"push-notifications","sourceGraphSha256":"1862ebc892b2ee2d37ce4b24c551cbf57c8b6ae87b3a8c99fda85953c4514d00","verifyJwt":false},
+    {"order":5,"route":"chat-attachment-retention","sourceGraphSha256":"accb20ed8b83f856c3c36f30a3656ac228f9ad814085c61f6135cfbfc99c9b2d","verifyJwt":false},
+    {"order":6,"route":"mark_viewonce_viewed","sourceGraphSha256":"a76813aa61622637cc3b781cba1b55228636784aee9eaa532af8698b14c3d1fa","verifyJwt":true},
+    {"order":7,"route":"get_signed_viewonce_url","sourceGraphSha256":"778d82dfa613144ba38cea6155b25a0a7d25c0d265f453a80e2718547ec278ba","verifyJwt":true},
+    {"order":8,"route":"moderation-evidence-retention","sourceGraphSha256":"a9688126d40caafbb90bd193a6b2ed1ead7bfd4999bfbae452677ee124e68f3b","verifyJwt":false},
+    {"order":9,"route":"content-moderation-evidence","sourceGraphSha256":"6cbae3369dd0391be2d95afff84df80aad3720d579fbf308c382647be8cd361a","verifyJwt":true}
+  ],
+  "excludedScope": [
+    "staging users, data, secrets, credentials, drill bucket and maintenance state",
+    "experimental account deletion and cleanup scheduling",
+    "Connect, Live, Circle and profile feature changes",
+    "broad database push or unrelated Edge deployment"
+  ],
+  "blockingPreconditions": [
+    "A fresh production ledger and catalog readback exactly matches the manifest baseline.",
+    "Every dependency is reviewed as required for Chat rather than inherited from staging convenience.",
+    "Existing production clients and the exact candidate pass supported mixed-version text, receipt, private-unread, retry and media tests.",
+    "Sender-side encrypted view-once passes exact candidate, legacy compatibility and moderation tests.",
+    "An interrupted forward rollout and recovery sequence passes without weakening containment.",
+    "Storage-affecting units have operation-appropriate recovery evidence; database PITR alone is insufficient for object bytes.",
+    "Provider-built Edge artifacts and JWT modes are read back and match the reviewed source graphs.",
+    "A separate, specific production authorization names the exact units to apply.",
+    "The exact installed 1.1.1 binaries and OTA state pass the source-matched legacy Signal transition bridge and Intent acceptance sequence on two devices before relationship authority revokes authenticated matches writes."
+  ]
+}

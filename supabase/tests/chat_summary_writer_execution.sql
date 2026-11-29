@@ -8,7 +8,10 @@ begin
   foreach signature in array array[
     'public.upsert_chat_conversation_summary_from_message(uuid,uuid,uuid,integer)',
     'public.refresh_chat_conversation_summary(uuid,uuid)',
-    'public.refresh_chat_conversation_summary_unchecked(uuid,uuid)'
+    'public.refresh_chat_conversation_summary_unchecked(uuid,uuid)',
+    'public.trg_refresh_chat_conversation_summary_from_messages()',
+    'public.trg_refresh_chat_conversation_summary_from_hides()',
+    'public.trg_refresh_chat_conversation_summary_from_reactions()'
   ] loop
     if has_function_privilege('anon', signature, 'EXECUTE')
       or has_function_privilege('authenticated', signature, 'EXECUTE') then
