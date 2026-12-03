@@ -136,6 +136,12 @@
       ],
       "expo-font",
       "expo-video",
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
       "@giphy/react-native-sdk",
       [
         "@sentry/react-native/expo",

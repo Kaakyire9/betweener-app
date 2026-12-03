@@ -67,9 +67,15 @@ test('expired signed requests fail outside the short replay window', async () =>
   assert.deepEqual(result, { ok: false, reason: 'stale_request' });
 });
 
-test('malformed and oversized bodies fail strict event-ID-only validation', async () => {
+test('malformed and oversized bodies fail strict delivery-or-receipt validation', async () => {
   assert.equal(parsePushWebhookBody('{"event_id":"not-a-uuid"}'), null);
   assert.equal(parsePushWebhookBody(`${rawBody.slice(0, -1)},"title":"injected"}`), null);
+  assert.deepEqual(parsePushWebhookBody(`${rawBody.slice(0, -1)},"operation":"receipt"}`), {
+    event_id: 'b2421cbb-4d61-4618-878a-6011c237e21e',
+    operation: 'receipt',
+  });
+  assert.equal(parsePushWebhookBody(`${rawBody.slice(0, -1)},"operation":"send"}`), null);
+  assert.equal(parsePushWebhookBody(`${rawBody.slice(0, -1)},"operation":"receipt","extra":true}`), null);
   assert.equal(parsePushWebhookBody('[]'), null);
   const oversized = JSON.stringify({ event_id: 'b2421cbb-4d61-4618-878a-6011c237e21e', padding: 'x'.repeat(200) });
   assert.ok(Buffer.byteLength(oversized) > PUSH_WEBHOOK_MAX_BODY_BYTES);

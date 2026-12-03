@@ -8,6 +8,7 @@ export type PushWebhookKey = {
 
 export type PushWebhookRequest = {
   event_id: string
+  operation?: 'receipt'
 }
 
 export type PushWebhookVerificationFailure =
@@ -127,7 +128,15 @@ export const parsePushWebhookBody = (rawBody: string): PushWebhookRequest | null
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const record = value as Record<string, unknown>
-  if (Object.keys(record).length !== 1 || typeof record.event_id !== 'string') return null
+  const keys = Object.keys(record).sort()
+  const isDelivery = keys.length === 1 && keys[0] === 'event_id'
+  const isReceipt = keys.length === 2
+    && keys[0] === 'event_id'
+    && keys[1] === 'operation'
+    && record.operation === 'receipt'
+  if ((!isDelivery && !isReceipt) || typeof record.event_id !== 'string') return null
   if (!UUID_PATTERN.test(record.event_id)) return null
-  return { event_id: record.event_id }
+  return isReceipt
+    ? { event_id: record.event_id, operation: 'receipt' }
+    : { event_id: record.event_id }
 }

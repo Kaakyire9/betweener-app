@@ -94,6 +94,14 @@ const STAGING_SUPABASE_URL = 'https://xsgzxadwuxuziubglvps.supabase.co'
 const STAGING_APPLICATION_ID = 'com.aduboffour.betweener.staging'
 const STAGING_EXPO_PROJECT_ID = '7f38a835-2da7-419b-a20b-e1a12e021547'
 const STAGING_PILOT_TIMEOUT_MS = 10_000
+const STAGING_PILOT_TICKET_PATTERN = /^[A-Za-z0-9_-]{8,128}$/
+const STAGING_PILOT_RECEIPT_ERRORS = new Set([
+  'DeviceNotRegistered',
+  'InvalidCredentials',
+  'MessageRateExceeded',
+  'MessageTooBig',
+  'MismatchSenderId',
+])
 
 const getPushDeliveryMode = () =>
   (Deno.env.get('PUSH_DELIVERY_MODE') || '').trim().toLowerCase()
@@ -155,6 +163,16 @@ const countAcceptedExpoTickets = (result: unknown): number => {
   const data = (result as any)?.data
   if (Array.isArray(data)) return data.filter((ticket) => ticket?.status === 'ok').length
   return data && typeof data === 'object' && data.status === 'ok' ? 1 : 0
+}
+
+const getAcceptedExpoTicketIds = (result: unknown): string[] => {
+  const data = (result as any)?.data
+  const tickets = Array.isArray(data) ? data : data ? [data] : []
+  return tickets
+    .filter((ticket) => ticket?.status === 'ok'
+      && typeof ticket.id === 'string'
+      && STAGING_PILOT_TICKET_PATTERN.test(ticket.id))
+    .map((ticket) => ticket.id)
 }
 
 const getCompatibilityAwareDeliveryOutcome = (
@@ -277,6 +295,20 @@ const postExpoMessages = (
   }),
 })
 
+const postExpoReceipts = (
+  ticketIds: string[],
+  pilotAccessToken: string,
+) => fetch('https://exp.host/--/api/v2/push/getReceipts', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${pilotAccessToken}`,
+  },
+  body: JSON.stringify({ ids: ticketIds }),
+  redirect: 'error',
+  signal: AbortSignal.timeout(STAGING_PILOT_TIMEOUT_MS),
+})
+
 const sendStagingPilotEvent = async (
   service: ReturnType<typeof createClient>,
   eventId: string,
@@ -305,17 +337,80 @@ const sendStagingPilotEvent = async (
       title: 'Betweener Staging',
       body: 'Notification delivery test',
       ttl: 60,
+      priority: 'high',
     }], accessToken)
     if (!response.ok) return response.status >= 500 ? 'indeterminate' : 'rejected'
     const { data: tickets } = await response.json()
     if (!Array.isArray(tickets) || tickets.length !== 1) return 'indeterminate'
     const [ticket] = tickets
     if (ticket?.status === 'error') return 'rejected'
-    return ticket?.status === 'ok' && typeof ticket.id === 'string' && ticket.id.length > 0
-      ? 'accepted'
-      : 'indeterminate'
+    if (ticket?.status !== 'ok'
+      || typeof ticket.id !== 'string'
+      || !STAGING_PILOT_TICKET_PATTERN.test(ticket.id)) return 'indeterminate'
+    const { data: recorded, error: recordError } = await service.rpc(
+      'rpc_service_record_chat_staging_push_ticket_v1',
+      { p_event_id: eventId, p_ticket_id: ticket.id },
+    )
+    return !recordError && recorded === true ? 'accepted' : 'indeterminate'
   } catch {
     return 'indeterminate'
+  }
+}
+
+type StagingPilotReceiptOutcome = {
+  status: 'suppressed' | 'pending' | 'provider_accepted' | 'rejected' | 'indeterminate'
+  errorCode?: string
+}
+
+const inspectStagingPilotReceipt = async (
+  service: ReturnType<typeof createClient>,
+  eventId: string,
+  accessToken: string,
+): Promise<StagingPilotReceiptOutcome> => {
+  try {
+    const { data: ticketId, error: ticketError } = await service.rpc(
+      'rpc_service_get_chat_staging_push_ticket_v1',
+      { p_event_id: eventId },
+    )
+    if (ticketError) return { status: 'indeterminate' }
+    if (typeof ticketId !== 'string' || !STAGING_PILOT_TICKET_PATTERN.test(ticketId)) {
+      return { status: 'suppressed' }
+    }
+
+    const response = await postExpoReceipts([ticketId], accessToken)
+    if (!response.ok) return { status: 'indeterminate' }
+    const result = await response.json()
+    const receipt = result?.data?.[ticketId]
+    let outcome: StagingPilotReceiptOutcome
+    if (!receipt) {
+      outcome = { status: 'pending' }
+    } else if (receipt.status === 'ok') {
+      outcome = { status: 'provider_accepted' }
+    } else if (receipt.status === 'error') {
+      const rawError = typeof receipt?.details?.error === 'string'
+        ? receipt.details.error
+        : 'UnknownProviderError'
+      outcome = {
+        status: 'rejected',
+        errorCode: STAGING_PILOT_RECEIPT_ERRORS.has(rawError)
+          ? rawError
+          : 'UnknownProviderError',
+      }
+    } else {
+      outcome = { status: 'indeterminate' }
+    }
+
+    const { data: recorded, error: recordError } = await service.rpc(
+      'rpc_service_record_chat_staging_push_receipt_v1',
+      {
+        p_event_id: eventId,
+        p_status: outcome.status,
+        p_error_code: outcome.errorCode || null,
+      },
+    )
+    return !recordError && recorded === true ? outcome : { status: 'indeterminate' }
+  } catch {
+    return { status: 'indeterminate' }
   }
 }
 
@@ -324,13 +419,15 @@ const sendExpoBatches = async (
   eventId: string,
   candidates: ExpoMessageCandidate[],
   beforeTransport?: (messages: Record<string, unknown>[]) => Promise<void>,
-): Promise<{ acceptedTickets: number; reservedTokens: number }> => {
+  accessToken?: string,
+): Promise<{ acceptedTicketIds: string[]; acceptedTickets: number; reservedTokens: number }> => {
   const batches: ExpoMessageCandidate[][] = []
   for (let index = 0; index < candidates.length; index += EXPO_BATCH_SIZE) {
     batches.push(candidates.slice(index, index + EXPO_BATCH_SIZE))
   }
 
   let acceptedTickets = 0
+  const acceptedTicketIds: string[] = []
   let reservedTokens = 0
   for (let index = 0; index < batches.length; index += EXPO_BATCH_CONCURRENCY) {
     const results = await Promise.all(
@@ -349,22 +446,26 @@ const sendExpoBatches = async (
         const messages = batch
           .filter((candidate) => reservedIds.has(candidate.tokenId))
           .map((candidate) => candidate.message)
+        if (messages.length === 0) {
+          return { acceptedTicketIds: [], acceptedTickets: 0, reservedTokens: 0 }
+        }
         if (beforeTransport) await beforeTransport(messages)
-        if (messages.length === 0) return { acceptedTickets: 0, reservedTokens: 0 }
 
-        const response = await postExpoMessages(messages)
+        const response = await postExpoMessages(messages, accessToken)
         if (!response.ok) throw new Error(`expo_http_${response.status}`)
         const result = await response.json()
         return {
+          acceptedTicketIds: getAcceptedExpoTicketIds(result),
           acceptedTickets: countAcceptedExpoTickets(result),
           reservedTokens: messages.length,
         }
       }),
     )
+    acceptedTicketIds.push(...results.flatMap((result) => result.acceptedTicketIds))
     acceptedTickets += results.reduce((total, result) => total + result.acceptedTickets, 0)
     reservedTokens += results.reduce((total, result) => total + result.reservedTokens, 0)
   }
-  return { acceptedTickets, reservedTokens }
+  return { acceptedTicketIds, acceptedTickets, reservedTokens }
 }
 
 const sendLiveNotificationCampaign = async (
@@ -544,7 +645,15 @@ serve(async (request) => {
   const isStagingEnvironment = (Deno.env.get('PUSH_APP_ENVIRONMENT') || '')
     .trim().toLowerCase() === 'staging'
   const isStagingPilot = pushDeliveryMode === 'staging_pilot'
-  if (!isStagingPilot && (pushDeliveryMode !== 'enabled' || isStagingProject || isStagingEnvironment)) {
+  const isStagingReceiptInspection = pushDeliveryMode === 'staging_pilot_receipt'
+  const isStagingChatPilot = pushDeliveryMode === 'staging_chat_pilot'
+  const isStagingEnabled = pushDeliveryMode === 'staging_enabled'
+  const isStagingPilotOperation = isStagingPilot
+    || isStagingReceiptInspection
+    || isStagingChatPilot
+  const isStagingDeliveryOperation = isStagingPilotOperation || isStagingEnabled
+  if (!isStagingDeliveryOperation
+    && (pushDeliveryMode !== 'enabled' || isStagingProject || isStagingEnvironment)) {
     console.error('push-notifications delivery unavailable', {
       event: 'push_delivery_disabled',
     })
@@ -552,12 +661,14 @@ serve(async (request) => {
   }
 
   const pushEnvironment = loadPushEnvironmentConfig()
-  const pilotAccessToken = isStagingPilot ? (Deno.env.get('STAGING_EXPO_PUSH_ACCESS_TOKEN') || '').trim() : ''
-  if (!pushEnvironment || (isStagingPilot && (
+  const stagingAccessToken = isStagingDeliveryOperation
+    ? (Deno.env.get('STAGING_EXPO_PUSH_ACCESS_TOKEN') || '').trim()
+    : ''
+  if (!pushEnvironment || (isStagingDeliveryOperation && (
     !isStagingProject || !isStagingEnvironment
     || pushEnvironment.applicationId !== STAGING_APPLICATION_ID
     || pushEnvironment.expoProjectId !== STAGING_EXPO_PROJECT_ID
-    || !pilotAccessToken
+    || !stagingAccessToken
   ))) {
     console.error('push-notifications environment configuration unavailable', {
       event: 'push_environment_configuration_unavailable',
@@ -626,14 +737,57 @@ serve(async (request) => {
   }
 
   const service = createClient(supabaseUrl, supabaseServiceKey)
+  if (isStagingReceiptInspection) {
+    if (payload.operation !== 'receipt') {
+      return jsonResponse(400, { error: 'Malformed request' })
+    }
+    const outcome = await inspectStagingPilotReceipt(
+      service,
+      payload.event_id,
+      stagingAccessToken,
+    )
+    console.info('push-notifications staging pilot receipt', {
+      event: 'staging_push_pilot_receipt_outcome',
+      event_id: payload.event_id,
+      status: outcome.status,
+      error_code: outcome.errorCode || null,
+    })
+    return jsonResponse(200, outcome)
+  }
   if (isStagingPilot) {
-    const status = await sendStagingPilotEvent(service, payload.event_id, pilotAccessToken)
+    if (payload.operation) {
+      return jsonResponse(400, { error: 'Malformed request' })
+    }
+    const status = await sendStagingPilotEvent(service, payload.event_id, stagingAccessToken)
     console.info('push-notifications staging pilot', {
       event: 'staging_push_pilot_outcome',
       event_id: payload.event_id,
       status,
     })
     return jsonResponse(200, { status })
+  }
+
+  if (payload.operation) {
+    return jsonResponse(400, { error: 'Malformed request' })
+  }
+
+  if (isStagingChatPilot) {
+    const { data: approved, error: approvalError } = await service.rpc(
+      'rpc_service_validate_chat_staging_canonical_push_v1',
+      { p_event_id: payload.event_id },
+    )
+    if (approvalError || approved !== true) {
+      return jsonResponse(409, { error: 'Event unavailable' })
+    }
+  }
+  if (isStagingEnabled) {
+    const { data: allowed, error: validationError } = await service.rpc(
+      'rpc_service_validate_chat_staging_delivery_v1',
+      { p_event_id: payload.event_id },
+    )
+    if (validationError || allowed !== true) {
+      return jsonResponse(409, { error: 'Event unavailable' })
+    }
   }
 
   const { data: claimData, error: claimError } = await service.rpc(
@@ -721,6 +875,11 @@ serve(async (request) => {
     const data = { ...(claim.data || {}) }
     const type = claim.eventType || asString(data.type) || 'system_message'
     const isChat = isChatNotification(type, data)
+    if ((isStagingChatPilot || isStagingEnabled) && (type !== 'message' || !isChat)) {
+      throw new Error(isStagingChatPilot
+        ? 'invalid_staging_chat_pilot_event'
+        : 'invalid_staging_chat_event')
+    }
     const assertChatScope = createLegacyChatWorkerFence(service)
     if (isChat) assertClaimedChatScope = assertChatScope
     let includeChatUnread = false
@@ -738,20 +897,36 @@ serve(async (request) => {
       await completeEvent(true, 0, 0, 'connect_delivery_disabled_or_invalid')
       return jsonResponse(200, { ok: true, skipped: true })
     }
-    const tokenResult = await service
-      .from('push_tokens')
-      .select('id,token,last_seen_at,app_version,app_environment,application_id,expo_project_id,installation_id,provenance_status,quarantined_at')
-      .eq('user_id', claim.recipientUserId)
-      .order('last_seen_at', { ascending: false, nullsFirst: false })
-      .order('id', { ascending: true })
-      .limit(MAX_TOKENS_PER_RECIPIENT + 1)
-    if (tokenResult.error) throw new Error(`token_query_failed:${tokenResult.error.code || 'unknown'}`)
-    if ((tokenResult.data?.length ?? 0) > MAX_TOKENS_PER_RECIPIENT) {
+    let tokenRows: PushTokenRow[] = []
+    if (isStagingChatPilot) {
+      const { data: pilotToken, error: pilotTokenError } = await service.rpc(
+        'rpc_service_get_chat_staging_canonical_push_token_v1',
+        {
+          p_event_id: payload.event_id,
+          p_recipient_user_id: claim.recipientUserId,
+        },
+      )
+      if (pilotTokenError || !pilotToken || typeof pilotToken !== 'object') {
+        throw new Error('staging_chat_pilot_token_unavailable')
+      }
+      tokenRows = [pilotToken as PushTokenRow]
+    } else {
+      const tokenResult = await service
+        .from('push_tokens')
+        .select('id,token,last_seen_at,app_version,app_environment,application_id,expo_project_id,installation_id,provenance_status,quarantined_at')
+        .eq('user_id', claim.recipientUserId)
+        .order('last_seen_at', { ascending: false, nullsFirst: false })
+        .order('id', { ascending: true })
+        .limit(MAX_TOKENS_PER_RECIPIENT + 1)
+      if (tokenResult.error) throw new Error(`token_query_failed:${tokenResult.error.code || 'unknown'}`)
+      tokenRows = (tokenResult.data || []) as PushTokenRow[]
+    }
+    if (tokenRows.length > MAX_TOKENS_PER_RECIPIENT) {
       console.warn('push-notifications anomalous recipient token volume capped', {
         event: 'recipient_token_volume_capped',
         event_id: payload.event_id,
         recipient_user_id: claim.recipientUserId,
-        token_count: tokenResult.data?.length,
+        token_count: tokenRows.length,
         limit: MAX_TOKENS_PER_RECIPIENT,
       })
     }
@@ -761,7 +936,7 @@ serve(async (request) => {
     if (richImageUrl && !data.image) data.image = richImageUrl
 
     const provenanceRejections = new Map<string, number>()
-    const provenanceEligibleTokens = (tokenResult.data || []).filter((row: PushTokenRow) => {
+    const provenanceEligibleTokens = tokenRows.filter((row: PushTokenRow) => {
       const provenance = evaluatePushTokenProvenance(row, pushEnvironment)
       if (!provenance.allowed) recordProvenanceRejection(provenanceRejections, provenance.reason)
       return provenance.allowed
@@ -808,21 +983,71 @@ serve(async (request) => {
       })
 
     if (isChat) await assertChatScope()
-    const delivery = await sendExpoBatches(service, payload.event_id, messages,
-      includeChatUnread ? async (batch) => {
-        try {
-          // The reservation is asynchronous. Recheck before handing any data to Expo.
-          await assertChatScope()
-        } catch (error) {
-          if (isChat || !(error instanceof ChatWorkerRecoveryHold)) throw error
-          // A non-Chat delivery may continue without a badge derived from old Chat rows.
-          batch.forEach((message) => { delete message.badge })
+    const beforeTransport = includeChatUnread || isStagingChatPilot || isStagingEnabled
+      ? async (batch: Record<string, unknown>[]) => {
+        if (includeChatUnread) {
+          try {
+            // The reservation is asynchronous. Recheck before handing any data to Expo.
+            await assertChatScope()
+          } catch (error) {
+            if (isChat || !(error instanceof ChatWorkerRecoveryHold)) throw error
+            // A non-Chat delivery may continue without a badge derived from old Chat rows.
+            batch.forEach((message) => { delete message.badge })
+          }
         }
-      } : undefined)
+        if (isStagingChatPilot) {
+          if (batch.length !== 1 || typeof batch[0]?.to !== 'string') {
+            throw new Error('staging_chat_pilot_batch_invalid')
+          }
+          const { data: currentToken, error: handoffError } = await service.rpc(
+            'rpc_service_take_chat_staging_canonical_push_v1',
+            {
+              p_event_id: payload.event_id,
+              p_recipient_user_id: claim.recipientUserId,
+            },
+          )
+          if (handoffError || currentToken !== batch[0].to) {
+            throw new Error('staging_chat_pilot_handoff_denied')
+          }
+        }
+        if (isStagingEnabled) {
+          const { data: allowed, error: validationError } = await service.rpc(
+            'rpc_service_revalidate_chat_staging_delivery_v1',
+            {
+              p_event_id: payload.event_id,
+              p_recipient_user_id: claim.recipientUserId,
+            },
+          )
+          if (validationError || allowed !== true) {
+            throw new Error('staging_chat_delivery_revalidation_denied')
+          }
+        }
+      }
+      : undefined
+    const delivery = await sendExpoBatches(
+      service,
+      payload.event_id,
+      messages,
+      beforeTransport,
+      isStagingChatPilot || isStagingEnabled ? stagingAccessToken : undefined,
+    )
     if (isChat) await assertChatScope()
+    let pilotTicketRecorded = !isStagingChatPilot
+    if (isStagingChatPilot && delivery.acceptedTicketIds.length === 1) {
+      const { data: recorded, error: recordError } = await service.rpc(
+        'rpc_service_record_chat_staging_push_ticket_v1',
+        {
+          p_event_id: payload.event_id,
+          p_ticket_id: delivery.acceptedTicketIds[0],
+        },
+      )
+      pilotTicketRecorded = !recordError && recorded === true
+    }
     // Expo tickets and provider receipts describe notification transport only.
     const acceptedTickets = delivery.acceptedTickets
-    const deliveryOutcome = provenanceEligibleTokens.length === 0 && provenanceRejections.size > 0
+    const deliveryOutcome = isStagingChatPilot && !pilotTicketRecorded
+      ? 'staging_chat_pilot_ticket_indeterminate'
+      : provenanceEligibleTokens.length === 0 && provenanceRejections.size > 0
       ? 'push_environment_provenance_suppressed'
       : getCompatibilityAwareDeliveryOutcome(
       delivery.reservedTokens,

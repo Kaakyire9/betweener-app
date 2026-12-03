@@ -1,5 +1,10 @@
 const { APP_VARIANT } = require("./config/app-identity");
 
+// Notification tasks must be defined before Expo Router mounts React. This
+// module acknowledges Chat delivery only after the recipient runtime verifies
+// the exact persisted envelope; provider handoff alone never changes receipts.
+require("./lib/notifications/chat-delivery-background-task");
+
 // Development clients load their JavaScript from Metro: keep these direct
 // public environment references in the Metro environment as well as the build.
 if (APP_VARIANT !== "staging" ||
