@@ -5,6 +5,7 @@ import {
   mergeChatImageSafetyAssessments,
   mergeContentSafetyAssessments,
   mergePrivateMessageSafetyAssessments,
+  resolveAutomatedImageReview,
   shouldClassifyPrivateMessageSolicitation,
 } from '../supabase/functions/_shared/content-safety.ts';
 
@@ -126,4 +127,54 @@ test('still blocks harmful private images when the OCR provider times out', () =
   assert.equal(result.failureReason, null);
   assert.ok(result.categories.includes('violence'));
   assert.ok(result.categories.includes('solicitation_scan_degraded'));
+});
+
+test('a second automated pass clears an ambiguous safe-image review', () => {
+  const safe = assessPrivateMessageRules('safe image');
+  const primary = {
+    ...safe,
+    decision: 'REVIEW' as const,
+    categories: ['commercial_solicitation'],
+    riskScore: 0.7,
+  };
+  const adjudication = { ...safe, model: 'independent-review-model' };
+
+  const result = resolveAutomatedImageReview(primary, adjudication);
+
+  assert.equal(result.decision, 'ALLOW');
+  assert.ok(result.categories.includes('automated_review_cleared'));
+});
+
+test('a disputed automated block is held without becoming confirmed misconduct', () => {
+  const safe = assessPrivateMessageRules('safe image');
+  const primary = {
+    ...safe,
+    decision: 'BLOCK' as const,
+    categories: ['sexual'],
+    riskScore: 0.9998,
+  };
+
+  const result = resolveAutomatedImageReview(primary, safe);
+
+  assert.equal(result.decision, 'REVIEW');
+  assert.ok(result.categories.includes('automated_decision_conflict'));
+});
+
+test('two automated block decisions keep the attachment blocked', () => {
+  const safe = assessPrivateMessageRules('safe image');
+  const primary = {
+    ...safe,
+    decision: 'BLOCK' as const,
+    categories: ['sexual'],
+    riskScore: 0.97,
+  };
+  const adjudication = {
+    ...primary,
+    categories: ['sexual', 'confirmed_by_second_pass'],
+  };
+
+  const result = resolveAutomatedImageReview(primary, adjudication);
+
+  assert.equal(result.decision, 'BLOCK');
+  assert.ok(result.categories.includes('confirmed_by_second_pass'));
 });

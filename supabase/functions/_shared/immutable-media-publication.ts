@@ -1,6 +1,7 @@
 export type ImmutableMediaStore = {
   read(bucket: string, path: string): Promise<Uint8Array>;
   write(bucket: string, path: string, bytes: Uint8Array, mime: string): Promise<void>;
+  writeExact?(bucket: string, path: string, bytes: Uint8Array, mime: string): Promise<void>;
   remove(bucket: string, paths: string[]): Promise<void>;
 };
 
@@ -22,7 +23,11 @@ export async function publishCapturedBytes(args: {
 }): Promise<void> {
   const immutableCopy = args.capturedBytes.slice();
   try {
-    await args.store.write(args.finalBucket, args.finalPath, immutableCopy, args.mime);
+    if (args.allowExistingExact && args.store.writeExact) {
+      await args.store.writeExact(args.finalBucket, args.finalPath, immutableCopy, args.mime);
+    } else {
+      await args.store.write(args.finalBucket, args.finalPath, immutableCopy, args.mime);
+    }
   } catch (error) {
     if (!args.allowExistingExact) throw error;
     const existing = await args.store.read(args.finalBucket, args.finalPath);

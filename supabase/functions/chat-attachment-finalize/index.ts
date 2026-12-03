@@ -15,6 +15,7 @@ import {
   mergeChatImageSafetyAssessments,
   mergePrivateMessageSafetyAssessments,
   moderateWithOpenAI,
+  resolveAutomatedImageReview,
   shouldClassifyPrivateMessageSolicitation,
 } from '../_shared/content-safety.ts'
 import { assessMediaExtractedText, mergeExtractedTextPolicy } from '../_shared/media-extracted-text-policy.ts'
@@ -77,6 +78,13 @@ const isApprovedChatImagePath = (path: string) =>
 const requiresChildSafetyEvidenceHold = (assessment) => assessment?.categories?.some(
   (category: string) => ['known_illegal_media', 'suspected_child_sexual_content'].includes(category),
 )
+const requiresImmediateAccountSafetyBlock = (assessment) => assessment?.categories?.some(
+  (category: string) => [
+    'known_illegal_media', 'csam', 'sexual/minors',
+    'suspected_child_sexual_content', 'non_consensual_sexual_content',
+    'sexual_exploitation',
+  ].includes(category),
+)
 
 const sha256Hex = async (bytes: Uint8Array) => {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
@@ -102,10 +110,13 @@ const assessChatImages = async (
   const qrPromise = decodeQrPayloads(solicitationAsset.bytes, solicitationAsset.mime)
   const harm = await harmPromise
 
-  // A definitive dedicated-harm block cannot be made safer by waiting for the
-  // slower solicitation/OCR pass. Cancel that request and reject immediately.
-  // ALLOW/REVIEW decisions still wait for every policy signal below.
-  if (harm.decision === 'BLOCK' && !harm.failureReason) {
+  // Only critical categories may bypass the adjudication pass. Ordinary
+  // provider blocks can be false positives and must not become account-level
+  // misconduct until a separate automated pass confirms them.
+  if (
+    harm.decision === 'BLOCK' && !harm.failureReason
+    && requiresImmediateAccountSafetyBlock(harm)
+  ) {
     solicitationController.abort()
     void solicitationPromise.catch(() => undefined)
     void qrPromise.catch(() => undefined)
@@ -128,10 +139,22 @@ const assessChatImages = async (
   const providerMs = Math.round(performance.now() - providerStartedAt)
   const merged = mergeChatImageSafetyAssessments(harm, solicitation)
   const extracted = [merged.extractedText, ...qr.payloads].filter(Boolean).join(' ')
-  const result = mergeExtractedTextPolicy(
+  const primary = mergeExtractedTextPolicy(
     merged,
     assessMediaExtractedText(extracted, 'private_chat_media'),
   )
+  const adjudication = primary.decision !== 'ALLOW'
+    && !primary.failureReason
+    && !requiresImmediateAccountSafetyBlock(primary)
+    ? await classifyImageSolicitation(
+      solicitationAsset.imageUrl,
+      'chat_image',
+      { reviewMode: true },
+    )
+    : null
+  const result = adjudication
+    ? resolveAutomatedImageReview(primary, adjudication)
+    : primary
   console.log('[chat-attachment-finalize] image-assessment-timing', {
     assetCount: assets.length,
     byteSize: assets.reduce((total, asset) => total + asset.bytes.byteLength, 0),
@@ -139,8 +162,11 @@ const assessChatImages = async (
     providerMs,
     totalMs: Math.round(performance.now() - startedAt),
     decision: result.decision,
+    primaryDecision: primary.decision,
+    adjudicationDecision: adjudication?.decision ?? null,
     harmFailure: harm.failureReason,
     solicitationFailure: solicitation.failureReason,
+    adjudicationFailure: adjudication?.failureReason ?? null,
   })
   return result
 }
@@ -367,10 +393,15 @@ const storeImageModerationReceipt = async ({ service, userId, clientMessageId,
 
 const readChatImageBytes = async ({ service, bucket, path }) => {
   const { data, error } = await service.storage.from(bucket).download(path)
-  if (error || !data) throw new Error('image_hold_failed')
+  if (error || !data) throw new Error('image_source_download_failed')
   const bytes = new Uint8Array(await data.arrayBuffer())
-  if (bytes.byteLength === 0 || bytes.byteLength > LIMITS.image) throw new Error('image_hold_failed')
-  return { bytes, sha256: await sha256Hex(bytes) }
+  if (bytes.byteLength === 0) throw new Error('image_source_empty')
+  if (bytes.byteLength > LIMITS.image) throw new Error('image_source_too_large')
+  try {
+    return { bytes, sha256: await sha256Hex(bytes) }
+  } catch {
+    throw new Error('image_source_digest_failed')
+  }
 }
 
 const createChatImageHold = async ({ service, bytes, sha256, userId, clientMessageId,
@@ -381,12 +412,12 @@ const createChatImageHold = async ({ service, bytes, sha256, userId, clientMessa
   const holdPath = `${userId}/${clientMessageId}/${attachmentId}-${crypto.randomUUID()}.${extension}`
   const { error: uploadError } = await service.storage.from('moderation-quarantine')
     .upload(holdPath, bytes, { contentType: mime, upsert: false })
-  if (uploadError) throw new Error('image_hold_failed')
+  if (uploadError) throw new Error('image_hold_upload_failed')
   const { data: signed, error: signedError } = await service.storage
     .from('moderation-quarantine').createSignedUrl(holdPath, 180)
   if (signedError || !signed?.signedUrl) {
     await service.storage.from('moderation-quarantine').remove([holdPath])
-    throw new Error('image_hold_failed')
+    throw new Error('image_hold_sign_failed')
   }
   return { bucket: 'moderation-quarantine', path: holdPath, signedUrl: signed.signedUrl,
     sha256, bytes }
@@ -643,6 +674,22 @@ const preflightChatImagePairModeration = async ({ service, userId, receiverId,
     .filter((result) => result.status === 'fulfilled')
     .map((result) => result.value)
   if (holdResults.some((result) => result.status === 'rejected')) {
+    const failures = holdResults.flatMap((result, index) => result.status === 'rejected'
+      ? [{
+          stage: assets[index].stage,
+          code: [
+            'image_source_download_failed',
+            'image_source_empty',
+            'image_source_too_large',
+            'image_source_digest_failed',
+            'image_hold_upload_failed',
+            'image_hold_sign_failed',
+          ].includes(String(result.reason?.message || ''))
+            ? String(result.reason.message)
+            : 'image_hold_unknown_failure',
+        }]
+      : [])
+    console.warn('[chat-attachment-finalize] image-hold-failed', { failures })
     await service.assertScope()
     await Promise.all(holds.map((hold) => service.storage.from(hold.bucket)
       .remove([hold.path]).catch(() => undefined)))
@@ -876,6 +923,13 @@ const storageAdapter = (service) => ({
       .upload(path, bytes, { contentType: mime, upsert: false })
     if (error) throw new Error('immutable_publication_write_failed')
   },
+  async writeExact(bucket: string, path: string, bytes: Uint8Array, mime: string) {
+    const objects = service.storage.from(bucket)
+    const { error } = typeof objects.uploadExact === 'function'
+      ? await objects.uploadExact(path, bytes, { contentType: mime, upsert: false })
+      : await objects.upload(path, bytes, { contentType: mime, upsert: false })
+    if (error) throw new Error('immutable_publication_write_failed')
+  },
   async remove(bucket: string, paths: string[]) {
     const { error } = await service.storage.from(bucket).remove(paths)
     if (error) throw new Error('immutable_publication_remove_failed')
@@ -989,11 +1043,55 @@ const isMissingAtomicFinalizationRpc = (error: RpcError | null) =>
 
 const attachmentPublicationStatus = (error: RpcError) => {
   if (error.message === 'attachment_upload_expired') return 410
+  if (error.message === 'MESSAGING_TEMPORARILY_RESTRICTED') return 403
+  if (error.message === 'MEDIA_TEMPORARILY_RESTRICTED') return 403
   if (error.code === '42501') return 403
   if (error.code === '22023' || error.code === '23514') return 422
   if (error.code === '23505') return 409
   return 503
 }
+
+const readActiveMessagingRestriction = async (service, userId: string) => {
+  const { data, error } = await service
+    .from('content_safety_actor_state')
+    .select('restricted_until,media_restricted_until')
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (error) return { code: null, restrictedUntil: null, error }
+  const restrictedUntil = typeof data?.restricted_until === 'string'
+    ? data.restricted_until.trim()
+    : ''
+  const mediaRestrictedUntil = typeof data?.media_restricted_until === 'string'
+    ? data.media_restricted_until.trim()
+    : ''
+  const expiry = Date.parse(restrictedUntil)
+  const mediaExpiry = Date.parse(mediaRestrictedUntil)
+  if (restrictedUntil && Number.isFinite(expiry) && expiry > Date.now()) {
+    return { code: 'MESSAGING_TEMPORARILY_RESTRICTED', restrictedUntil, error: null }
+  }
+  return {
+    code: mediaRestrictedUntil && Number.isFinite(mediaExpiry) && mediaExpiry > Date.now()
+      ? 'MEDIA_TEMPORARILY_RESTRICTED'
+      : null,
+    restrictedUntil: mediaRestrictedUntil && Number.isFinite(mediaExpiry) && mediaExpiry > Date.now()
+      ? mediaRestrictedUntil
+      : null,
+    error: null,
+  }
+}
+
+const messagingRestrictionUnavailable = () => json(503, {
+  error: 'attachment_publication_result_unavailable',
+  stage: 'publication_admission',
+  retryable: true,
+})
+
+const messagingRestrictionResponse = (code: string, restrictedUntil: string) => json(403, {
+  error: code,
+  restricted_until: restrictedUntil,
+  stage: 'publication_admission',
+  retryable: false,
+})
 
 const approvedPublicationFailure = (error) => {
   const code = error?.message
@@ -1121,6 +1219,63 @@ const rejectRecordedImageBlock = async (service, identity) => {
   return data === 'TERMINALLY_REJECTED' ? storedImageRefusal() : null
 }
 
+const hasExactApprovedImagePreflight = async (service, identity) => {
+  if (identity.isViewOnce || identity.attachments.length < 1 ||
+    identity.attachments.some(({ kind }) => kind !== 'image')) return { data: false, error: null }
+
+  const pairs = identity.attachments.flatMap((attachment) => {
+    const expectedPrefix = `${identity.userId}/${identity.receiverId}/${identity.clientMessageId}/${attachment.id}-`
+    const valid = [CHAT_ATTACHMENT_STAGING_BUCKET, 'chat-media'].includes(attachment.bucket) &&
+      typeof attachment.path === 'string' && attachment.path.startsWith(expectedPrefix) &&
+      !attachment.path.slice(expectedPrefix.length).includes('/') &&
+      typeof attachment.previewPath === 'string' && attachment.previewPath.startsWith(expectedPrefix) &&
+      !attachment.previewPath.slice(expectedPrefix.length).includes('/') &&
+      attachment.path !== attachment.previewPath &&
+      (attachment.bucket !== 'chat-media' ||
+        (!isApprovedChatImagePath(attachment.path) && !isApprovedChatImagePath(attachment.previewPath)))
+    if (!valid) return []
+    return [
+      { attachmentId: attachment.id, path: attachment.path, mime: attachment.mime },
+      { attachmentId: `${attachment.id}-preview`, path: attachment.previewPath, mime: 'image/jpeg' },
+    ].map((part) => ({ ...part, bucket: attachment.bucket }))
+  })
+  if (pairs.length !== identity.attachments.length * 2) return { data: false, error: null }
+
+  const { data: candidateReceipts, error: receiptError } = await service
+    .from('chat_image_moderation_receipts')
+    .select('attachment_id,mime_type,decision')
+    .eq('sender_user_id', identity.userId)
+    .eq('client_message_id', identity.clientMessageId)
+    .eq('policy_version', CHAT_IMAGE_POLICY_VERSION)
+    .gt('expires_at', new Date().toISOString())
+    .in('attachment_id', pairs.map(({ attachmentId }) => attachmentId))
+  if (receiptError) return { data: false, error: receiptError }
+  if (!pairs.every((part) => candidateReceipts?.some((receipt) =>
+    receipt.attachment_id === part.attachmentId && receipt.mime_type === part.mime &&
+    receipt.decision === 'ALLOW'))) return { data: false, error: null }
+
+  try {
+    const approved = await mapBounded(pairs, CHAT_IMAGE_PREPARATION_CONCURRENCY, async (part) => {
+      const captured = await readChatImageBytes({ service, bucket: part.bucket, path: part.path })
+      const receipt = await readImageModerationReceipt({
+        service,
+        userId: identity.userId,
+        clientMessageId: identity.clientMessageId,
+        attachmentId: part.attachmentId,
+        sha256: captured.sha256,
+        mime: part.mime,
+      })
+      return receipt?.decision === 'ALLOW'
+    })
+    return { data: approved.every(Boolean), error: null }
+  } catch {
+    // Missing or unreadable staged bytes are not proof that finalization is
+    // safe to resume. Preserve the existing UNKNOWN outcome without exposing
+    // Storage details or turning a status check into a retry loop.
+    return { data: false, error: null }
+  }
+}
+
 // Reads only server-owned publication/decision records. In particular, a
 // denied original or preview can be recovered after its bytes were removed.
 const getAttachmentPublicationOutcome = async (service, userId: string, input, hardenedContract: boolean) => {
@@ -1136,7 +1291,10 @@ const getAttachmentPublicationOutcome = async (service, userId: string, input, h
   const attachments = rawAttachments.map((item) => ({
     id: item?.attachmentId,
     kind: item?.attachmentType,
+    bucket: item?.bucketId,
+    path: item?.storagePath,
     mime: item?.mimeType,
+    previewPath: item?.previewStoragePath,
   }))
   if (new Set(attachments.map(({ id }) => id)).size !== attachments.length ||
     attachments.some(({ id, kind, mime }) => typeof id !== 'string' || !UUID_PATTERN.test(id) ||
@@ -1147,6 +1305,7 @@ const getAttachmentPublicationOutcome = async (service, userId: string, input, h
   const identity = { userId, receiverId: receiverId.toLowerCase(), clientMessageId, isViewOnce, attachments }
   const unknown = () => json(200, { outcome: 'UNKNOWN' })
   const pending = () => json(200, { outcome: 'PENDING' })
+  const ready = () => json(200, { outcome: 'READY_TO_FINALIZE' })
   const unavailable = () => json(503, { error: 'attachment_outcome_unavailable', retryable: true })
   const replay = await replayCompletedAttachmentPublication(service, { ...identity, outcomeOnly: true })
   if (replay) return replay.status === 409 ? unknown() : replay
@@ -1165,6 +1324,10 @@ const getAttachmentPublicationOutcome = async (service, userId: string, input, h
     .maybeSingle()
   if (keyError) return unavailable()
   if (key?.status === 'claimed' && attachmentOutcomeMatchesClaim(key.request_payload, identity)) return pending()
+
+  const approvedPreflight = await hasExactApprovedImagePreflight(service, identity)
+  if (approvedPreflight.error) return unavailable()
+  if (approvedPreflight.data) return ready()
 
   if (isViewOnce) {
     const { data: receipt, error } = await service.from('view_once_moderation_receipts')
@@ -1307,7 +1470,8 @@ serve(async (req) => {
     const assertMaintenance = createChatMaintenanceFence(url, admin)
     const assertScope = async () => {
       await assertRecovery()
-      if (mode !== 'get_publication_outcome') await assertMaintenance()
+      if (mode !== 'get_publication_outcome') return assertMaintenance()
+      return undefined
     }
     await assertScope()
     const service = scopeFinalizer(admin, assertScope, url)
@@ -1322,7 +1486,6 @@ serve(async (req) => {
       await assertScope()
       return result
     }
-    let preModeratedImageSafety = null
     let preModerationReceiptId: string | null = null
     const atomicFinalizationEnabled =
       String(Deno.env.get('CHAT_ATTACHMENT_ATOMIC_FINALIZATION_ENABLED') || 'true').toLowerCase() !== 'false'
@@ -1466,6 +1629,14 @@ serve(async (req) => {
         attachments: imageIdentities,
       })
       if (replay) return replay
+      const messagingRestriction = await readActiveMessagingRestriction(service, user.id)
+      if (messagingRestriction.error) return messagingRestrictionUnavailable()
+      if (messagingRestriction.restrictedUntil) {
+        return messagingRestrictionResponse(
+          messagingRestriction.code || 'MESSAGING_TEMPORARILY_RESTRICTED',
+          messagingRestriction.restrictedUntil,
+        )
+      }
       if (!atomicFinalizationEnabled) return publicationUnavailable()
       const { data: canChat, error: canChatError } = await service.rpc('can_users_chat', {
         p_sender_user_id: user.id,
@@ -1596,6 +1767,14 @@ serve(async (req) => {
         attachments: [{ id: attachmentId, kind: 'image', mime }],
       })
       if (replay) return replay
+      const messagingRestriction = await readActiveMessagingRestriction(service, user.id)
+      if (messagingRestriction.error) return messagingRestrictionUnavailable()
+      if (messagingRestriction.restrictedUntil) {
+        return messagingRestrictionResponse(
+          messagingRestriction.code || 'MESSAGING_TEMPORARILY_RESTRICTED',
+          messagingRestriction.restrictedUntil,
+        )
+      }
       if (!atomicFinalizationEnabled) return publicationUnavailable()
       const { data: canChat, error: canChatError } = await service.rpc('can_users_chat', {
         p_sender_user_id: user.id,
@@ -1871,6 +2050,14 @@ serve(async (req) => {
         mediaGroupId: mediaGroupId || null, mediaKind,
       })
       if (replay) return replay
+      const messagingRestriction = await readActiveMessagingRestriction(service, user.id)
+      if (messagingRestriction.error) return messagingRestrictionUnavailable()
+      if (messagingRestriction.restrictedUntil) {
+        return messagingRestrictionResponse(
+          messagingRestriction.code || 'MESSAGING_TEMPORARILY_RESTRICTED',
+          messagingRestriction.restrictedUntil,
+        )
+      }
       if (!atomicFinalizationEnabled) return publicationUnavailable()
       const recordedRejection = await rejectPriorImageBlock(receiverId, clientMessageId, requestAttachments)
       if (recordedRejection) return recordedRejection
@@ -2599,6 +2786,9 @@ serve(async (req) => {
         if (error.message === 'chat_media_terminal_denial') return storedImageRefusal()
         const status = attachmentPublicationStatus(error)
         const databaseMessage = String(error.message || '').trim()
+        const activeRestriction = databaseMessage === 'MESSAGING_TEMPORARILY_RESTRICTED'
+          ? await readActiveMessagingRestriction(service, user.id)
+          : { code: null, restrictedUntil: null, error: null }
         const safeDatabaseError = /^(attachment_|chat_media_|invalid_|messaging_|service_role_)/.test(databaseMessage)
           ? databaseMessage
           : classifyAttachmentConstraintError(error)
@@ -2613,6 +2803,9 @@ serve(async (req) => {
               : error.message || 'attachment_finalize_rejected',
           databaseCode: error.code ?? null,
           retryable: status === 503,
+          ...(activeRestriction.restrictedUntil
+            ? { restricted_until: activeRestriction.restrictedUntil }
+            : {}),
         })
       }
       const message = confirmPublishedAttachmentMessage(data, user.id, receiverId, clientMessageId)
@@ -2700,6 +2893,12 @@ serve(async (req) => {
       if (isViewOnce && kind === 'image' && !isViewOnceImageEnvelope({ ...input, mimeType: mime })) {
         return json(400, { error: 'invalid_view_once_image_envelope', retryable: false })
       }
+      if (hardenedContract && isViewOnce && (
+        input.viewOncePolicyVersion !== 'secure-view-once-v1' ||
+        input.viewOnceSenderPolicyAttested !== true
+      )) {
+        return json(422, { error: 'secure_view_once_policy_attestation_required', retryable: false })
+      }
       if (hardenedContract && kind === 'image' && !isViewOnce) {
         return json(409, { error: 'image_moderation_preflight_required', retryable: false })
       }
@@ -2754,11 +2953,14 @@ serve(async (req) => {
     let capturedHoldPath: string | null = null
     if (kind === 'image') {
       if (isViewOnce) {
-        imageSafety = preModeratedImageSafety || {
-            decision: 'REVIEW', categories: ['encrypted_media_uninspectable'], riskScore: 1,
-            provider: 'server', model: 'content-safety-v1', providerRequestId: null,
-            extractedText: null, scores: {}, failureReason: 'ENCRYPTED_IMAGE_UNINSPECTABLE',
-          }
+        // The server validates the encrypted envelope and publication identity,
+        // but deliberately cannot inspect sender-side ciphertext. This is a
+        // policy acceptance, not a content-moderation decision.
+        imageSafety = {
+          decision: 'ALLOW', categories: [], riskScore: 0,
+          provider: 'not_inspected', model: 'secure-view-once-v1', providerRequestId: null,
+          extractedText: null, scores: {}, failureReason: null,
+        }
       } else {
         const priorReview = await priorImageReview(service, user.id, clientMessageId, attachmentId)
         if (priorReview?.status === 'PENDING_REVIEW') {
@@ -2851,13 +3053,11 @@ serve(async (req) => {
         if (recordError) return json(503, { error: 'content_moderation_record_failed' })
         if (imageSafety.decision === 'BLOCK') await service.storage.from(bucket).remove([path])
         return json(imageSafety.failureReason ? 503 : 422, {
-          error: imageSafety.failureReason === 'ENCRYPTED_IMAGE_UNINSPECTABLE'
-            ? 'encrypted_image_moderation_unavailable'
-            : imageSafety.failureReason
-              ? 'image_moderation_unavailable'
-              : imageSafety.decision === 'REVIEW'
-                ? 'image_review_required'
-                : 'image_content_not_allowed',
+          error: imageSafety.failureReason
+            ? 'image_moderation_unavailable'
+            : imageSafety.decision === 'REVIEW'
+              ? 'image_review_required'
+              : 'image_content_not_allowed',
           categories: imageSafety.categories,
         })
       }
@@ -2873,7 +3073,7 @@ serve(async (req) => {
         contentLength = capturedImage.bytes.length
         input.sha256 = capturedImage.sha256
       }
-    } else {
+    } else if (!isViewOnce) {
       let policy
       try {
         policy = await resolveLimitedMediaPolicy(service, mediaPolicyCache, kind)
@@ -2906,6 +3106,8 @@ serve(async (req) => {
       encryptedMediaNonce: input.encryptedMediaNonce || null,
       encryptedMediaAlg: input.encryptedMediaAlg || null,
       senderPublicKey: input.senderPublicKey || null,
+      viewOncePolicyVersion: isViewOnce ? input.viewOncePolicyVersion || null : null,
+      viewOnceSenderPolicyAttested: isViewOnce && input.viewOnceSenderPolicyAttested === true,
       waveform: Array.isArray(input.waveform) ? input.waveform.slice(0, 240) : null,
     }
     const validationDetails = {
@@ -2915,7 +3117,18 @@ serve(async (req) => {
         hasDimensions: positiveIntegerOrNull(input.width) !== null && positiveIntegerOrNull(input.height) !== null,
         hasDuration: positiveIntegerOrNull(input.durationMs) !== null,
       }),
-      ...(imageSafety ? {
+      ...(isViewOnce ? {
+        view_once_policy: {
+          version: 'secure-view-once-v1',
+          inspection: 'not_performed',
+          reason: 'sender_encrypted',
+          permitted_scope: 'consensual_adult_only',
+          prohibited_scope: [
+            'illegal', 'minor', 'non_consensual', 'exploitative', 'paid_sexual_solicitation',
+          ],
+          sender_attested: input.viewOnceSenderPolicyAttested === true,
+        },
+      } : imageSafety ? {
         content_moderation: {
           decision: imageSafety.decision,
           provider: imageSafety.provider,

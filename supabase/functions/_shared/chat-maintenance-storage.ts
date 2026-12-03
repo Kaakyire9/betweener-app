@@ -47,6 +47,13 @@ async function requireRpc(authority: StorageAuthority, name: string, args: Recor
   if (error || data !== true) throw new ChatMaintenanceHeld();
 }
 
+function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) difference |= left[index] ^ right[index];
+  return difference === 0;
+}
+
 export function createChatMaintenanceStorage(
   projectUrl: string,
   authority: StorageAuthority,
@@ -73,10 +80,25 @@ export function createChatMaintenanceStorage(
     paths: string[],
     operation: () => PromiseLike<StorageResult>,
     grantSeconds?: number,
+    proveSucceeded?: () => Promise<boolean>,
   ): Promise<StorageResult> => {
+    const prove = async () => {
+      if (!proveSucceeded) return false;
+      try {
+        return await proveSucceeded();
+      } catch {
+        return false;
+      }
+    };
     if (!guarded || !CHAT_STORAGE_BUCKETS.has(bucket)) {
       await assertMaintenance();
-      return operation();
+      try {
+        const result = await operation();
+        return result?.error && await prove() ? { data: result.data, error: null } : result;
+      } catch (error) {
+        if (await prove()) return { data: null, error: null };
+        throw error;
+      }
     }
 
     const revision = await assertMaintenance();
@@ -95,28 +117,14 @@ export function createChatMaintenanceStorage(
       p_lease_seconds: 900,
     });
 
+    let result: StorageResult;
     try {
-      const result = await operation();
-      if (result?.error) {
-        await finish(operationId, leaseToken, kind === 'signed_read' ? 'failed_definite' : 'uncertain');
-        return result;
-      }
-      if (kind === 'signed_read') {
-        if (!Number.isSafeInteger(grantSeconds) || grantSeconds! < 1 || grantSeconds! > 86_400) {
-          await finish(operationId, leaseToken, 'uncertain');
-          throw new ChatMaintenanceHeld();
-        }
-        await finish(
-          operationId,
-          leaseToken,
-          'grant_issued',
-          new Date(Date.now() + grantSeconds! * 1000).toISOString(),
-        );
-      } else {
-        await finish(operationId, leaseToken, 'succeeded');
-      }
-      return result;
+      result = await operation();
     } catch (error) {
+      if (kind === 'upload' && await prove()) {
+        await finish(operationId, leaseToken, 'succeeded');
+        return { data: null, error: null };
+      }
       try {
         await finish(operationId, leaseToken, 'uncertain');
       } catch {
@@ -124,6 +132,29 @@ export function createChatMaintenanceStorage(
       }
       throw error;
     }
+    if (result?.error) {
+      if (kind === 'upload' && await prove()) {
+        await finish(operationId, leaseToken, 'succeeded');
+        return { data: result.data, error: null };
+      }
+      await finish(operationId, leaseToken, kind === 'signed_read' ? 'failed_definite' : 'uncertain');
+      return result;
+    }
+    if (kind === 'signed_read') {
+      if (!Number.isSafeInteger(grantSeconds) || grantSeconds! < 1 || grantSeconds! > 86_400) {
+        await finish(operationId, leaseToken, 'uncertain');
+        throw new ChatMaintenanceHeld();
+      }
+      await finish(
+        operationId,
+        leaseToken,
+        'grant_issued',
+        new Date(Date.now() + grantSeconds! * 1000).toISOString(),
+      );
+    } else {
+      await finish(operationId, leaseToken, 'succeeded');
+    }
+    return result;
   };
 
   return {
@@ -140,6 +171,20 @@ export function createChatMaintenanceStorage(
         getPublicUrl: (path: string, options?: unknown) => objects.getPublicUrl(path, options),
         upload: (path: string, body: unknown, options?: unknown) => run(
           'upload', bucket, [path], () => objects.upload(path, body, options),
+        ),
+        uploadExact: (path: string, body: Uint8Array, options?: unknown) => run(
+          'upload',
+          bucket,
+          [path],
+          () => objects.upload(path, body, options),
+          undefined,
+          async () => {
+            await assertMaintenance();
+            const { data, error } = await objects.download(path);
+            if (error || !data || typeof (data as { arrayBuffer?: unknown }).arrayBuffer !== 'function') return false;
+            const existing = new Uint8Array(await (data as { arrayBuffer(): Promise<ArrayBuffer> }).arrayBuffer());
+            return bytesEqual(body, existing);
+          },
         ),
         remove: (paths: string[]) => run(
           'remove', bucket, paths, () => objects.remove(paths),

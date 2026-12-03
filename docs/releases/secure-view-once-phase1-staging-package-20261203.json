@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-03T07:36:00Z",
+  "finalizedAt": "2026-12-03T08:11:23Z",
+  "scope": "secure-view-once-phase1-staging-only",
+  "authorization": {
+    "projectRef": "xsgzxadwuxuziubglvps",
+    "projectName": "betweener-staging",
+    "productionProjectRef": "jbyblhithbqwojhwlenv",
+    "productionAllowed": false,
+    "otherMigrationsAllowed": false,
+    "otherFunctionsAllowed": false
+  },
+  "migration": {
+    "path": "supabase/migrations/20261203060221_secure_view_once_phase1.sql",
+    "sha256": "383e9e4edc2e216deab00027fe961a5d23665568cf4e270180122587b5a7b9a3",
+    "bytes": 6356,
+    "hostedVersion": "20261203071507",
+    "hostedName": "secure_view_once_phase1",
+    "status": "applied-and-catalog-verified"
+  },
+  "edgeFunctions": [
+    {
+      "route": "chat-attachment-finalize",
+      "verifyJwt": true,
+      "sourceGraphSha256": "c43691f44d0bb23902a32c5a71fd8cec5d88348a6f47255e640b31d5c9bd0c83",
+      "hostedVersion": 86,
+      "hostedEzbrSha256": "0ca91180a5bc326e6e0e8d8ab75748f82df203f06214b458eac11190ca3e6141",
+      "readback": "byte-for-byte-match",
+      "files": [
+        ["supabase/functions/_shared/chat-maintenance-route-gate.ts", 2560, "30b0409285b02774c0d2053aef3da7a98544eade6e30b11bc0418ea79088c756"],
+        ["supabase/functions/_shared/chat-maintenance-storage.ts", 6786, "89ffc106739cc7c32c3a9903ce93947df6c6b8cadc5b5ee91eefc6289efff905"],
+        ["supabase/functions/_shared/chat-recovery-route-gate.ts", 3742, "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d"],
+        ["supabase/functions/_shared/content-safety-retry.ts", 2120, "efb714892fd172f20384b9dbf9dfce89137ed4155b91d9e50bf1b7669c1310e4"],
+        ["supabase/functions/_shared/content-safety.ts", 21873, "78d510e584c4c9cd5579925d4b5b4a82f95da1f87498323e5712756dd50e61ed"],
+        ["supabase/functions/_shared/cors.ts", 298, "2b7f755ddc2f0e3a17f70694541f1760b43513f133a0bef2cbc9db6938e2bc2b"],
+        ["supabase/functions/_shared/immutable-media-publication.ts", 2182, "c1be4fc2bddc9d5ff81796a6ec2b93eeef96eb698c639cc565593fa89ad3d3b5"],
+        ["supabase/functions/_shared/media-extracted-text-policy.ts", 3477, "1322e29227040b7d20bda2ca0f698ff2ba1e0ff9670fdd1a17e687869922d66a"],
+        ["supabase/functions/_shared/profile-guard-policy.ts", 9137, "1e103fb973d9c514cf5db00d62754149727adac13c95d467e544ebfaace09bf2"],
+        ["supabase/functions/_shared/qr-decoder.ts", 4600, "6d375f1f54b7ad5604a019cd25705521ca363252c0eb3867df4a9871aeea9371"],
+        ["supabase/functions/_shared/supabase-admin-key.ts", 2463, "326dfe3df009483cc38828b48902fe4fc074262760a68d813c60b49edeaebacc"],
+        ["supabase/functions/_shared/supabase-public-key.ts", 1704, "9ce797d773cc4a552679ab1201de67ea1a1f8ada8079a0c143c406b939048b85"],
+        ["supabase/functions/_shared/view-once-image-envelope.ts", 1477, "8ab2c11e965c4f389558a7ff55b70e11d04f8985533bc376f463c891b3b9d59e"],
+        ["supabase/functions/chat-attachment-finalize/index.ts", 144958, "bda64e53aeaee196a8de52ec3f9ac046c0cb4bd61a46dca7873d4b98cb894031"],
+        ["supabase/functions/chat-attachment-finalize/deno.json", 331, "cc1de5447554043b65c1bf38fb1835de28480d6370d59fb7ff6d527cfb3cbb07"]
+      ]
+    },
+    {
+      "route": "chat-attachment-consume",
+      "verifyJwt": true,
+      "sourceGraphSha256": "f5c951e6470b9aeda8e1d090ff866042a565836cb5c4f489b166ff56c41bf403",
+      "hostedVersion": 58,
+      "hostedEzbrSha256": "dad07884665b0e88968da9b64c7c13b39587e545dcf6d81178d4d7f71ef68fc6",
+      "readback": "byte-for-byte-match",
+      "files": [
+        ["supabase/functions/_shared/chat-maintenance-route-gate.ts", 2560, "30b0409285b02774c0d2053aef3da7a98544eade6e30b11bc0418ea79088c756"],
+        ["supabase/functions/_shared/chat-maintenance-storage.ts", 6786, "89ffc106739cc7c32c3a9903ce93947df6c6b8cadc5b5ee91eefc6289efff905"],
+        ["supabase/functions/_shared/chat-recovered-media-handler.ts", 5437, "4ce637c0e82d432f13a5a94abd48fb74732aaf5337532159225bd2afe7aa42d2"],
+        ["supabase/functions/_shared/chat-recovery-route-gate.ts", 3742, "0b8521c7bc26fed6fdd9af598dae6e3d1e0c9614392393e1e5d6e0839f0f3b7d"],
+        ["supabase/functions/_shared/cors.ts", 298, "2b7f755ddc2f0e3a17f70694541f1760b43513f133a0bef2cbc9db6938e2bc2b"],
+        ["supabase/functions/_shared/supabase-admin-key.ts", 2463, "326dfe3df009483cc38828b48902fe4fc074262760a68d813c60b49edeaebacc"],
+        ["supabase/functions/_shared/supabase-public-key.ts", 1704, "9ce797d773cc4a552679ab1201de67ea1a1f8ada8079a0c143c406b939048b85"],
+        ["supabase/functions/chat-attachment-consume/index.ts", 6798, "cd9887d45a379de4d3a1938a0c70505a785e51264f070bafbf4e98697d7e5fc4"],
+        ["supabase/functions/chat-attachment-consume/deno.json", 208, "006e47f2030e90b527a48e518bf60da3679596d86dfe21e878dff043dd507f8e"]
+      ]
+    }
+  ],
+  "catalogReadback": {
+    "maintenanceOpen": true,
+    "maintenanceRevision": 2,
+    "activeOperations": 0,
+    "uncertainOperations": 2,
+    "unexpiredSignedGrants": 0,
+    "claimFunction": {
+      "signature": "public.rpc_claim_view_once_attachment_v2(uuid,uuid)",
+      "securityDefiner": true,
+      "searchPath": "pg_catalog",
+      "rowSecurity": "off",
+      "authenticatedExecute": true,
+      "anonExecute": false,
+      "serviceRoleExecute": false,
+      "publicExecute": false
+    },
+    "attemptTable": "private.chat_view_once_open_attempts"
+  },
+  "verification": {
+    "isolatedMigrationFixture": "pass",
+    "healthAdvisorFindings": 0,
+    "securityAdvisor": {
+      "total": 7,
+      "intendedNewFinding": "authenticated_security_definer_function_executable",
+      "reason": "authenticated recipient entrypoint with row-level identity, relationship and attachment checks; all broader execution grants are revoked"
+    },
+    "performanceAdvisor": {
+      "totalCategories": 6,
+      "newInfo": [
+        "unindexed foreign key: private.chat_view_once_open_attempts.attachment_id",
+        "unindexed foreign key: private.chat_view_once_open_attempts.viewer_id"
+      ],
+      "followUpApplied": false
+    },
+    "aggregateLogWindow": {
+      "from": "2026-12-03T06:59:22.347Z",
+      "to": "2026-12-03T07:19:22.347Z",
+      "errorLikeEvents": 0,
+      "http5xxEvents": 0
+    },
+    "userRowsOpened": false,
+    "mediaSentByOperator": false
+  },
+  "nativeBuildSource": {
+    "profile": "development120",
+    "environment": "preview",
+    "archive": {
+      "androidFileCount": 1883,
+      "iosFileCount": 1883,
+      "totalBytesPerPlatform": 110056188,
+      "treeSha256": "ebcaa97cc1f46256671f6aa3024b6d52532614c6a45e5f751caf2f0d53444b98",
+      "platformArchivesByteEquivalent": true,
+      "canonicalTreeHashFormat": "UTF-8 lines sorted by relative path: path<TAB>size<TAB>sha256<LF>"
+    },
+    "app": {
+      "version": "1.2.0",
+      "runtimeVersion": "1.2.0",
+      "sdkVersion": "57.0.0",
+      "channel": "development-120-no-connect-live",
+      "applicationId": "com.aduboffour.betweener.staging",
+      "iosBuilderImage": "sdk-57",
+      "expoScreenCapture": "57.0.4"
+    },
+    "environmentReadback": {
+      "supabaseProjectRef": "xsgzxadwuxuziubglvps",
+      "supabaseKeyClass": "sb_publishable_",
+      "androidFirebaseFileVariablePresent": true,
+      "iosFirebaseFileVariablePresent": true,
+      "secretValuesRecorded": false
+    },
+    "builds": {
+      "android": {
+        "id": "d7d024e5-b13a-432a-80a5-0629e3753489",
+        "status": "FINISHED",
+        "completedAt": "2026-12-03T08:11:22.980Z",
+        "fingerprint": "5589860c1aea1eef6790354d9b5915cf5d7e5c56",
+        "artifactType": "apk",
+        "artifactUrl": "https://expo.dev/artifacts/eas/mJeUzS7nQhwPQaXVeg-F4GJWzzr_t0frZ4ITaw8ag-Y.apk"
+      },
+      "ios": {
+        "id": "05119d79-d16b-4988-918c-c0ea0cc8c11d",
+        "status": "FINISHED",
+        "completedAt": "2026-12-03T07:46:21.368Z",
+        "fingerprint": "bb0e6ab7c54220102d3496fbb60e23465f4a90dd",
+        "artifactType": "ipa",
+        "artifactUrl": "https://expo.dev/artifacts/eas/dEDHgeZ48tBFZ0sa85AV22vei4EpUNQZYGIJa23Lkn8.ipa"
+      }
+    }
+  },
+  "limitations": [
+    "Image-only Secure View Once Phase 1; video is not enabled.",
+    "No ciphertext content scan is performed; prohibited-content enforcement depends on policy, reporting and post-publication evidence paths.",
+    "Two pre-existing uncertain chat-attachment-finalize upload operations remain unchanged and require separate reconciliation authority.",
+    "The two new foreign keys are intentionally left unindexed in this one-migration authorization and should be reviewed before production.",
+    "Staging qualification does not authorize or attest production."
+  ]
+}

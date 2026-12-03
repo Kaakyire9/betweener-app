@@ -548,6 +548,13 @@ serve(async (request) => {
           .upload(path, bytes, { contentType: mime, upsert: false });
         if (error) throw error;
       },
+      writeExact: async (bucket, path, bytes, mime) => {
+        const objects = storage.from(bucket);
+        const { error } = typeof objects.uploadExact === 'function'
+          ? await objects.uploadExact(path, bytes, { contentType: mime, upsert: false })
+          : await objects.upload(path, bytes, { contentType: mime, upsert: false });
+        if (error) throw error;
+      },
       remove: async (bucket, paths) => {
         const { error } = await storage.from(bucket).remove(paths);
         if (error) throw error;

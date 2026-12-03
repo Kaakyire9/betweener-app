@@ -14,6 +14,8 @@ const json = (status: number, body: Record<string, unknown>) => new Response(JSO
   headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
 })
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' })
@@ -27,7 +29,7 @@ serve(async (req) => {
     const { data: { user }, error: authError } = await authClient.auth.getUser()
     if (authError || !user) return json(401, { error: 'unauthorized' })
     const body = await req.json()
-    const { messageId, mode: rawMode } = body
+    const { messageId, attemptId, mode: rawMode } = body
     const mode = rawMode === 'prepare' || rawMode === 'consume' ? 'consume' : rawMode
     if (!messageId) return json(400, { error: 'message_id_required' })
     const service = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
@@ -70,10 +72,17 @@ serve(async (req) => {
       mode,
     })
     if (mode !== 'consume') return json(400, { error: 'invalid_consume_mode' })
+    if (typeof attemptId !== 'string' || !UUID_PATTERN.test(attemptId)) {
+      return json(400, { error: 'view_once_attempt_required' })
+    }
 
     // The database writes the unique view receipt before a signed URL is
-    // released. This intentionally fails closed if the response is lost.
-    const { data, error } = await authClient.rpc('rpc_claim_view_once_attachment', { p_message_id: messageId })
+    // released. Only this exact persisted attempt may resume briefly after a
+    // lost response or failed download; a second attempt remains denied.
+    const { data, error } = await authClient.rpc('rpc_claim_view_once_attachment_v2', {
+      p_message_id: messageId,
+      p_attempt_id: attemptId,
+    })
     if (error) {
       if (isChatMaintenanceError(error)) return chatMaintenanceHoldResponse(corsHeaders)
       console.log('[chat-attachment-consume] prepare-rpc-error', {
@@ -127,6 +136,7 @@ serve(async (req) => {
       encryptedMediaNonce: row.encrypted_media_nonce,
       encryptedMediaAlg: row.encrypted_media_alg,
       senderPublicKey: row.sender_public_key,
+      resumeUntil: row.resume_until,
     })
   } catch (error) {
     if (error instanceof ChatWorkerRecoveryHold) return chatRecoveryHoldResponse(error.state, corsHeaders)
