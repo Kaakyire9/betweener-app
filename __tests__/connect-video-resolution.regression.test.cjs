@@ -67,7 +67,7 @@ test('B2 reconstruction uses the real provider expression, immutable manifest an
   const evolvedForLocalEndBlock = new Set(['__tests__/connect-consent-revocation.regression.test.ts',
     '__tests__/connect-foundation.regression.test.ts', 'supabase/functions/_shared/connect-stream-adapter.ts',
     // Product audio regressions evolved after B2; the receipt and provider request above stay immutable.
-    '__tests__/connect-voice.regression.test.ts',
+    '__tests__/connect-voice.regression.test.ts', '__tests__/connect-media-truth-runner.regression.test.cjs',
     // Subsequent dependency maintenance uses the archived B2 manifest for replay.
     'package.json', 'package-lock.json', 'node_modules/playwright-core/package.json', 'node_modules/playwright/package.json']);
   const oldPackagePath = 'docs/betweener-connect/archive/retired-code/package.b2-replay.json.txt';

@@ -25,6 +25,6 @@ module.exports = {
       "<rootDir>/test/jest/asset-transformer.cjs",
   },
   transformIgnorePatterns: [
-    "node_modules/(?!(react-native|react-native-mmkv|@react-native|@react-navigation|expo(nent)?|expo-router|@expo(nent)?/.*|expo-.*|@expo/.*|@unimodules/.*|unimodules|lucide-react-native|react-native-svg|@sentry/.*)/)",
+    "node_modules/(?!(react-native|react-native-mmkv|react-native-reanimated|react-native-worklets|@react-native|@react-navigation|expo(nent)?|expo-router|@expo(nent)?/.*|expo-.*|@expo/.*|@unimodules/.*|unimodules|lucide-react-native|react-native-svg|@sentry/.*)/)",
   ],
 };

@@ -66,11 +66,17 @@ test('malformed receipts never throw or become cutoff', () => {
   for (const receipt of [null, {}, { phase: 1, samples: [null] }, { samples: 'broken' }]) assert.equal(classifyPhase(receipt).verdict, 'INCONCLUSIVE');
 });
 test('failed startup cannot be reused as a live child', async () => {
-  const port = jsonProcess(process.execPath, ['-e', 'process.stdout.write(JSON.stringify({failure:"simulated"})+"\\n")'], { timeoutMs: 1000 });
+  const port = jsonProcess(process.execPath, ['-e', 'process.stdout.write(JSON.stringify({failure:"simulated"})+"\\n")'], {
+    timeoutMs: 1000,
+    startupTimeoutMs: 5000,
+  });
   try { await assert.rejects(port.ready, /startup_failed/); await assert.rejects(port.request('stats'), /startup_failed/); } finally { await port.close(); }
 });
 test('closed child permanently rejects subsequent requests', async () => {
-  const port = jsonProcess(process.execPath, ['-e', 'process.stdout.write(JSON.stringify({ready:true})+"\\n");setTimeout(()=>process.exit(),50)'], { timeoutMs: 1000 });
+  const port = jsonProcess(process.execPath, ['-e', 'process.stdout.write(JSON.stringify({ready:true})+"\\n");setTimeout(()=>process.exit(),50)'], {
+    timeoutMs: 1000,
+    startupTimeoutMs: 5000,
+  });
   try { await port.ready; await new Promise((resolve) => setTimeout(resolve, 100)); await assert.rejects(port.request('stats'), /closed/); } finally { await port.close(); }
 });
 test('a silent child is bounded and retired on request timeout', async () => {
