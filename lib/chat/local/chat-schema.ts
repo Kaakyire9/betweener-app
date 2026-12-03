@@ -6,7 +6,7 @@ import { CHAT_READ_PREFERENCE_SNAPSHOT_SCHEMA_SQL } from '@/lib/chat/local/chat-
 import { CHAT_PRIVATE_UNREAD_SCHEMA_SQL } from '@/lib/chat/local/chat-private-unread-schema';
 
 export const CHAT_DB_NAME = 'betweener_chat.db';
-export const CHAT_SCHEMA_VERSION = 22;
+export const CHAT_SCHEMA_VERSION = 24;
 
 export type ChatGenerationIdentity = { generationId: string; targetId: string };
 export type ChatMutationGenerationPhase =
@@ -212,8 +212,29 @@ export type ChatViewOnceStatusRow = {
   thread_id: string;
   viewed_by_me: number;
   viewed_by_peer: number;
+  open_attempt_id: string | null;
+  open_attempt_expires_at: string | null;
   updated_at: string;
 };
+
+export type ChatComposerDraftRow = {
+  owner_user_id: string;
+  thread_id: string;
+  text: string;
+  updated_at: string;
+};
+
+export const CHAT_COMPOSER_DRAFT_SCHEMA_SQL = `
+create table if not exists chat_composer_drafts (
+  owner_user_id text not null,
+  thread_id text not null,
+  text text not null check(length(text) <= 4000),
+  updated_at text not null,
+  primary key(owner_user_id, thread_id)
+);
+create index if not exists idx_chat_composer_drafts_owner_updated
+  on chat_composer_drafts(owner_user_id, updated_at desc);
+`;
 
 // Both PostgREST's UTC timestamps and legacy ISO cache timestamps use this key,
 // with fractional seconds normalized to six digits before comparing an ID tie.
@@ -508,6 +529,8 @@ create table if not exists chat_view_once_status (
   thread_id text not null,
   viewed_by_me integer not null default 0,
   viewed_by_peer integer not null default 0,
+  open_attempt_id text null,
+  open_attempt_expires_at text null,
   updated_at text not null,
   primary key(owner_user_id, message_id)
 );
@@ -579,4 +602,5 @@ ${CHAT_READ_OBSERVATION_SCHEMA_SQL}
 ${CHAT_READ_PREFERENCE_SNAPSHOT_SCHEMA_SQL}
 ${CHAT_OUTBOX_SEQUENCE_SCHEMA_SQL}
 ${CHAT_PRIVATE_UNREAD_SCHEMA_SQL}
+${CHAT_COMPOSER_DRAFT_SCHEMA_SQL}
 `;

@@ -7,6 +7,23 @@ export type EmojiOnlyPresentation = {
   sequences: string[];
 };
 
+export type EmojiOnlyRenderMetrics = {
+  fontSize: number;
+  lineHeight: number;
+  minWidth: number;
+};
+
+/** Android color emoji glyphs render optically larger than their iOS peers. */
+export const getEmojiOnlyRenderMetrics = (
+  presentation: EmojiOnlyPresentation,
+  platform: string,
+): EmojiOnlyRenderMetrics => {
+  const scale = platform === 'android' ? 0.75 : 1;
+  const fontSize = Math.round(presentation.fontSize * scale);
+  const lineHeight = Math.round(presentation.lineHeight * scale);
+  return { fontSize, lineHeight, minWidth: fontSize + 6 };
+};
+
 const ISOLATED_EMOJI_MODIFIER = /^\p{Emoji_Modifier}$/u;
 const ISOLATED_REGIONAL_INDICATOR = /^\p{Regional_Indicator}$/u;
 const PERMITTED_WHITESPACE = /^\s*$/u;

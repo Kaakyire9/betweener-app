@@ -80,6 +80,7 @@ function createFixture({
     },
   };
   const reads = [], alerts = [], writes = [], viewed = {}, claims = [], directories = new Set([cacheRoot]);
+  const attempts = new Map();
   const result = { data: { public_key: 'peer-pk' }, error: null };
   const query = {
     select: () => query, eq: () => query, update: () => query,
@@ -109,8 +110,20 @@ function createFixture({
         }];
       },
     },
-    'react-native': { AppState: appState, Alert: { alert: (...args) => alerts.push(args) }, Keyboard: { dismiss() {} } },
+    'react-native': {
+      AppState: appState,
+      Alert: { alert: (...args) => alerts.push(args) },
+      Keyboard: { dismiss() {} },
+      Platform: { OS: 'ios' },
+    },
     'expo-haptics': { selectionAsync: async () => {} },
+    'expo-screen-capture': {
+      isAvailableAsync: async () => true,
+      preventScreenCaptureAsync: async () => {},
+      allowScreenCaptureAsync: async () => {},
+      enableAppSwitcherProtectionAsync: async () => {},
+      disableAppSwitcherProtectionAsync: async () => {},
+    },
     'expo-crypto': { randomUUID },
     'expo-file-system/legacy': {
       cacheDirectory: cacheRoot,
@@ -138,11 +151,39 @@ function createFixture({
       return dataClient;
     } },
     '@/lib/auth/application-chat-owner': { getApplicationChatSession: () => ({ owner }) },
-    '@/lib/chat/attachment-lifecycle': { prepareViewOnceAttachment: async (id) => {
-      claims.push(id);
-      return claimMedia ? claimMedia(id) : claim;
-    } },
+    '@/lib/chat/attachment-lifecycle': {
+      createViewOnceOpenAttemptId: randomUUID,
+      prepareViewOnceAttachment: async (id) => {
+        claims.push(id);
+        return claimMedia ? claimMedia(id) : claim;
+      },
+    },
     '@/lib/chat/local/chat-db': { ChatRepository: {
+      async getViewOnceStatuses(_owner, ids) {
+        return ids.flatMap((id) => {
+          const attempt = attempts.get(id);
+          if (!attempt && !viewed[id]) return [];
+          return [{
+            message_id: id,
+            viewed_by_me: viewed[id]?.viewedByMe ? 1 : 0,
+            viewed_by_peer: viewed[id]?.viewedByPeer ? 1 : 0,
+            open_attempt_id: attempt?.attemptId ?? null,
+            open_attempt_expires_at: attempt?.expiresAt ?? null,
+          }];
+        });
+      },
+      async getOrCreateViewOnceOpenAttempt(_owner, _thread, id, attemptId, expiresAt) {
+        const existing = attempts.get(id);
+        if (existing && Date.parse(existing.expiresAt) > Date.now()) return existing;
+        const attempt = { attemptId, expiresAt };
+        attempts.set(id, attempt);
+        return attempt;
+      },
+      async completeViewOnceOpenAttempt(_owner, _thread, id, attemptId) {
+        if (attempts.get(id)?.attemptId !== attemptId) return false;
+        attempts.delete(id);
+        return true;
+      },
       async upsertViewOnceStatuses(...args) { reads.push(args); },
     } },
     '@/lib/e2ee': {
@@ -205,7 +246,7 @@ test('closing during a synthetic view-once fetch without unmounting prevents pla
   });
   const open = fixture.render().openViewOnceMessage(message);
   const signal = await started.promise;
-  assert.equal(fixture.viewed[message.id]?.viewedByMe, true);
+  assert.notEqual(fixture.viewed[message.id]?.viewedByMe, true);
   await fixture.render().closeViewOnceMessage();
   finish.resolve(available());
   await open;
@@ -286,7 +327,7 @@ test('A to B to A during decryption leaves no stale plaintext and wipes temporar
   assert.equal(fixture.alerts.length, 0);
 });
 
-test('a late irreversible claim is projected on dismissal only for its live owner and thread', async () => {
+test('a late claim stays resumable without projecting plaintext or a false completed view', async () => {
   for (const departure of ['dismiss', 'thread-change', 'logout', 'unmount']) {
     const started = deferred();
     const finish = deferred();
@@ -304,14 +345,14 @@ test('a late irreversible claim is projected on dismissal only for its live owne
     await open;
     assert.deepEqual(fixture.writes, [], departure);
     assert.equal(fixture.alerts.length, 0, departure);
-    assert.equal(fixture.reads.length, departure === 'dismiss' ? 1 : 0, departure);
+    assert.equal(fixture.reads.length, 0, departure);
   }
 });
 
 test('unsupported or expired signed reads do not leave a playback file', async () => {
   const fixture = createFixture({ fetchMedia: async () => new Response(null, { status: 403 }) });
   await fixture.render().openViewOnceMessage(message);
-  assert.equal(fixture.viewed[message.id]?.viewedByMe, true);
+  assert.notEqual(fixture.viewed[message.id]?.viewedByMe, true);
   assert.equal(fixture.render().viewOnceModalMessage, null);
   assert.deepEqual(fixture.writes, []);
   assert.equal(fixture.alerts.length, 1);
@@ -344,7 +385,7 @@ test('a native storage error after writing partial data retires the file and nev
   assert.equal(fixture.render().viewOnceMediaUri, null);
   assert.equal(files.size, 0);
   assert.equal(fixture.alerts.length, 1);
-  assert.equal(fixture.viewed[message.id]?.viewedByMe, true);
+  assert.notEqual(fixture.viewed[message.id]?.viewedByMe, true);
 });
 
 test('a failed delete scrubs plaintext and restart sweeps abandoned owned files only', async () => {

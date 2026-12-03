@@ -10,6 +10,7 @@ import {
 } from "@/lib/chat/chat-list-preview";
 import type { ChatExpressionMediaKind } from '@/lib/chat/expressions/chat-gif-provider';
 import type { CanonicalReceipt } from '@/lib/chat/canonical-receipts';
+import { getChatComposerDraftPreview } from '@/lib/chat/drafts/chat-composer-draft';
 
 type MessageType = 'text' | 'voice' | 'image' | 'mood_sticker' | 'video' | 'document' | 'location';
 type LocalStatus = 'deleted' | 'queued' | 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -75,6 +76,7 @@ type UseChatListRowPresentationArgs = {
   failedAvatarUris: Record<string, string>;
   theme: ThemePalette;
   isDark: boolean;
+  draftText?: string | null;
 };
 
 const getConversationReceiptIconState = (
@@ -165,6 +167,7 @@ export const useChatListRowPresentation = ({
   failedAvatarUris,
   theme,
   isDark,
+  draftText,
 }: UseChatListRowPresentationArgs) => {
   return useMemo(() => {
     const isBlocked = Boolean(item.blockStatus);
@@ -192,6 +195,9 @@ export const useChatListRowPresentation = ({
       !isLeftBetweener &&
       Boolean(typingExpiresAtByPeer[item.id] && typingExpiresAtByPeer[item.id] > Date.now());
     const messagePreview = getLastMessagePreview(item.lastMessage);
+    const draftPreview = !isTyping && !isBlocked && !isLeftBetweener
+      ? getChatComposerDraftPreview(draftText)
+      : null;
     const { previewText: normalPreviewText } = resolveChatListPreview({
       messagePreview,
       editedAt: isLastMessageDeleted ? null : item.lastMessage.editedAt,
@@ -204,7 +210,7 @@ export const useChatListRowPresentation = ({
           : null,
       isTyping,
     });
-    const previewText = !isTyping && !isBlocked && item.callPreview ? item.callPreview.text : isTyping
+    const previewText = draftPreview ?? (!isTyping && !isBlocked && item.callPreview ? item.callPreview.text : isTyping
       ? 'Typing...'
       : formatConversationPreview({
           messagePreview: normalPreviewText,
@@ -212,7 +218,7 @@ export const useChatListRowPresentation = ({
           reactionEmoji: item.lastMessage.reactionPreview?.emoji,
           reactionUserId: item.lastMessage.reactionPreview?.userId,
           currentUserId: userId,
-        });
+        }));
     const avatarUri = item.matchedUser.avatar_url || null;
     const shouldUseFallbackAvatar = !avatarUri || failedAvatarUris[item.id] === avatarUri;
     const avatarPalette = getProfilePlaceholderPalette(item.matchedUser.id || item.matchedUser.name);
@@ -226,6 +232,7 @@ export const useChatListRowPresentation = ({
       isOnline,
       receiptIcon,
       isTyping,
+      hasDraft: Boolean(draftPreview),
       previewText,
       avatarUri,
       shouldUseFallbackAvatar,
@@ -242,6 +249,7 @@ export const useChatListRowPresentation = ({
     activeMomentPeerUserIds,
     failedAvatarUris,
     isDark,
+    draftText,
     item,
     presenceNow,
     theme,

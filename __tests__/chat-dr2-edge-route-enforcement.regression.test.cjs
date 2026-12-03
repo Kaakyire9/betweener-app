@@ -31,6 +31,7 @@ const attachmentId = 'da200000-0000-4000-8000-000000000004';
 const generationId = 'da200000-0000-4000-8000-000000000005';
 const targetId = 'da200000-0000-4000-8000-000000000006';
 const permit = 'da200000-0000-4000-8000-000000000007';
+const viewOnceAttemptId = 'da200000-0000-4000-8000-000000000008';
 const locator = `${owner}/${peer}/synthetic-image.jpeg`;
 const projectUrl = 'https://xsgzxadwuxuziubglvps.supabase.co';
 const trustedUrl = `${projectUrl}/storage/v1/object/sign/chat-media/${locator}?token=synthetic-bearer`;
@@ -63,9 +64,14 @@ function fixture(slug, options = {}) {
         });
         return { data: options.grants[mediaReads++] };
       }
-      if (name === 'rpc_claim_view_once_attachment' && options.allowViewOnce) {
+      if (name === 'rpc_claim_view_once_attachment_v2' && options.allowViewOnce) {
+        assert.deepEqual(structuredClone(args), {
+          p_message_id: messageId,
+          p_attempt_id: viewOnceAttemptId,
+        });
         if (options.claimError) return { error: options.claimError };
-        return { data: [{ attachment_id: attachmentId, bucket_id: 'chat-media', storage_path: locator }] };
+        return { data: [{ attachment_id: attachmentId, bucket_id: 'chat-media', storage_path: locator,
+          resume_until: '2026-12-03T12:02:00Z' }] };
       }
       unexpected(name);
     },
@@ -203,7 +209,7 @@ test('installed legacy Edge contracts hold before moderation, lookup, mutation o
     ['chat-attachment-finalize', { mode: 'moderate_image_batch', contractVersion: '1.2.0' }],
     ['chat-attachment-finalize', { mode: 'get_publication_outcome', contractVersion: '1.2.0' }],
     ['chat-attachment-finalize', { mode: 'cancel' }],
-    ['chat-attachment-consume', { mode: 'consume', messageId }],
+    ['chat-attachment-consume', { mode: 'consume', messageId, attemptId: viewOnceAttemptId }],
     ['get_signed_viewonce_url', { message_id: messageId }],
     ['mark_viewonce_viewed', { message_id: messageId, delete_object: true }],
     ['chat-attachment-retention', {}],
@@ -253,7 +259,7 @@ test('ordinary Chat maintenance blocks native mutations before provider or stora
     ['private-message-guard-send', { action: 'edit', messageId, text: 'Edit while held' }],
     ['chat-attachment-finalize', { mode: 'finalize_batch' }],
     ['chat-attachment-finalize', { mode: 'cancel_item' }],
-    ['chat-attachment-consume', { mode: 'consume', messageId }],
+    ['chat-attachment-consume', { mode: 'consume', messageId, attemptId: viewOnceAttemptId }],
   ]) {
     const edge = fixture(slug, { states: ['normal'], maintenanceDecisions: [{ held: true, revision: '1' }] });
     const response = await edge.invoke(body);
@@ -299,7 +305,9 @@ test('SQL maintenance denial keeps the exact retry contract when the Edge check 
   const heldAtCommit = { code: 'PT503', message: 'CHAT_MAINTENANCE_HELD' };
   const textEdge = fixture('private-message-guard-send', { states: ['normal'], allowText: true, sendError: heldAtCommit });
   const mediaEdge = fixture('chat-attachment-consume', { states: ['normal'], allowViewOnce: true, claimError: heldAtCommit });
-  for (const [edge, body] of [[textEdge, text], [mediaEdge, { mode: 'consume', messageId }]]) {
+  for (const [edge, body] of [[textEdge, text], [mediaEdge, {
+    mode: 'consume', messageId, attemptId: viewOnceAttemptId,
+  }]]) {
     const response = await edge.invoke(body);
     assert.equal(response.status, 503);
     assert.equal((await response.json()).code, 'CHAT_MAINTENANCE_HELD');
@@ -309,7 +317,7 @@ test('SQL maintenance denial keeps the exact retry contract when the Edge check 
 
 test('healthy atomic view-once keeps the previous claim-then-sign contract', async () => {
   const edge = fixture('chat-attachment-consume', { states: ['normal'], allowViewOnce: true });
-  const response = await edge.invoke({ mode: 'consume', messageId });
+  const response = await edge.invoke({ mode: 'consume', messageId, attemptId: viewOnceAttemptId });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).signedUrl, trustedUrl);
   assert.deepEqual(edge.calls.map(([operation, name]) => operation === 'service-rpc' ? name : operation), [
@@ -415,7 +423,7 @@ test('view-once cannot release an earlier generation bearer after healthy status
     allowViewOnce: true,
     states: ['normal', 'normal', { state: 'normal', generationId: peer, targetId }],
   });
-  const response = await edge.invoke({ mode: 'consume', messageId });
+  const response = await edge.invoke({ mode: 'consume', messageId, attemptId: viewOnceAttemptId });
   assert.equal(response.status, 503);
   assert.equal((await response.json()).signedUrl, undefined);
   assert.equal(edge.calls.filter(([type]) => type === 'sign').length, 1);

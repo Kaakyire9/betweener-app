@@ -57,6 +57,7 @@ type UseChatThreadScreenUiArgs = {
   setOldestTimestamp: Dispatch<SetStateAction<Date | null>>;
   setBlockStatus: Dispatch<SetStateAction<string | null>>;
   setChatSearchQuery: Dispatch<SetStateAction<string>>;
+  remoteMutationsEnabled: boolean;
 };
 
 export const useChatThreadScreenUi = ({
@@ -96,6 +97,7 @@ export const useChatThreadScreenUi = ({
   setOldestTimestamp,
   setBlockStatus,
   setChatSearchQuery,
+  remoteMutationsEnabled,
 }: UseChatThreadScreenUiArgs) => {
   const [reportModalVisible, setReportModalVisible] = useState(false);
   const [reportReasonId, setReportReasonId] = useState<string | null>(null);
@@ -109,6 +111,15 @@ export const useChatThreadScreenUi = ({
   const [mediaHubVisible, setMediaHubVisible] = useState(false);
   const [mediaTab, setMediaTab] = useState<"media" | "links" | "docs">("media");
   const [clearChatLoading, setClearChatLoading] = useState(false);
+
+  const requireRemoteMutation = useCallback(() => {
+    if (remoteMutationsEnabled) return true;
+    Alert.alert(
+      "Available when reconnected",
+      "This action needs a verified server connection. Your cached conversation remains available offline.",
+    );
+    return false;
+  }, [remoteMutationsEnabled]);
 
   const handleGoBack = useCallback(() => {
     router.replace("/(tabs)/chat");
@@ -177,6 +188,7 @@ export const useChatThreadScreenUi = ({
   const performBlockUser = useCallback(
     async (options: { redirect?: boolean; showSuccessAlert?: boolean } = {}) => {
       if (!userId || !conversationId) return false;
+      if (!requireRemoteMutation()) return false;
       const { redirect = true, showSuccessAlert = true } = options;
       const { error } = await ChatThreadRemoteService.blockUser({
         blockerId: userId,
@@ -207,11 +219,12 @@ export const useChatThreadScreenUi = ({
       }
       return true;
     },
-    [blockedByMeValue, conversationId, setBlockStatus, userId],
+    [blockedByMeValue, conversationId, requireRemoteMutation, setBlockStatus, userId],
   );
 
   const submitReport = useCallback(async () => {
     if (!userId || !conversationId) return;
+    if (!requireRemoteMutation()) return;
     if (!reportReasonId) {
       Alert.alert("Report user", "Select a reason to continue.");
       return;
@@ -263,6 +276,7 @@ export const useChatThreadScreenUi = ({
     reportReasonId,
     reportReasons,
     reportShouldBlock,
+    requireRemoteMutation,
     userId,
   ]);
 
@@ -272,6 +286,7 @@ export const useChatThreadScreenUi = ({
 
   const unblockUser = useCallback(async () => {
     if (!userId || !conversationId) return;
+    if (!requireRemoteMutation()) return;
     const { error } = await ChatThreadRemoteService.unblockUser({
       blockerId: userId,
       blockedId: conversationId,
@@ -283,7 +298,7 @@ export const useChatThreadScreenUi = ({
     }
     setBlockStatus(null);
     Alert.alert("Unblocked", "You can message each other again.");
-  }, [conversationId, setBlockStatus, userId]);
+  }, [conversationId, requireRemoteMutation, setBlockStatus, userId]);
 
   const confirmUnblockUser = useCallback(() => {
     Alert.alert("Unblock user?", "You will be able to message each other again.", [
@@ -346,6 +361,7 @@ export const useChatThreadScreenUi = ({
 
   const clearChatForMe = useCallback(async () => {
     if (!userId || !activePeerMessageUserId) return;
+    if (!requireRemoteMutation()) return;
     setClearChatLoading(true);
 
     try {
@@ -385,6 +401,7 @@ export const useChatThreadScreenUi = ({
     activePeerMessageUserId,
     fetchHiddenMessages,
     fetchMessages,
+    requireRemoteMutation,
     setHasMore,
     setMessages,
     setOldestTimestamp,

@@ -65,7 +65,10 @@ describe('chat attachment lifecycle', () => {
       },
     });
 
-    await expect(consumeViewOnceAttachment('message-id')).rejects.toMatchObject({
+    await expect(consumeViewOnceAttachment(
+      'message-id',
+      '11111111-1111-4111-8111-111111111111',
+    )).rejects.toMatchObject({
       code: 'view_once_already_consumed',
       message: 'view_once_already_consumed',
     });
@@ -213,12 +216,17 @@ describe('chat attachment lifecycle', () => {
         encryptedMediaNonce: 'media-nonce',
         encryptedMediaAlg: 'nacl-secretbox',
         senderPublicKey: 'sender-public-key',
+        resumeUntil: '2026-12-03T12:02:00.000Z',
       },
       error: null,
     });
 
-    await expect(consumeViewOnceAttachment('message-id')).resolves.toMatchObject({
+    await expect(consumeViewOnceAttachment(
+      'message-id',
+      '11111111-1111-4111-8111-111111111111',
+    )).resolves.toMatchObject({
       senderPublicKey: 'sender-public-key',
+      resumeUntil: '2026-12-03T12:02:00.000Z',
     });
   });
 });

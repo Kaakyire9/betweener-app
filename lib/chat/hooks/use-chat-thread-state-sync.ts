@@ -42,6 +42,7 @@ type UseChatThreadStateSyncArgs = {
   viewOnceStatusRef: MutableRefObject<
     Record<string, { viewedByMe: boolean; viewedByPeer: boolean }>
   >;
+  remoteSyncEnabled: boolean;
 };
 
 const areReactionListsEqual = (
@@ -78,6 +79,7 @@ export const useChatThreadStateSync = ({
   setMessages,
   setViewOnceStatus,
   viewOnceStatusRef,
+  remoteSyncEnabled,
 }: UseChatThreadStateSyncArgs) => {
   const [isChatMuted, setIsChatMuted] = useState(false);
   const [isChatPinned, setIsChatPinned] = useState(false);
@@ -157,7 +159,7 @@ export const useChatThreadStateSync = ({
   );
 
   const fetchHiddenMessages = useCallback(async () => {
-    if (!userId || !activePeerMessageUserId) return;
+    if (!remoteSyncEnabled || !userId || !activePeerMessageUserId) return;
     const { data, error } = await ChatThreadRemoteService.fetchHiddenMessages({
       currentUserId: userId,
       peerUserId: activePeerMessageUserId,
@@ -171,7 +173,7 @@ export const useChatThreadStateSync = ({
     void ChatRepository.deleteMessages(userId, activePeerMessageUserId, ids).catch((deleteError) =>
       console.log("[chat] delete hidden local messages error", deleteError),
     );
-  }, [activePeerMessageUserId, updateHiddenMessageIds, userId]);
+  }, [activePeerMessageUserId, remoteSyncEnabled, updateHiddenMessageIds, userId]);
 
   const syncMessageReactions = useCallback(async (messageIds: string[]) => {
     if (!userId || messageIds.length === 0) return;
@@ -300,7 +302,7 @@ export const useChatThreadStateSync = ({
   }, [setMessages]);
 
   const fetchBlockStatus = useCallback(async () => {
-    if (!userId || !conversationId) return;
+    if (!remoteSyncEnabled || !userId || !conversationId) return;
     const isCurrentScope = captureOrdinaryChatRealtimeScope(userId);
     if (!isCurrentScope) return;
     const { data, error } = await ChatThreadRemoteService.fetchBlockStatus({
@@ -321,7 +323,7 @@ export const useChatThreadStateSync = ({
     const blockedByMe = rows.some((row) => row.blocker_id === userId);
     const blockedByThem = rows.some((row) => row.blocker_id === conversationId);
     setBlockStatus(blockedByMe ? blockedByMeValue : blockedByThem ? blockedByThemValue : null);
-  }, [blockedByMeValue, blockedByThemValue, conversationId, userId]);
+  }, [blockedByMeValue, blockedByThemValue, conversationId, remoteSyncEnabled, userId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -352,7 +354,7 @@ export const useChatThreadStateSync = ({
       let nextMuted = localMuted;
       let nextPinned = localPinned;
 
-      if (userId && chatPrefsPeerUserId) {
+      if (remoteSyncEnabled && userId && chatPrefsPeerUserId) {
         const { data, error } = await ChatThreadRemoteService.fetchChatPrefs({
           currentUserId: userId,
           peerUserId: chatPrefsPeerUserId,
@@ -415,7 +417,15 @@ export const useChatThreadStateSync = ({
     return () => {
       isMounted = false;
     };
-  }, [chatPrefsPeerUserId, chatPrefsStorageKey, conversationId, persistChatPrefsLocalSnapshot, routeId, userId]);
+  }, [
+    chatPrefsPeerUserId,
+    chatPrefsStorageKey,
+    conversationId,
+    persistChatPrefsLocalSnapshot,
+    remoteSyncEnabled,
+    routeId,
+    userId,
+  ]);
 
   useEffect(() => {
     chatPrefsStateRef.current = {
@@ -425,7 +435,7 @@ export const useChatThreadStateSync = ({
   }, [isChatMuted, isChatPinned]);
 
   useEffect(() => {
-    if (!userId || !activePeerMessageUserId) return;
+    if (!remoteSyncEnabled || !userId || !activePeerMessageUserId) return;
     const isCurrentScope = captureOrdinaryChatRealtimeScope(userId);
     if (!isCurrentScope) return;
     let cancelled = false;
@@ -458,10 +468,17 @@ export const useChatThreadStateSync = ({
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [activePeerMessageUserId, hiddenMessageIdsRef, setMessages, updateHiddenMessageIds, userId]);
+  }, [
+    activePeerMessageUserId,
+    hiddenMessageIdsRef,
+    remoteSyncEnabled,
+    setMessages,
+    updateHiddenMessageIds,
+    userId,
+  ]);
 
   useEffect(() => {
-    if (!userId || !conversationId) return;
+    if (!remoteSyncEnabled || !userId || !conversationId) return;
     const isCurrentScope = captureOrdinaryChatRealtimeScope(userId);
     if (!isCurrentScope) return;
     let cancelled = false;
@@ -533,10 +550,10 @@ export const useChatThreadStateSync = ({
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [blockedByMeValue, blockedByThemValue, conversationId, fetchBlockStatus, userId]);
+  }, [blockedByMeValue, blockedByThemValue, conversationId, fetchBlockStatus, remoteSyncEnabled, userId]);
 
   useEffect(() => {
-    if (!userId || !chatPrefsPeerUserId) return;
+    if (!remoteSyncEnabled || !userId || !chatPrefsPeerUserId) return;
     const isCurrentScope = captureOrdinaryChatRealtimeScope(userId);
     if (!isCurrentScope) return;
     let cancelled = false;
@@ -574,14 +591,14 @@ export const useChatThreadStateSync = ({
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [chatPrefsPeerUserId, conversationId, isChatMuted, isChatPinned, userId]);
+  }, [chatPrefsPeerUserId, conversationId, isChatMuted, isChatPinned, remoteSyncEnabled, userId]);
 
   useFocusEffect(
     useCallback(() => {
-      if (!userId || !conversationId) return () => {};
+      if (!remoteSyncEnabled || !userId || !conversationId) return () => {};
       void fetchBlockStatus();
       return () => {};
-    }, [conversationId, fetchBlockStatus, userId]),
+    }, [conversationId, fetchBlockStatus, remoteSyncEnabled, userId]),
   );
 
   useEffect(() => {
@@ -619,7 +636,7 @@ export const useChatThreadStateSync = ({
       ) {
         pendingChatPrefsOverrideRef.current = null;
       }
-      if (!userId) return;
+      if (!remoteSyncEnabled || !userId) return;
       const { error } = await ChatThreadRemoteService.upsertChatPrefs({
         currentUserId: userId,
         peerUserId: chatPrefsPeerUserId,
@@ -639,6 +656,7 @@ export const useChatThreadStateSync = ({
     isChatPinned,
     peerResolved,
     persistChatPrefsLocalSnapshot,
+    remoteSyncEnabled,
     userId,
   ]);
 

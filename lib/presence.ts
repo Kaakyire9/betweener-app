@@ -60,6 +60,26 @@ export const getPresenceDisplay = (lastActive?: string | null, now = Date.now())
   };
 };
 
+/**
+ * Keeps recent activity useful without exposing discouraging long raw ages.
+ * Exact minute/hour values are reserved for the period where they help users.
+ */
+export const formatChatLastSeen = (lastActive?: string | Date | null, now = Date.now()) => {
+  const time = lastActive instanceof Date ? lastActive.getTime() : getLastActiveTime(lastActive);
+  if (time == null || Number.isNaN(time)) return null;
+  const ageMs = Math.max(0, now - time);
+  const minutes = Math.floor(ageMs / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'yesterday';
+  if (days < 7) return 'this week';
+  if (days < 30) return 'recently';
+  return 'a while ago';
+};
+
 export const getAuthoritativePresenceDisplay = (
   online?: boolean | null,
   lastActive?: string | null,

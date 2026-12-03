@@ -18,6 +18,7 @@ import {
   useChatListSync,
 } from "@/lib/chat/hooks/use-chat-list-sync";
 import { useChatThreads } from "@/lib/chat/hooks/use-chat-threads";
+import { useChatComposerDrafts } from '@/lib/chat/hooks/use-chat-composer-drafts';
 import { useVersionedPrivateUnreadList } from '@/lib/chat/hooks/use-versioned-private-unread-list';
 import { isVersionedPrivateUnreadListEnabled } from '@/lib/chat/sync/chat-private-unread-list-gate';
 import { projectPrivateUnreadForList } from '@/lib/chat/list/chat-private-unread-projection';
@@ -92,6 +93,11 @@ import { useJournalPreviews } from "@/features/connect/journal/use-journal-feed"
 import { ChatNewMatchesStrip } from "@/components/chat/ChatNewMatchesStrip";
 import { ChatRecoveryStatus } from '@/components/chat/ChatRecoveryStatus';
 import { RecoveredChatList } from '@/components/chat/RecoveredChatProjection';
+import { useChatOfflineReadAdmission } from '@/lib/chat/hooks/use-chat-offline-read-admission';
+import {
+  isChatOfflineReadLeaseSessionCurrent,
+  type ChatOfflineReadLease,
+} from '@/lib/chat/offline/chat-offline-read-admission';
 
 const NEW_MATCHES_REFRESH_INTERVAL_MS = 45_000;
 const CHAT_LIST_FOCUS_REFRESH_INTERVAL_MS = 30_000;
@@ -110,16 +116,31 @@ const QUICK_REPORT_REASONS = [
 export default function ChatScreen() {
   const { user } = useAuth();
   const admission = useChatRecoveryAdmission(user?.id);
-  if (user && !admission.permitted) return <ChatRecoveryStatus phase={admission.phase} />;
+  const offlineRead = useChatOfflineReadAdmission(user?.id, admission);
+  const localReadLease = offlineRead.lease?.phase === 'NORMAL' ? offlineRead.lease : null;
+  if (user && !admission.permitted && !localReadLease) return <ChatRecoveryStatus phase={admission.phase} />;
   if (user && admission.phase === 'RECOVERED') return <RecoveredChatList key={user.id} ownerUserId={user.id} />;
-  return <ConversationList key={user?.id ?? 'signed-out'} admission={admission} />;
+  return <ConversationList
+    key={user?.id ?? 'signed-out'}
+    admission={admission}
+    localReadLease={localReadLease}
+  />;
 }
 
-function ConversationList({ admission }: { admission: ReturnType<typeof useChatRecoveryAdmission> }) {
+function ConversationList({ admission, localReadLease }: {
+  admission: ReturnType<typeof useChatRecoveryAdmission>;
+  localReadLease: ChatOfflineReadLease | null;
+}) {
   const { user, profile } = useAuth();
   const isCurrentChatScope = useCallback(
     () => admission.permitted && getChatGenerationAdmission(user?.id) === admission,
     [admission, user?.id],
+  );
+  const isCurrentLocalProjection = useCallback(
+    () => isCurrentChatScope() || Boolean(
+      localReadLease && isChatOfflineReadLeaseSessionCurrent(localReadLease)
+    ),
+    [isCurrentChatScope, localReadLease],
   );
   const { profileId: currentProfileId } = useResolvedProfileId(user?.id ?? null, profile?.id ?? null);
   const insets = useSafeAreaInsets();
@@ -184,7 +205,7 @@ function ConversationList({ admission }: { admission: ReturnType<typeof useChatR
   const [typingExpiresAtByPeer, setTypingExpiresAtByPeer] = useState<Record<string, number>>({});
   const [presenceNow, setPresenceNow] = useState(() => Date.now());
   const prepareThreadOpen = useCallback(async (peerUserId: string) => {
-    if (!user?.id || !peerUserId) return;
+    if (!user?.id || !peerUserId || !isCurrentLocalProjection()) return;
     const key = buildChatThreadStoreKey(user.id, peerUserId);
     if (peekOfflineSnapshot(key) !== null) return;
     try {
@@ -192,7 +213,7 @@ function ConversationList({ admission }: { admission: ReturnType<typeof useChatR
     } catch {
       // Cache warming is an optimization; the route remains available if local storage is unavailable.
     }
-  }, [user?.id]);
+  }, [isCurrentLocalProjection, user?.id]);
   const {
     searchQuery,
     setSearchQuery,
@@ -228,6 +249,7 @@ function ConversationList({ admission }: { admission: ReturnType<typeof useChatR
     ownerUserId: user?.id ?? null,
     includeArchived: true,
   });
+  const composerDraftsByThread = useChatComposerDrafts(user?.id);
   const deserializeConversationCache = useCallback(
     (raw: unknown) => deserializeConversations(raw, user?.id),
     [user?.id],
@@ -874,12 +896,13 @@ function ConversationList({ admission }: { admission: ReturnType<typeof useChatR
   const setPeerPinState = useCallback(
     async (peerUserId: string, pinned: boolean, muted: boolean) => {
       if (!user?.id) return;
+      if (!isCurrentChatScope()) return;
       const { error } = await upsertChatPref(user.id, peerUserId, { pinned, muted });
       if (error) {
         console.log('[chat] chat prefs upsert error', error);
       }
     },
-    [user?.id],
+    [isCurrentChatScope, user?.id],
   );
 
   const applyListActivity = useCallback(
@@ -1175,6 +1198,7 @@ function ConversationList({ admission }: { admission: ReturnType<typeof useChatR
 
   useChatListSync({
     userId: user?.id ?? null,
+    remoteSyncEnabled: admission.permitted && admission.phase === 'NORMAL',
     isCurrentChatScope,
     refreshConversationsOnFocus,
     fetchConversations,
@@ -1198,6 +1222,7 @@ function ConversationList({ admission }: { admission: ReturnType<typeof useChatR
     conversations,
     setConversations,
     quickReportReasons: QUICK_REPORT_REASONS,
+    canMutateRemote: isCurrentChatScope,
     savePeerVisibilityPref,
     setPeerPinState,
   });
@@ -1295,6 +1320,7 @@ function ConversationList({ admission }: { admission: ReturnType<typeof useChatR
       failedAvatarUris={failedAvatarUris}
       theme={theme}
       isDark={isDark}
+      draftText={composerDraftsByThread[item.id]?.text ?? null}
       styles={styles}
       blockedAvatarSource={BLOCKED_AVATAR_SOURCE}
       onMarkAvatarFailed={markConversationAvatarFailed}
@@ -1368,7 +1394,7 @@ function ConversationList({ admission }: { admission: ReturnType<typeof useChatR
       ) : (
         <FlatList
           data={filteredConversations}
-          extraData={{ presenceNow, typingExpiresAtByPeer }}
+          extraData={{ presenceNow, typingExpiresAtByPeer, composerDraftsByThread }}
           renderItem={renderConversation}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.conversationsList}
@@ -1848,6 +1874,10 @@ const createStyles = (theme: typeof Colors.light, isDark: boolean, fabBottom: nu
     },
     typingText: {
       fontFamily: 'Manrope_500Medium',
+      color: theme.accent,
+    },
+    draftMessage: {
+      fontFamily: 'Manrope_600SemiBold',
       color: theme.accent,
     },
     readReceiptIcon: {

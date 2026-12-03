@@ -612,6 +612,7 @@ function createCertificationComposer(fixture, text) {
     createOptimisticTextMessage: fixture.loadModule('lib/chat/messages/chat-message-service').createOptimisticTextMessage,
     enqueueLocalTextMessage: fixture.loadModule('lib/chat/outbox/chat-outbox-drafts').enqueueLocalTextMessage,
     ChatRepository: fixture.repository, ChatOutboxService: fixture.service,
+    ChatComposerDraftRepository: { clear: async () => {} },
     appendMessage: (messages, message) => [...messages, message],
     setMessages: (update) => { state.messages = update(state.messages); },
     setInputText: (value) => { draft.current = value; revision.current++; },
@@ -2134,7 +2135,8 @@ for (const kind of ['image', 'voice', 'view-once']) {
         : { type: 'image', payload: { kind: 'chat_view_once_send', localUri: 'file:///fixture-only/ciphertext.jpg.enc',
           fileName: 'ciphertext.jpg.enc', contentType: 'image/jpeg', attachmentType: 'image', attachmentId: 'encrypted-image',
           encryptedKeySender: 'fixture', encryptedKeyReceiver: 'fixture', encryptedKeyNonce: 'fixture',
-          encryptedMediaNonce: 'fixture', senderPublicKey: 'fixture' } };
+          encryptedMediaNonce: 'fixture', senderPublicKey: 'fixture',
+          viewOncePolicyVersion: 'secure-view-once-v1', viewOnceSenderPolicyAttested: true } };
     await fixture.enqueue(alice, id, options);
     const paused = fixture.pauseSend();
     const flushing = fixture.service.flushPending(alice);
@@ -2357,6 +2359,130 @@ test('R06: resolving an uncertain photo wakes its blocked later message', { time
   assert.equal(fixture.outbox(alice, 'b-later-text').status, 'sent');
 });
 
+test('M1.6D: an exact approved preflight resumes the same durable photo finalization', { timeout: 10_000 }, async (t) => {
+  const id = 'temp-image-approved-preflight-resume';
+  const lookups = [];
+  const fixture = createDiskBackedMediaFixture(t, {
+    fetch({ url, init, claims, json }) {
+      if (url.pathname !== '/functions/v1/chat-attachment-finalize') return undefined;
+      const request = JSON.parse(init.body);
+      if (request.mode !== outcomeMode) return undefined;
+      assert.equal(claims.sub, alice);
+      lookups.push(request);
+      return json({ outcome: 'READY_TO_FINALIZE' });
+    },
+  });
+  fixture.login(alice, aliceSession);
+  const photo = await enqueueInterruptedPhoto(fixture, id);
+  fixture.restart();
+  fixture.login(alice, aliceReturnSession);
+
+  assert.equal((await fixture.service.flushPending(alice)).sentCount, 1);
+  const resumed = fixture.outbox(alice, id);
+  assert.equal(resumed.status, 'sent');
+  assert.equal(JSON.parse(resumed.payload_json).localUri, photo.localUri);
+  assert.equal(lookups.length, 1);
+  assert.equal(lookups[0].attachments[0].bucketId, 'chat-attachment-staging-v1-2');
+  assert.equal(lookups[0].attachments[0].storagePath,
+    `${alice}/${peer}/${id}/${photo.attachmentId}-attachment.jpg`);
+  assert.equal(lookups[0].attachments[0].previewStoragePath,
+    `${alice}/${peer}/${id}/${photo.attachmentId}-preview.jpg`);
+  assert.deepEqual(fixture.uploads, []);
+
+  assert.equal(fixture.preflights.length, 1);
+  assert.equal(fixture.sends.length, 1);
+  assert.deepEqual(fixture.uploads, []);
+  assert.deepEqual(fixture.removedSources, [photo.localUri]);
+});
+
+test('M1.6D: foreground recovery automatically resumes a deferred approved image before its successor', { timeout: 10_000 }, async (t) => {
+  const id = 'temp-image-auto-approved-preflight-resume';
+  let outcome = 'PENDING';
+  const lookups = [];
+  const fixture = createDiskBackedMediaFixture(t, {
+    published() {},
+    fetch({ url, init, json }) {
+      if (url.pathname !== '/functions/v1/chat-attachment-finalize') return undefined;
+      const request = JSON.parse(init.body);
+      if (request.mode !== outcomeMode) return undefined;
+      lookups.push(request);
+      return json({ outcome });
+    },
+  });
+  fixture.login(alice, aliceSession);
+  const photo = await enqueueInterruptedPhoto(fixture, id);
+  await fixture.service.flushPending(alice);
+  const deferred = fixture.outbox(alice, id);
+  assert.deepEqual([deferred.status, deferred.error_code], ['failed', 'MEDIA_OUTCOME_UNRESOLVED']);
+  assert.equal(JSON.parse(deferred.payload_json).publicationOutcomeLookupCount, 1);
+  await fixture.enqueue(alice, 'later-after-auto-media');
+
+  outcome = 'READY_TO_FINALIZE';
+  fixture.sqlite.prepare(`update chat_pending_outbox set next_retry_at = ?
+    where owner_user_id = ? and local_message_id = ?`).run('2000-01-01T00:00:00.000Z', alice, id);
+  fixture.restart();
+  fixture.login(alice, aliceReturnSession);
+
+  const recovered = await fixture.service.flushPending(alice);
+  assert.equal(recovered.sentCount, 1);
+  assert.equal(fixture.outbox(alice, id).status, 'sent');
+  assert.equal(fixture.outbox(alice, 'later-after-auto-media').status, 'queued');
+  assert.equal(lookups.length, 2);
+  assert.equal(fixture.preflights.length, 1);
+  assert.equal(fixture.sends.length, 1);
+  assert.deepEqual(fixture.uploads, []);
+  assert.deepEqual(fixture.removedSources, [photo.localUri]);
+
+  assert.deepEqual((await fixture.repository.getPendingOutboxItems(alice, { recoverInterrupted: true }))
+    .map(({ local_message_id: localMessageId }) => localMessageId), ['later-after-auto-media']);
+  const continuation = await fixture.service.flushPending(alice);
+  assert.equal(continuation.sentCount, 1);
+  assert.equal(fixture.outbox(alice, 'later-after-auto-media').status, 'sent');
+});
+
+test('R06: a server-cancelled resumed photo settles locally and releases its later message', { timeout: 10_000 }, async (t) => {
+  const id = 'temp-image-server-cancelled-after-resume';
+  const calls = [];
+  const fixture = createDiskBackedMediaFixture(t, {
+    fetch({ url, init, claims, json }) {
+      if (url.pathname !== '/functions/v1/chat-attachment-finalize') return undefined;
+      const request = JSON.parse(init.body);
+      if (request.mode === 'cancel' || request.mode === 'cancel_item') return undefined;
+      assert.equal(claims.sub, alice);
+      if (request.mode === outcomeMode) {
+        calls.push([request.mode, 200]);
+        return json({ outcome: 'READY_TO_FINALIZE' });
+      }
+      if (request.mode === 'finalize_batch') {
+        calls.push([request.mode, 422]);
+        return json({ error: 'attachment_batch_cancelled', retryable: false }, 422);
+      }
+      return undefined;
+    },
+  });
+  fixture.login(alice, aliceSession);
+  const photo = await enqueueInterruptedPhoto(fixture, id);
+  fixture.restart();
+  fixture.login(alice, aliceReturnSession);
+
+  assert.equal((await fixture.service.flushPending(alice)).sentCount, 0);
+  const cancelled = fixture.outbox(alice, id);
+  assert.deepEqual([cancelled.status, cancelled.error_code, cancelled.next_retry_at], [
+    'cancelled', 'attachment_batch_cancelled', null,
+  ]);
+  assert.equal(fixture.message(alice, id).status, 'failed');
+  assert.equal(fixture.message(alice, id).error_code, 'attachment_batch_cancelled');
+  await fixture.enqueue(alice, 'later-after-server-cancel');
+
+  const result = await fixture.service.flushPending(alice);
+  assert.equal(fixture.outbox(alice, 'later-after-server-cancel').status, 'queued');
+  assert.equal(fixture.outbox(alice, 'later-after-server-cancel').attempt_count, 1);
+  assert.equal(result.sentCount, 0);
+  assert.deepEqual(calls, [[outcomeMode, 200], ['finalize_batch', 422]]);
+  assert.deepEqual(fixture.uploads, []);
+  assert.deepEqual(fixture.removedSources, [photo.localUri]);
+});
+
 for (const [label, reply] of [
   ['unknown', ({ json }) => json({ outcome: 'UNKNOWN' })],
   ['pending', ({ json }) => json({ outcome: 'PENDING' })],
@@ -2387,15 +2513,18 @@ for (const [label, reply] of [
     fixture.login(alice, aliceReturnSession);
     assert.equal((await fixture.service.flushPending(alice)).sentCount, 0);
     const unresolved = fixture.outbox(alice, id);
-    assert.deepEqual([unresolved.status, unresolved.error_code, unresolved.next_retry_at], [
-      'failed', 'MEDIA_OUTCOME_UNRESOLVED', null,
+    assert.deepEqual([unresolved.status, unresolved.error_code], [
+      'failed', 'MEDIA_OUTCOME_UNRESOLVED',
     ]);
+    assert.ok(Date.parse(unresolved.next_retry_at) > Date.now());
+    assert.equal(JSON.parse(unresolved.payload_json).publicationOutcomeLookupCount, 1);
     assert.equal(unresolved.attempt_count, 1);
     assert.equal(JSON.parse(unresolved.payload_json).localUri, photo.localUri);
     assert.equal(fixture.messageView(alice, id).canonicalReceipt, undefined);
     assert.equal(lookups.length, 1);
     assert.equal(lookups[0].attachments[0].attachmentId, photo.attachmentId);
-    assert.equal(lookups[0].attachments[0].storagePath, undefined);
+    assert.equal(lookups[0].attachments[0].storagePath,
+      `${alice}/${peer}/${id}/${photo.attachmentId}-attachment.jpg`);
 
     fixture.restart();
     fixture.login(alice, aliceReturnSession);
@@ -2406,11 +2535,13 @@ for (const [label, reply] of [
     if (label === 'pending') {
       assert.equal(await fixture.service.checkMediaPublicationOutcome(alice, id), 'unresolved');
       assert.deepEqual(lookups[1], lookups[2]);
-      assert.deepEqual(fixture.outbox(alice, id), unresolved);
+      assert.equal(JSON.parse(fixture.outbox(alice, id).payload_json).publicationOutcomeLookupCount, 3);
     }
     assert.equal(lookups.length, label === 'pending' ? 3 : 2);
     assert.equal(fixture.outbox(alice, id).error_code, 'MEDIA_OUTCOME_UNRESOLVED');
-    assert.equal(fixture.outbox(alice, id).next_retry_at, null);
+    assert.ok(Date.parse(fixture.outbox(alice, id).next_retry_at) > Date.now());
+    assert.equal(JSON.parse(fixture.outbox(alice, id).payload_json).publicationOutcomeLookupCount,
+      label === 'pending' ? 3 : 2);
     assert.deepEqual(fixture.uploads, []);
     assert.deepEqual(fixture.sends, []);
     assert.deepEqual(fixture.preflights, []);
@@ -2600,7 +2731,8 @@ test('M1.6D: an interrupted view-once send checks its exact outcome without anot
   fixture.login(alice, aliceReturnSession);
   assert.equal((await fixture.service.flushPending(alice)).sentCount, 0);
   const outcome = fixture.outbox(alice, id);
-  assert.deepEqual([outcome.status, outcome.error_code, outcome.next_retry_at], ['failed', 'MEDIA_OUTCOME_UNRESOLVED', null]);
+  assert.deepEqual([outcome.status, outcome.error_code], ['failed', 'MEDIA_OUTCOME_UNRESOLVED']);
+  assert.ok(Date.parse(outcome.next_retry_at) > Date.now());
   assert.equal(JSON.parse(outcome.payload_json).localUri, localUri);
   assert.equal(lookups.length, 1);
   assert.deepEqual(fixture.uploads, []);
@@ -2608,7 +2740,7 @@ test('M1.6D: an interrupted view-once send checks its exact outcome without anot
   assert.deepEqual(fixture.removedSources, []);
 });
 
-test('view-once 503 parks the encrypted upload without duplicating or removing it', { timeout: 10_000 }, async (t) => {
+test('sender-encrypted view-once publishes without plaintext moderation or duplicate upload', { timeout: 10_000 }, async (t) => {
   const id = 'temp-view-once-inspection-unavailable';
   const attachmentId = 'd1732000-0000-4000-8000-000000000007';
   const localUri = 'file:///fixture-only/view-once-ciphertext.jpg.enc';
@@ -2630,7 +2762,13 @@ test('view-once 503 parks the encrypted upload without duplicating or removing i
       if (request.mode !== outcomeMode) media.stage(request, encryptedBytes);
       const result = await media.invoke(request);
       calls.push({ request, result });
-      return json(result.body, result.status);
+      const body = result.body?.message
+        ? { ...result.body, message: {
+            ...result.body.message,
+            created_at: result.body.message.created_at ?? '2026-01-01T12:00:00.000Z',
+          } }
+        : result.body;
+      return json(body, result.status);
     },
   });
   fixture.login(alice, aliceSession);
@@ -2643,34 +2781,27 @@ test('view-once 503 parks the encrypted upload without duplicating or removing i
       encryptedKeyReceiver: b64(nacl.box(mediaKey, keyNonce, recipientKeys.publicKey, senderKeys.secretKey)),
       encryptedKeyNonce: b64(keyNonce), encryptedMediaNonce: b64(mediaNonce),
       senderPublicKey: b64(senderKeys.publicKey),
+      viewOncePolicyVersion: 'secure-view-once-v1', viewOnceSenderPolicyAttested: true,
     },
   });
-  assert.equal((await fixture.service.flushPending(alice)).sentCount, 0);
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].result.status, 503);
-  assert.equal(calls[0].result.body.error, 'encrypted_image_moderation_unavailable');
-  assert.equal(calls[1].request.mode, outcomeMode);
-  assert.equal(calls[1].result.body.outcome, 'UNKNOWN');
-  const parked = fixture.outbox(alice, id);
-  assert.deepEqual([parked.status, parked.error_code, parked.next_retry_at], ['failed', 'MEDIA_OUTCOME_UNRESOLVED', null]);
-  assert.equal(JSON.parse(parked.payload_json).localUri, localUri);
-  assert.equal(JSON.parse(parked.payload_json).publicationOutcomeRequired, true);
+  assert.equal((await fixture.service.flushPending(alice)).sentCount, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].result.status, 200);
+  const settled = fixture.outbox(alice, id);
+  assert.deepEqual([settled.status, settled.error_code, settled.next_retry_at], ['sent', null, null]);
   assert.equal(fixture.uploads.length, 1);
-  assert.deepEqual(fixture.removedSources, []);
-  assert.equal(media.publicationCount, 0);
+  assert.deepEqual(fixture.removedSources, [localUri]);
+  assert.equal(media.publicationCount, 1);
   const object = media.objects.get(`${calls[0].request.bucketId}/${calls[0].request.storagePath}`);
   assert.deepEqual(Buffer.from(object), Buffer.from(encryptedBytes));
 
   fixture.restart();
   fixture.login(alice, aliceReturnSession);
   assert.equal((await fixture.service.flushPending(alice)).sentCount, 0);
-  assert.equal((await fixture.service.retryMessage(alice, id, { flush: false })).requeued, false);
-  assert.equal(await fixture.service.checkMediaPublicationOutcome(alice, id), 'unresolved');
-  assert.equal(calls.length, 3);
-  assert.equal(calls[2].request.mode, outcomeMode);
+  assert.equal(calls.length, 1);
   assert.equal(fixture.uploads.length, 1);
-  assert.deepEqual(fixture.removedSources, []);
-  assert.equal(media.publicationCount, 0);
+  assert.deepEqual(fixture.removedSources, [localUri]);
+  assert.equal(media.publicationCount, 1);
   assert.deepEqual(Buffer.from(media.objects.get(`${calls[0].request.bucketId}/${calls[0].request.storagePath}`)), Buffer.from(encryptedBytes));
 });
 

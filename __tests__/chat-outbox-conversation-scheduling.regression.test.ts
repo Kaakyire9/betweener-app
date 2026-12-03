@@ -85,14 +85,18 @@ test('R06: a quarantined predecessor blocks later work and blocked retry timesta
   } finally { db.close(); }
 });
 
-test('R06: an unresolved media outcome blocks its thread until it is conclusively resolved', () => {
+test('R06: an unresolved media outcome is reconciled before its blocked successors', () => {
   const { db, add, due } = fixture();
   try {
     add('media', 'a', '01', 'failed');
     db.prepare("update chat_pending_outbox set error_code = 'MEDIA_OUTCOME_UNRESOLVED' where id = 'media'").run();
     add('later-text', 'a', '02');
     add('independent', 'b', '03');
+    assert.deepEqual(due(), ['media', 'independent']);
+    db.prepare("update chat_pending_outbox set next_retry_at = ? where id = 'media'").run(future);
     assert.deepEqual(due(), ['independent']);
+    db.prepare("update chat_pending_outbox set next_retry_at = ? where id = 'media'").run(past);
+    assert.deepEqual(due(), ['media', 'independent']);
     db.prepare("update chat_pending_outbox set error_code = 'MEDIA_OUTCOME_REJECTED' where id = 'media'").run();
     assert.deepEqual(due(), ['later-text', 'independent']);
   } finally { db.close(); }

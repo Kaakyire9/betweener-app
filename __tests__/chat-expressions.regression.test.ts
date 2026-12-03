@@ -15,7 +15,10 @@ import {
   getChatExpressionFrame,
   getChatExpressionPreviewLabel,
 } from '../lib/chat/expressions/chat-expression-presentation.ts';
-import { getEmojiOnlyPresentation } from '../lib/chat/expressions/emoji-only.ts';
+import {
+  getEmojiOnlyPresentation,
+  getEmojiOnlyRenderMetrics,
+} from '../lib/chat/expressions/emoji-only.ts';
 import {
   buildStickerPayload,
   MOOD_STICKERS,
@@ -41,6 +44,21 @@ test('classifies only one to three complete Unicode emoji sequences for large re
 test('rejects mixed text, punctuation, bare numbers, isolated modifiers and malformed sequences', () => {
   ['hello 😀', '😀!', '123', '🏽', '🇬', '👩‍', '\u200d', '   '].forEach((value) => {
     assert.equal(getEmojiOnlyPresentation(value), null, JSON.stringify(value));
+  });
+});
+
+test('normalizes Android color emoji without changing the cross-platform classification', () => {
+  const presentation = getEmojiOnlyPresentation('💚');
+  assert.ok(presentation);
+  assert.deepEqual(getEmojiOnlyRenderMetrics(presentation, 'ios'), {
+    fontSize: 64,
+    lineHeight: 72,
+    minWidth: 70,
+  });
+  assert.deepEqual(getEmojiOnlyRenderMetrics(presentation, 'android'), {
+    fontSize: 48,
+    lineHeight: 54,
+    minWidth: 54,
   });
 });
 

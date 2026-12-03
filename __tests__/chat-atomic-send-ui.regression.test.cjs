@@ -51,6 +51,7 @@ test('a lost local view-once enqueue response retains the committed encrypted so
       encryptedByteSize: 32, encryptedKeySenderB64: 'sender-key', encryptedKeyReceiverB64: 'receiver-key',
       keyNonceB64: 'key-nonce', mediaNonceB64: 'media-nonce' }),
     CHAT_ATTACHMENT_LIMITS: { imageBytes: 100, viewOnceVideoBytes: 100 }, ENCRYPTED_MEDIA_OVERHEAD_BYTES: 16,
+    SECURE_VIEW_ONCE_POLICY_VERSION: 1,
     chatMessageToLocalRow: (_owner, _peer, message) => message,
     createQueuedViewOnceOutboxRow: ({ message, attachment }) => ({ id: message.id, uri: attachment.localUri }),
     ChatRepository: { enqueueMessageWithOutbox: async (_owner, _peer, _message, item) => {
@@ -115,6 +116,7 @@ function createComposerFixture(transaction, existingRetry = null) {
         return { ...input.message, status: 'queued' };
       },
       ChatRepository: { getOutboxItem: async () => existingRetry },
+      ChatComposerDraftRepository: { clear: async () => {} },
       ChatOutboxService: {
         retryMessage: async (ownerUserId, clientMessageId, options) => {
           state.retries.push({ ownerUserId, clientMessageId, flush: options.flush });

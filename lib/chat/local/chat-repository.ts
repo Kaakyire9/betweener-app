@@ -22,6 +22,7 @@ import { resolveThreadUnreadCount } from '@/lib/chat/active-thread';
 import { applyPrivateUnreadSnapshotToThreads } from '@/lib/chat/local/chat-private-unread-store';
 import type { PrivateUnreadSnapshot } from '@/lib/chat/sync/chat-private-unread-snapshot';
 import {
+  CHAT_MEDIA_OUTCOME_FAILURE_MESSAGE,
   CHAT_MEDIA_OUTCOME_REJECTED,
   CHAT_MEDIA_OUTCOME_UNRESOLVED,
   CHAT_MEDIA_POLICY_REJECTED,
@@ -2850,8 +2851,9 @@ export const ChatRepository = {
   async getNextQueuedOutboxRetryAt(ownerUserId: string): Promise<string | null> {
     const db = await getChatDb();
     const query = `select min(next_retry_at) as due from chat_pending_outbox
-      where owner_user_id = ? and status = 'queued' and next_retry_at is not null
-        and coalesce(error_code, '') <> '${CHAT_MEDIA_PREPARING}'
+      where owner_user_id = ? and next_retry_at is not null
+        and ((status = 'queued' and coalesce(error_code, '') <> '${CHAT_MEDIA_PREPARING}')
+          or (status = 'failed' and error_code = '${CHAT_MEDIA_OUTCOME_UNRESOLVED}'))
         and ${OUTBOX_OPERATION_NOT_QUARANTINED}
         and ${outboxConversationHeadPredicate('chat_pending_outbox')}`;
     const row = await runBoundedSerializedRead(
@@ -2880,6 +2882,29 @@ export const ChatRepository = {
         ownerUserId,
       ),
       { priority: 'background', label: 'get-failed-outbox-items' },
+    );
+  },
+
+  async getOldestUnresolvedMediaOutboxItem(
+    ownerUserId: string,
+    threadId: string,
+    excludeLocalMessageId?: string,
+  ): Promise<ChatPendingOutboxRow | null> {
+    const db = await getChatDb();
+    const query = `select item.*, 0 as recovery_quarantined
+      from chat_pending_outbox item
+      join chat_outbox_sequence item_order on item_order.outbox_id = item.id
+      where item.owner_user_id = ? and item.thread_id = ?
+        and item.status = 'failed' and item.error_code = '${CHAT_MEDIA_OUTCOME_UNRESOLVED}'
+        and item.local_message_id <> coalesce(?, '')
+        and ${OUTBOX_OPERATION_NOT_QUARANTINED.replaceAll('chat_pending_outbox', 'item')}
+      order by item_order.sequence asc
+      limit 1`;
+    const params = [ownerUserId, threadId, excludeLocalMessageId ?? null] as const;
+    return runBoundedSerializedRead(
+      () => db.getFirstSync<ChatPendingOutboxRow>(query, ...params),
+      () => db.getFirstAsync<ChatPendingOutboxRow>(query, ...params),
+      { priority: 'user-blocking', label: 'get-oldest-unresolved-media-outbox-item' },
     );
   },
 
@@ -3007,6 +3032,124 @@ export const ChatRepository = {
       { priority: 'user-blocking', label: 'set-media-outcome-recovery-required', assertActive },
     );
     return result.changes > 0;
+  },
+
+  async resumeOutboxAfterApprovedPreflight(
+    item: ChatPendingOutboxRow,
+    compositionRevision: number,
+    assertActive: () => void,
+  ): Promise<boolean> {
+    const db = await getChatDb();
+    const updatedAt = nowIso();
+    const updateOutboxQuery = `update chat_pending_outbox
+      set payload_json = json_remove(
+            json_set(payload_json, '$.publicationOutcomeRequired', json('false')),
+            '$.publicationOutcomeLookupCount'
+          ),
+          status = 'queued', next_retry_at = null,
+          error_code = null, error_message = null, updated_at = ?
+      where owner_user_id = ? and thread_id = ? and id = ? and local_message_id = ?
+        and status in ('sending', 'failed') and ${OUTBOX_OPERATION_NOT_QUARANTINED}
+        and coalesce(json_extract(payload_json, '$.compositionRevision'), 0) = ?
+        ${OUTBOX_SNAPSHOT_SCOPE}`;
+    const updateOutboxParams = [
+      updatedAt,
+      item.owner_user_id,
+      item.thread_id,
+      item.id,
+      item.local_message_id,
+      compositionRevision,
+      ...outboxSnapshotParams(item),
+    ] as const;
+    const updateMessageQuery = `update chat_messages
+      set status = 'pending', error_code = null, local_only = 1, local_updated_at = ?
+      where ${OUTBOX_LOCAL_MESSAGE_SCOPE}`;
+    const updateMessageParams = [
+      updatedAt,
+      item.owner_user_id,
+      item.local_message_id,
+      item.local_message_id,
+    ] as const;
+    const resumed = await withBoundedSerializedTransaction(
+      db,
+      (txn) => {
+        const outbox = txn.runSync(updateOutboxQuery, ...updateOutboxParams);
+        if (outbox.changes > 0) txn.runSync(updateMessageQuery, ...updateMessageParams);
+        return outbox.changes > 0;
+      },
+      async (txn) => {
+        const outbox = await txn.runAsync(updateOutboxQuery, ...updateOutboxParams);
+        if (outbox.changes > 0) await txn.runAsync(updateMessageQuery, ...updateMessageParams);
+        return outbox.changes > 0;
+      },
+      { priority: 'user-blocking', label: 'resume-approved-media-preflight', assertActive },
+    );
+    if (resumed) {
+      notify(threadListeners, item.owner_user_id);
+      notify(messageListeners, threadMessageKey(item.owner_user_id, item.thread_id));
+    }
+    return resumed;
+  },
+
+  async parkUnresolvedMediaOutcome(
+    item: ChatPendingOutboxRow,
+    nextRetryAt: string,
+    assertActive: () => void,
+  ): Promise<boolean> {
+    const db = await getChatDb();
+    const updatedAt = nowIso();
+    const updateOutboxQuery = `update chat_pending_outbox
+      set status = 'failed', next_retry_at = ?,
+          error_code = '${CHAT_MEDIA_OUTCOME_UNRESOLVED}',
+          error_message = ?,
+          payload_json = json_set(
+            payload_json,
+            '$.publicationOutcomeLookupCount',
+            coalesce(json_extract(payload_json, '$.publicationOutcomeLookupCount'), 0) + 1
+          ),
+          updated_at = ?
+      where owner_user_id = ? and thread_id = ? and id = ? and local_message_id = ?
+        and status in ('sending', 'failed') and ${OUTBOX_OPERATION_NOT_QUARANTINED}
+        ${OUTBOX_SNAPSHOT_SCOPE}`;
+    const updateOutboxParams = [
+      nextRetryAt,
+      CHAT_MEDIA_OUTCOME_FAILURE_MESSAGE,
+      updatedAt,
+      item.owner_user_id,
+      item.thread_id,
+      item.id,
+      item.local_message_id,
+      ...outboxSnapshotParams(item),
+    ] as const;
+    const updateMessageQuery = `update chat_messages
+      set status = 'failed', error_code = '${CHAT_MEDIA_OUTCOME_UNRESOLVED}',
+          local_only = 1, local_updated_at = ?
+      where ${OUTBOX_LOCAL_MESSAGE_SCOPE}`;
+    const updateMessageParams = [
+      updatedAt,
+      item.owner_user_id,
+      item.local_message_id,
+      item.local_message_id,
+    ] as const;
+    const parked = await withBoundedSerializedTransaction(
+      db,
+      (txn) => {
+        const outbox = txn.runSync(updateOutboxQuery, ...updateOutboxParams);
+        if (outbox.changes > 0) txn.runSync(updateMessageQuery, ...updateMessageParams);
+        return outbox.changes > 0;
+      },
+      async (txn) => {
+        const outbox = await txn.runAsync(updateOutboxQuery, ...updateOutboxParams);
+        if (outbox.changes > 0) await txn.runAsync(updateMessageQuery, ...updateMessageParams);
+        return outbox.changes > 0;
+      },
+      { priority: 'user-blocking', label: 'park-unresolved-media-outcome', assertActive },
+    );
+    if (parked) {
+      notify(threadListeners, item.owner_user_id);
+      notify(messageListeners, threadMessageKey(item.owner_user_id, item.thread_id));
+    }
+    return parked;
   },
 
   async updateAlbumTransferSnapshot(
@@ -4109,7 +4252,8 @@ export const ChatRepository = {
     const db = await getChatDb();
     const placeholders = uniqueIds.map(() => '?').join(',');
     const query = `
-      select owner_user_id, message_id, thread_id, viewed_by_me, viewed_by_peer, updated_at
+      select owner_user_id, message_id, thread_id, viewed_by_me, viewed_by_peer,
+        open_attempt_id, open_attempt_expires_at, updated_at
       from chat_view_once_status
       where owner_user_id = ? and message_id in (${placeholders})
     `;
@@ -4122,6 +4266,78 @@ export const ChatRepository = {
         label: 'get-view-once-statuses',
       },
     );
+  },
+
+  async getOrCreateViewOnceOpenAttempt(
+    ownerUserId: string,
+    threadId: string,
+    messageId: string,
+    proposedAttemptId: string,
+    proposedExpiresAt: string,
+  ): Promise<{ attemptId: string; expiresAt: string }> {
+    const db = await getChatDb();
+    const now = Date.now();
+    const readQuery = `select open_attempt_id, open_attempt_expires_at
+      from chat_view_once_status where owner_user_id = ? and message_id = ? limit 1`;
+    const writeQuery = `insert into chat_view_once_status (
+        owner_user_id, message_id, thread_id, viewed_by_me, viewed_by_peer,
+        open_attempt_id, open_attempt_expires_at, updated_at
+      ) values (?, ?, ?, 0, 0, ?, ?, ?)
+      on conflict(owner_user_id, message_id) do update set
+        thread_id = excluded.thread_id,
+        open_attempt_id = excluded.open_attempt_id,
+        open_attempt_expires_at = excluded.open_attempt_expires_at,
+        updated_at = excluded.updated_at`;
+    const choose = (row: { open_attempt_id: string | null; open_attempt_expires_at: string | null } | null) => {
+      const existingExpiry = Date.parse(row?.open_attempt_expires_at ?? '');
+      if (row?.open_attempt_id && Number.isFinite(existingExpiry) && existingExpiry > now) {
+        return { attemptId: row.open_attempt_id, expiresAt: row.open_attempt_expires_at! };
+      }
+      return { attemptId: proposedAttemptId, expiresAt: proposedExpiresAt };
+    };
+    return withBoundedSerializedTransaction(
+      db,
+      (txn) => {
+        const selected = choose(txn.getFirstSync(readQuery, ownerUserId, messageId));
+        if (selected.attemptId === proposedAttemptId) {
+          txn.runSync(writeQuery, ownerUserId, messageId, threadId, selected.attemptId,
+            selected.expiresAt, nowIso());
+        }
+        return selected;
+      },
+      async (txn) => {
+        const selected = choose(await txn.getFirstAsync(readQuery, ownerUserId, messageId));
+        if (selected.attemptId === proposedAttemptId) {
+          await txn.runAsync(writeQuery, ownerUserId, messageId, threadId, selected.attemptId,
+            selected.expiresAt, nowIso());
+        }
+        return selected;
+      },
+      { priority: 'user-blocking', label: 'reserve-view-once-open-attempt' },
+    );
+  },
+
+  async completeViewOnceOpenAttempt(
+    ownerUserId: string,
+    threadId: string,
+    messageId: string,
+    attemptId: string,
+  ): Promise<boolean> {
+    const db = await getChatDb();
+    const query = `update chat_view_once_status
+      set viewed_by_me = 1, open_attempt_id = null, open_attempt_expires_at = null, updated_at = ?
+      where owner_user_id = ? and message_id = ? and thread_id = ?
+        and open_attempt_id = ?`;
+    const params = [nowIso(), ownerUserId, messageId, threadId, attemptId] as const;
+    const result = await runBoundedSerializedWrite(
+      () => db.runSync(query, ...params),
+      () => db.runAsync(query, ...params),
+      { priority: 'user-blocking', label: 'complete-view-once-open-attempt' },
+    );
+    if (result.changes > 0) {
+      notify(messageListeners, threadMessageKey(ownerUserId, threadId));
+    }
+    return result.changes > 0;
   },
 
   async upsertViewOnceStatuses(

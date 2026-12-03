@@ -1,3 +1,5 @@
+import { getChatGuardFailurePresentation } from '../moderation/chat-guard-error-presentation.ts';
+
 export type ChatAttachmentFailurePresentation = {
   title: string;
   message: string;
@@ -46,6 +48,8 @@ const TERMINAL_ATTACHMENT_ERROR_CODES = new Set([
   'attachment_source_missing',
   'attachment_upload_expired',
   'attachment_upload_not_authorized',
+  'attachment_batch_cancelled',
+  'chat_upload_cancelled',
   'image_content_not_allowed',
   'image_review_required',
   'caption_content_not_allowed',
@@ -53,6 +57,8 @@ const TERMINAL_ATTACHMENT_ERROR_CODES = new Set([
   'caption_review_required',
   'caption_too_long',
   'attachment_inspection_not_available',
+  'messaging_temporarily_restricted',
+  'media_temporarily_restricted',
   'invalid_attachment_batch',
   'invalid_attachment_batch_item',
   'unsupported_attachment',
@@ -71,6 +77,20 @@ export const getChatAttachmentFailurePresentation = (
   value: unknown,
 ): ChatAttachmentFailurePresentation => {
   const code = normalizeErrorCode(value);
+
+  if (code === 'messaging_temporarily_restricted') {
+    const failure = getChatGuardFailurePresentation({
+      code: 'MESSAGING_TEMPORARILY_RESTRICTED',
+    });
+    return { title: failure.title, message: failure.message, retryable: false };
+  }
+
+  if (code === 'media_temporarily_restricted') {
+    const failure = getChatGuardFailurePresentation({
+      code: 'MEDIA_TEMPORARILY_RESTRICTED',
+    });
+    return { title: failure.title, message: failure.message, retryable: false };
+  }
 
   if (code === CHAT_MEDIA_OUTCOME_UNRESOLVED.toLowerCase()) {
     return { title: 'Send status unconfirmed', message: CHAT_MEDIA_OUTCOME_FAILURE_MESSAGE, retryable: false };
@@ -150,6 +170,13 @@ export const getChatAttachmentFailurePresentation = (
     return {
       title: 'Photo upload unavailable',
       message: 'This photo could not be uploaded securely. Sign in again, then choose the photo once more.',
+      retryable: false,
+    };
+  }
+  if (code === 'attachment_batch_cancelled' || code === 'chat_upload_cancelled') {
+    return {
+      title: 'Photo not sent',
+      message: 'This send was cancelled before publication. Choose the photo again to start a new send.',
       retryable: false,
     };
   }

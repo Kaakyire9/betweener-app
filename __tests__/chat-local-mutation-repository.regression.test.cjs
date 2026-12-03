@@ -125,6 +125,34 @@ const message = (id, overrides = {}) => ({
   remote_updated_at: at, local_updated_at: at, ...overrides,
 });
 
+test('view-once open attempts persist one resumable identity and clear only on completion', async (t) => {
+  const f = fixture(t);
+  const repo = f.repository;
+  const messageId = ids[0];
+  const firstAttempt = '55555555-5555-4555-8555-555555555551';
+  const secondAttempt = '55555555-5555-4555-8555-555555555552';
+  const firstExpiry = new Date(Date.now() + 60_000).toISOString();
+
+  assert.deepEqual(
+    await repo.getOrCreateViewOnceOpenAttempt(alice, peer, messageId, firstAttempt, firstExpiry),
+    { attemptId: firstAttempt, expiresAt: firstExpiry },
+  );
+  assert.deepEqual(
+    await repo.getOrCreateViewOnceOpenAttempt(
+      alice, peer, messageId, secondAttempt, new Date(Date.now() + 120_000).toISOString(),
+    ),
+    { attemptId: firstAttempt, expiresAt: firstExpiry },
+    'a concurrent retry must reuse the first durable attempt',
+  );
+
+  assert.equal(await repo.completeViewOnceOpenAttempt(alice, peer, messageId, secondAttempt), false);
+  assert.equal(await repo.completeViewOnceOpenAttempt(alice, peer, messageId, firstAttempt), true);
+  const [status] = await repo.getViewOnceStatuses(alice, [messageId]);
+  assert.equal(status.viewed_by_me, 1);
+  assert.equal(status.open_attempt_id, null);
+  assert.equal(status.open_attempt_expires_at, null);
+});
+
 test('private unread snapshots fence local changes, stale revisions and generations across restart', async (t) => {
   const f = fixture(t, { onDisk: true });
   const store = f.loadModule('lib/chat/local/chat-private-unread-store');
@@ -259,7 +287,7 @@ test('v19 upgrade creates unread fences and preserves pending preference intent 
   f.database.prepare(`insert into chat_read_preference_snapshots
     (owner_user_id, generation_id, target_id, local_change_pending) values (?, ?, ?, 1)`).run(alice, 'old-gen', 'old-target');
   await f.runMigrations();
-  assert.equal(f.database.prepare("select value from local_schema_meta where key = 'chat_schema_version'").get().value, '22');
+  assert.equal(f.database.prepare("select value from local_schema_meta where key = 'chat_schema_version'").get().value, String(f.schemaVersion));
   assert.equal(f.database.prepare('select desired_enabled from chat_read_preference_snapshots where owner_user_id = ?').get(alice).desired_enabled, null);
   assert.equal(f.database.prepare('select count(*) as n from chat_private_unread_snapshots').get().n, 0);
   f.database.prepare(`insert into chat_messages
@@ -276,7 +304,7 @@ test('v21 pending opt-in upgrades without inventing a confirmed revision', async
     (owner_user_id, generation_id, target_id, local_change_pending, desired_enabled)
     values (?, ?, ?, 1, 1)`).run(alice, 'old-gen', 'old-target');
   await f.runMigrations();
-  assert.equal(f.database.prepare("select value from local_schema_meta where key = 'chat_schema_version'").get().value, '22');
+  assert.equal(f.database.prepare("select value from local_schema_meta where key = 'chat_schema_version'").get().value, String(f.schemaVersion));
   assert.equal(f.database.prepare('select opt_in_base_revision from chat_read_preference_snapshots where owner_user_id = ?').get(alice).opt_in_base_revision, null);
 });
 

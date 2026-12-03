@@ -32,6 +32,42 @@ test('keeps temporary moderation failures retryable', () => {
   );
 });
 
+test('does not retry an attachment while messaging is temporarily restricted', () => {
+  const failure = getChatAttachmentFailurePresentation('MESSAGING_TEMPORARILY_RESTRICTED');
+
+  assert.equal(isTerminalChatAttachmentError('MESSAGING_TEMPORARILY_RESTRICTED'), true);
+  assert.equal(failure.retryable, false);
+  assert.equal(failure.title, 'Messaging temporarily paused');
+  assert.match(failure.message, /temporary pause/i);
+});
+
+test('pauses only photo sharing for repeated non-critical media decisions', () => {
+  const failure = getChatAttachmentFailurePresentation('MEDIA_TEMPORARILY_RESTRICTED');
+
+  assert.equal(isTerminalChatAttachmentError('MEDIA_TEMPORARILY_RESTRICTED'), true);
+  assert.equal(failure.retryable, false);
+  assert.equal(failure.title, 'Photo sharing temporarily paused');
+  assert.match(failure.message, /Text messaging remains available/i);
+});
+
+test('preserves the restriction expiry returned by the Edge admission check', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const lifecycle = await readFile(
+    new URL('../lib/chat/attachment-lifecycle.ts', import.meta.url),
+    'utf8',
+  );
+  const outbox = await readFile(
+    new URL('../lib/chat/outbox/chat-outbox-service.ts', import.meta.url),
+    'utf8',
+  );
+
+  assert.match(lifecycle, /restricted_until/);
+  assert.match(lifecycle, /restrictedUntil/);
+  assert.match(outbox, /MESSAGING_TEMPORARILY_RESTRICTED/);
+  assert.match(outbox, /MEDIA_TEMPORARILY_RESTRICTED/);
+  assert.match(outbox, /restrictedUntil: error\.restrictedUntil/);
+});
+
 test('explains incomplete albums without blaming the network', () => {
   const failure = getChatAttachmentFailurePresentation('album_items_incomplete');
 

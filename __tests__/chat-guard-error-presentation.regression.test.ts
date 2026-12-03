@@ -27,6 +27,17 @@ test('includes a valid restriction expiry in member-facing copy', () => {
   assert.match(presentation.message, /You can message again after/);
 });
 
+test('keeps a media-only restriction scoped away from text messaging', () => {
+  const presentation = getChatGuardFailurePresentation({
+    code: 'MEDIA_TEMPORARILY_RESTRICTED',
+    restrictedUntil: '2026-12-04T13:55:08.996Z',
+  });
+
+  assert.equal(presentation.title, 'Photo sharing temporarily paused');
+  assert.match(presentation.message, /Text messaging remains available/);
+  assert.doesNotMatch(presentation.message, /account is temporarily unable to send messages/i);
+});
+
 test('keeps content-specific guidance for actual message rejections', () => {
   const presentation = getChatGuardFailurePresentation({
     code: 'MESSAGE_CONTENT_NOT_ALLOWED',

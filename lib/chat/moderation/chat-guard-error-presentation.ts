@@ -60,6 +60,20 @@ export const getChatGuardFailurePresentation = ({
     };
   }
 
+  if (normalizedCode === 'MEDIA_TEMPORARILY_RESTRICTED') {
+    const formattedExpiry = formatChatRestrictionExpiry(restrictedUntil);
+    const retryCopy = formattedExpiry
+      ? `You can share photos again after ${formattedExpiry}.`
+      : 'Please try sharing this media again after the temporary pause ends.';
+    const message = `Photo sharing is temporarily paused after repeated confirmed safety decisions. Text messaging remains available. ${retryCopy}`;
+
+    return {
+      title: 'Photo sharing temporarily paused',
+      message,
+      outboxMessage: message,
+    };
+  }
+
   if (normalizedCode === 'MESSAGE_REPHRASE_REQUIRED') {
     const message = action === 'edit'
       ? 'Please rephrase this edit and try again. It was not added to an admin queue.'

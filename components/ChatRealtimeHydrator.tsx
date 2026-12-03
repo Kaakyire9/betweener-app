@@ -277,7 +277,7 @@ export default function ChatRealtimeHydrator() {
     const appStateSubscription = AppState.addEventListener("change", (nextState) => {
       appStateRef.current = nextState;
       if (nextState === "active") { mutations.resume(); privateReplay.wake(); preferenceReplay.wake(); publicReplay.wake(true); void refreshReadPreferenceSnapshot(); }
-      else { privateReplay.suspend(); preferenceReplay.suspend(); publicReplay.suspend(); if (nextState === "background") mutations.suspend(); }
+      else { privateReplay.suspend(); preferenceReplay.suspend(); publicReplay.suspend(); if (nextState === "background") mutations.pause(); }
       refreshRealtime();
     });
     const unsubscribeNetwork = addEventListener((state) => {

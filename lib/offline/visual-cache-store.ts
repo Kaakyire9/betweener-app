@@ -260,9 +260,14 @@ export const createVisualCacheStore = ({
 
   return {
     async prime() { await readManifest().catch(() => undefined); },
-    peek(ownerUserId: string | null | undefined, sourceKey: string | null | undefined) {
+    peek(
+      ownerUserId: string | null | undefined,
+      sourceKey: string | null | undefined,
+      suppliedOwner?: PrivateMediaOwner | null,
+    ) {
       if (!ownerUserId || !sourceKey) return null;
-      const owner = capturePrivateMediaOwner(ownerUserId);
+      const owner = suppliedOwner === undefined ? capturePrivateMediaOwner(ownerUserId) : suppliedOwner;
+      if (owner?.userId !== ownerUserId || !owner.isCurrent()) return null;
       const key = owner?.scopeKey(sourceKey);
       return key && !isClearing(key) ? manifest?.[key]?.localUri ?? null : null;
     },
@@ -295,6 +300,7 @@ export const createVisualCacheStore = ({
       });
     },
     async remove(sourceKey?: string | null, owner = capturePrivateMediaOwner()) {
+      if (owner?.access === 'read-only') return;
       const key = sourceKey && owner?.isCurrent() && owner.scopeKey(sourceKey);
       if (key) await clearMatching((candidate) => candidate === key).catch(() => undefined);
     },
@@ -302,7 +308,7 @@ export const createVisualCacheStore = ({
       if (ownerUserId) await clearMatching((key) => key.startsWith(`owner/${ownerUserId}/`));
     },
     async clearFragment(fragment: string, owner = capturePrivateMediaOwner()) {
-      if (!fragment || !owner?.isCurrent()) return;
+      if (!fragment || owner?.access === 'read-only' || !owner?.isCurrent()) return;
       const prefix = `owner/${owner.userId}/`;
       await clearMatching((key) => key.startsWith(prefix) && key.slice(prefix.length).includes(fragment));
     },

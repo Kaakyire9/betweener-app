@@ -6,13 +6,20 @@ import { encodeBase64 } from "tweetnacl-util";
 
 import type { MessageType } from "@/components/chat/types";
 import { getApplicationChatSession } from "@/lib/auth/application-chat-owner";
-import { prepareViewOnceAttachment } from "@/lib/chat/attachment-lifecycle";
+import {
+  createViewOnceOpenAttemptId,
+  prepareViewOnceAttachment,
+} from "@/lib/chat/attachment-lifecycle";
 import { reserveViewOncePlaybackFile } from "@/lib/chat/attachments/view-once-playback-files";
 import { ChatRepository } from "@/lib/chat/local/chat-db";
 import {
   isViewOnceAlreadyConsumedError,
   mergeViewOnceStatus,
 } from "@/lib/chat/view-once-status";
+import {
+  acquireSecureViewOnceCaptureLease,
+  type SecureViewOnceCaptureLease,
+} from '@/lib/chat/view-once/secure-view-once-capture';
 import { decryptMediaBytes, getOrCreateDeviceKeypair } from "@/lib/e2ee";
 import { createSessionBoundDataClient, supabase } from "@/lib/supabase";
 
@@ -54,6 +61,7 @@ type ViewOncePlayback = {
   abort: AbortController;
   isOwnerCurrent: () => boolean;
   publishedFile?: ViewOncePlaybackFile;
+  captureLease?: SecureViewOnceCaptureLease;
 };
 
 export const useChatThreadMessageUi = ({
@@ -89,7 +97,10 @@ export const useChatThreadMessageUi = ({
     const retired = activePlayback.current;
     activePlayback.current = null;
     retired?.abort.abort();
-    await retired?.publishedFile?.discard();
+    await Promise.allSettled([
+      retired?.publishedFile?.discard(),
+      retired?.captureLease?.release(),
+    ].filter((operation): operation is Promise<void> => Boolean(operation)));
   }, []);
 
   const closeViewOnceMessage = useCallback(async () => {
@@ -297,7 +308,16 @@ export const useChatThreadMessageUi = ({
     if (isChatProjectionCurrent && !isChatProjectionCurrent()) return;
     if (!message.isViewOnce || !message.encryptedMedia || message.deletedForAll) return;
     if (!isMountedRef.current || viewScopeRef.current !== viewScope || activePlayback.current || AppState.currentState !== "active") return;
-    if (viewOnceStatusRef.current[message.id]?.viewedByMe) return;
+    if (viewOnceStatusRef.current[message.id]?.viewedByMe) {
+      const [localStatus] = await ChatRepository.getViewOnceStatuses(currentUserId, [message.id], {
+        priority: 'user-blocking',
+      });
+      const resumable = Boolean(
+        localStatus?.open_attempt_id &&
+        Date.parse(localStatus.open_attempt_expires_at ?? '') > Date.now(),
+      );
+      if (!resumable || !isMountedRef.current || viewScopeRef.current !== viewScope || activePlayback.current) return;
+    }
     const session = playbackOwner.snapshot();
     if (!session || session.userId !== currentUserId) return;
     const playback: ViewOncePlayback = {
@@ -322,8 +342,11 @@ export const useChatThreadMessageUi = ({
     let reservedFile: ViewOncePlaybackFile | undefined;
     let cipherBytes: Uint8Array | undefined;
     let plaintext: Uint8Array | null | undefined;
+    let localOpenAttempt: { attemptId: string; expiresAt: string } | undefined;
 
     try {
+      playback.captureLease = await acquireSecureViewOnceCaptureLease();
+      assertOpen();
       const client = createSessionBoundDataClient(() => {
         assertOpen();
         return playbackOwner.accessToken(session);
@@ -332,11 +355,16 @@ export const useChatThreadMessageUi = ({
       assertOpen();
       if (!keypair) throw new Error("missing_keypair");
 
-      const prepared = await prepareViewOnceAttachment(message.id, client);
-      // The claim RPC creates the irreversible receipt before returning the
-      // signed URL. From this point onward the UI must remain consumed even if
-      // download, decryption, or the temporary-file write later fails.
-      if (canProjectClaim()) markViewOnceViewedByMe(message);
+      const localAttempt = await ChatRepository.getOrCreateViewOnceOpenAttempt(
+        currentUserId,
+        conversationId,
+        message.id,
+        createViewOnceOpenAttemptId(),
+        new Date(Date.now() + 2 * 60_000).toISOString(),
+      );
+      localOpenAttempt = localAttempt;
+      assertOpen();
+      const prepared = await prepareViewOnceAttachment(message.id, localAttempt.attemptId, client);
       assertOpen();
       const senderPublicKey = prepared.senderPublicKey || await fetchPeerPublicKey(client);
       assertOpen();
@@ -368,11 +396,30 @@ export const useChatThreadMessageUi = ({
         encoding: FileSystem.EncodingType?.Base64 ?? "base64",
       });
       assertOpen();
+      const completed = await ChatRepository.completeViewOnceOpenAttempt(
+        currentUserId,
+        conversationId,
+        message.id,
+        localAttempt.attemptId,
+      );
+      assertOpen();
+      if (!completed) throw new Error('view_once_attempt_completion_failed');
+      markViewOnceViewedByMe(message);
       playback.publishedFile = reservedFile;
       setViewOnceMediaUri(reservedFile.uri);
     } catch (error) {
       const alreadyConsumed = isViewOnceAlreadyConsumedError(error);
-      if (alreadyConsumed && canProjectClaim()) markViewOnceViewedByMe(message);
+      if (alreadyConsumed && canProjectClaim()) {
+        if (localOpenAttempt) {
+          await ChatRepository.completeViewOnceOpenAttempt(
+            currentUserId,
+            conversationId,
+            message.id,
+            localOpenAttempt.attemptId,
+          ).catch(() => false);
+        }
+        if (canProjectClaim()) markViewOnceViewedByMe(message);
+      }
       if (!isOpen()) return;
       void closeViewOnceMessage();
       const errorCode = String(
@@ -384,6 +431,8 @@ export const useChatThreadMessageUi = ({
           ? "This media has already been viewed."
           : errorCode.includes("not_found") || errorCode.includes("unavailable")
             ? "This media is no longer available."
+            : errorCode.includes('capture_protection')
+              ? 'Screen protection is unavailable, so this media was not opened.'
             : errorCode.includes("access_denied")
               ? "Only the recipient can open this media."
               : "Unable to open media. Please try again.",

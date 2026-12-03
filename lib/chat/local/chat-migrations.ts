@@ -8,6 +8,7 @@ import {
   CHAT_RECOVERY_LIVE_SCHEMA_SQL,
   CHAT_SCHEMA_SQL,
   CHAT_SCHEMA_VERSION,
+  CHAT_COMPOSER_DRAFT_SCHEMA_SQL,
 } from '@/lib/chat/local/chat-schema';
 import { CHAT_OUTBOX_RECOVERY_SCHEMA_SQL } from '@/lib/chat/local/chat-outbox-recovery';
 import { CHAT_OUTBOX_SEQUENCE_SCHEMA_SQL } from '@/lib/chat/local/chat-outbox-sequence';
@@ -326,6 +327,19 @@ export async function runChatMigrations(db: SQLiteDatabase): Promise<void> {
       await db.withTransactionAsync(async () => {
         await addColumnIfMissing(db, 'chat_read_preference_snapshots', 'opt_in_base_revision', 'text null');
         await setChatSchemaVersion(db, 22);
+      });
+    }
+    if (currentVersion < 23) {
+      await db.withTransactionAsync(async () => {
+        await addColumnIfMissing(db, 'chat_view_once_status', 'open_attempt_id', 'text null');
+        await addColumnIfMissing(db, 'chat_view_once_status', 'open_attempt_expires_at', 'text null');
+        await setChatSchemaVersion(db, 23);
+      });
+    }
+    if (currentVersion < 24) {
+      await db.withTransactionAsync(async () => {
+        await db.execAsync(CHAT_COMPOSER_DRAFT_SCHEMA_SQL);
+        await setChatSchemaVersion(db, 24);
       });
     }
 

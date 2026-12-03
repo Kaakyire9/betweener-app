@@ -71,6 +71,7 @@ function fixture({
   recoveryNow = () => Date.now(),
   outcomeTableFailure = null,
   holdRoute = () => false,
+  failQuarantineUpload = false,
   maintenanceDecision = { held: false, revision: '0' },
 } = {}) {
   if (!compiled.has(sourcePath)) {
@@ -94,11 +95,13 @@ function fixture({
   const objects = new Map();
   const signed = new Map();
   const runtimeErrors = [];
+  const runtimeWarnings = [];
   const cancellations = new Set();
   const rows = {
     approved_chat_media_objects: [],
     chat_image_moderation_receipts: receipts,
     chat_attachment_finalization_keys: [],
+    content_safety_actor_state: [],
     content_moderation_events: [],
     content_guard_media_policies: [
       { attachment_type: 'audio', enabled: true, enforcement_mode: 'REPORT_ONLY', inspection_strategy: 'signature_only' },
@@ -118,6 +121,9 @@ function fixture({
         },
         async upload(path, bytes, { upsert }) {
           const key = `${bucket}/${path}`;
+          if (failQuarantineUpload && bucket === 'moderation-quarantine') {
+            return { error: { message: 'sensitive_fixture_storage_error' } };
+          }
           if (!upsert && objects.has(key)) return { error: { message: 'fixture_object_exists' } };
           objects.set(key, Uint8Array.from(bytes));
           objectOperations.push({ kind: 'upload', bucket, path });
@@ -310,8 +316,15 @@ function fixture({
         moderationCalls += 1;
         return moderationDecision;
       },
-      classifyImageSolicitation: async () => allowed,
+      classifyImageSolicitation: async (_url, _surface, options) =>
+        options?.reviewMode ? moderationDecision : allowed,
       mergeChatImageSafetyAssessments: (assessment) => assessment,
+      resolveAutomatedImageReview: (primary, adjudication) => ({
+        ...adjudication,
+        decision: primary.decision === 'BLOCK' && adjudication.decision !== 'BLOCK'
+          ? 'REVIEW'
+          : adjudication.decision,
+      }),
     },
     '../_shared/media-extracted-text-policy.ts': {
       assessMediaExtractedText: () => allowed,
@@ -327,7 +340,11 @@ function fixture({
       SUPABASE_ANON_KEY: 'fixture-anon',
       SUPABASE_SERVICE_ROLE_KEY: 'fixture-service',
     })[key] } },
-    console: { log() {}, warn() {}, error: (...args) => runtimeErrors.push(args) },
+    console: {
+      log() {},
+      warn: (...args) => runtimeWarnings.push(args),
+      error: (...args) => runtimeErrors.push(args),
+    },
     require(name) {
       assert.ok(Object.hasOwn(imports, name), `Unexpected fixture import ${name}`);
       return imports[name];
@@ -340,7 +357,7 @@ function fixture({
     },
   });
   return {
-    rpcCalls, objects, objectOperations, runtimeErrors, receipts,
+    rpcCalls, objects, objectOperations, runtimeErrors, runtimeWarnings, receipts,
     get moderationCalls() { return moderationCalls; },
     get publicationCount() { return publicationCount; },
     setPairEligible(value) { eligiblePair = value; },
@@ -389,6 +406,31 @@ test('1.2 singleton requires preflight and publishes an exact-byte original and 
   assert.ok(media.objects.has(`chat-media/${final.storagePath}`));
   assert.ok(media.objects.has(`chat-media/${final.previewStoragePath}`));
   assert.equal(media.objects.has(`${stagingBucket}/${part.storagePath}`), false);
+});
+
+test('moderation hold failures log only safe stage codes and remain retryable', async () => {
+  const media = fixture({ failQuarantineUpload: true });
+  const part = photo(stagingBucket);
+  media.stage(part);
+
+  const response = await media.invoke(preflight([part]));
+
+  assert.equal(response.status, 503);
+  assert.equal(response.body.error, 'image_moderation_unavailable');
+  assert.equal(response.body.retryable, true);
+  assert.equal(media.runtimeWarnings.length, 1);
+  assert.equal(media.runtimeWarnings[0][0], '[chat-attachment-finalize] image-hold-failed');
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(media.runtimeWarnings[0][1])),
+    { failures: [
+      { stage: 'content_moderation', code: 'image_hold_upload_failed' },
+      { stage: 'preview_moderation', code: 'image_hold_upload_failed' },
+    ] },
+  );
+  const logged = JSON.stringify(media.runtimeWarnings);
+  assert.doesNotMatch(logged, /sensitive_fixture_storage_error/);
+  assert.doesNotMatch(logged, new RegExp(sender));
+  assert.doesNotMatch(logged, new RegExp(clientMessageId));
 });
 
 test('unversioned single-photo request still receives a canonical message envelope', async () => {
@@ -600,7 +642,7 @@ test('expired publication authorization gives an explicit terminal result withou
   assert.equal(media.publicationCount, 0);
 });
 
-test('legacy and 1.2 view-once image envelopes retain the existing moderation hold', async () => {
+test('legacy and 1.2 view-once image envelopes publish ciphertext without plaintext moderation', async () => {
   const nacl = require('tweetnacl');
   const senderKeys = nacl.box.keyPair();
   const recipientKeys = nacl.box.keyPair();
@@ -615,15 +657,15 @@ test('legacy and 1.2 view-once image envelopes retain the existing moderation ho
     encryptedKeyReceiver: b64(nacl.box(mediaKey, keyNonce, recipientKeys.publicKey, senderKeys.secretKey)),
     encryptedKeyNonce: b64(keyNonce), encryptedMediaNonce: b64(mediaNonce),
     encryptedMediaAlg: 'nacl-secretbox', senderPublicKey: b64(senderKeys.publicKey),
+    viewOncePolicyVersion: 'secure-view-once-v1', viewOnceSenderPolicyAttested: true,
   };
   const bytes = nacl.secretbox(new Uint8Array(64).fill(1), mediaNonce, mediaKey);
   for (const contractVersion of [undefined, '1.2.0']) {
     const media = fixture();
     media.stage(part, bytes);
     const response = await media.invoke({ ...request, mimeType: ' IMAGE/JPEG ', contractVersion });
-    assert.equal(response.status, 503, JSON.stringify([response, media.runtimeErrors]));
-    assert.equal(response.body.error, 'encrypted_image_moderation_unavailable');
-    assert.equal(media.publicationCount, 0);
+    assert.equal(response.status, 200, JSON.stringify([response, media.runtimeErrors]));
+    assert.equal(media.publicationCount, 1);
     assert.equal(media.moderationCalls, 0);
   }
 
@@ -642,9 +684,21 @@ test('legacy and 1.2 view-once image envelopes retain the existing moderation ho
     assert.equal(media.moderationCalls, 0);
     assert.ok(media.objectOperations.every(({ kind }) => kind !== 'sign' && kind !== 'upload'));
   }
+
+  const unattested = fixture();
+  unattested.stage(part, bytes);
+  const policyResponse = await unattested.invoke({
+    ...request,
+    contractVersion: '1.2.0',
+    viewOnceSenderPolicyAttested: false,
+  });
+  assert.equal(policyResponse.status, 422, JSON.stringify([policyResponse, unattested.runtimeErrors]));
+  assert.equal(policyResponse.body.error, 'secure_view_once_policy_attestation_required');
+  assert.equal(unattested.publicationCount, 0);
+  assert.equal(unattested.moderationCalls, 0);
 });
 
-test('the app encryption implementation reaches the candidate finalizer as ciphertext and remains held', async () => {
+test('the app encryption implementation publishes ciphertext without exposing plaintext to the finalizer', async () => {
   const nacl = require('tweetnacl');
   const { encodeBase64 } = require('tweetnacl-util');
   const filename = require.resolve('../lib/e2ee.ts');
@@ -697,11 +751,11 @@ test('the app encryption implementation reaches the candidate finalizer as ciphe
     encryptedKeySender: prepared.encryptedKeySenderB64, encryptedKeyReceiver: prepared.encryptedKeyReceiverB64,
     encryptedKeyNonce: prepared.keyNonceB64, encryptedMediaNonce: prepared.mediaNonceB64,
     encryptedMediaAlg: 'nacl-secretbox', senderPublicKey: encodeBase64(senderKeys.publicKey),
+    viewOncePolicyVersion: 'secure-view-once-v1', viewOnceSenderPolicyAttested: true,
     byteSize: prepared.encryptedByteSize,
   });
-  assert.equal(response.status, 503, JSON.stringify([response, media.runtimeErrors]));
-  assert.equal(response.body.error, 'encrypted_image_moderation_unavailable');
-  assert.equal(media.publicationCount, 0);
+  assert.equal(response.status, 200, JSON.stringify([response, media.runtimeErrors]));
+  assert.equal(media.publicationCount, 1);
   assert.equal(media.moderationCalls, 0);
 });
 

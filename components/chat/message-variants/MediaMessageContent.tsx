@@ -63,7 +63,6 @@ const MediaMessageContent = memo(
     mediaFailure,
     timeLabel,
     styles,
-    theme: _theme,
     isDark,
     receiptPulseStyle,
     framePolicy: suppliedFramePolicy,
@@ -152,6 +151,10 @@ const MediaMessageContent = memo(
         : null;
     const providerUnavailable = isMyMessage && item.status === 'failed' &&
       isChatMediaProviderUnavailable(item.sendErrorCode);
+    const messagingRestricted = isMyMessage && item.status === 'failed' &&
+      item.sendErrorCode?.trim().toUpperCase() === 'MESSAGING_TEMPORARILY_RESTRICTED';
+    const mediaRestricted = isMyMessage && item.status === 'failed' &&
+      item.sendErrorCode?.trim().toUpperCase() === 'MEDIA_TEMPORARILY_RESTRICTED';
     const receiptIcon = isMyMessage ? getReceiptIconState(item.status, isDark) : null;
     const unavailableTitle = mediaFailure ? 'Media unavailable' : null;
     const unavailableCopy =
@@ -184,7 +187,11 @@ const MediaMessageContent = memo(
             ? 'Couldn’t send · Tap to retry'
             : 'Not sent · Choose another'
           : null;
-    const resolvedDeliveryLabel = providerUnavailable
+    const resolvedDeliveryLabel = messagingRestricted
+      ? 'Messaging paused · Tap for details'
+      : mediaRestricted
+      ? 'Photo sharing paused · Tap for details'
+      : providerUnavailable
       ? 'Couldn’t check this photo · Try again'
       : deliveryLabel;
     const deliveryBadge = resolvedDeliveryLabel ? (
@@ -197,7 +204,9 @@ const MediaMessageContent = memo(
       >
         <MaterialCommunityIcons
           name={
-            item.status === 'failed'
+            messagingRestricted
+              ? 'pause-circle-outline'
+              : item.status === 'failed'
               ? 'alert-circle-outline'
               : item.status === 'sending'
                 ? albumSendStage?.kind === 'preparing'
@@ -249,7 +258,7 @@ const MediaMessageContent = memo(
       const transparentExpression = isTransparentChatExpression(item.mediaKind);
       const expressionMessage = isChatExpression(item.mediaKind);
       const frameWidth = imageSize?.width ?? 340;
-      const frameHeight = isAlbum ? Math.round(frameWidth * 0.86) : (imageSize?.height ?? 340);
+      const frameHeight = imageSize?.height ?? (isAlbum ? Math.round(frameWidth * 0.86) : 340);
       const resolveTileUri = (mediaItem: (typeof mediaItems)[number], tileIndex: number) => {
         const optimisticLocalUri =
           item.status === 'queued' || item.status === 'sending'
@@ -425,6 +434,52 @@ const MediaMessageContent = memo(
             : item.mediaKind === 'giphy_text'
               ? 'Animated text'
               : 'GIF';
+        const expressionMeta = (
+          <Animated.View
+            testID="chat-expression-meta"
+            pointerEvents="none"
+            style={[
+              expressionStyles.metaRow,
+              transparentExpression
+                ? expressionStyles.transparentMetaRow
+                : expressionStyles.overlayMetaRow,
+              transparentExpression && (
+                isMyMessage
+                  ? expressionStyles.transparentMetaRowMy
+                  : isDark
+                    ? expressionStyles.transparentMetaRowTheirDark
+                    : expressionStyles.transparentMetaRowTheirLight
+              ),
+              isMyMessage ? receiptPulseStyle : null,
+            ]}
+          >
+            <Text
+              style={[
+                expressionStyles.metaText,
+                transparentExpression && !isMyMessage && !isDark
+                  ? expressionStyles.metaTextDark
+                  : null,
+              ]}
+            >
+              {timeLabel}
+            </Text>
+            {isMyMessage ? (
+              <MaterialCommunityIcons
+                name={receiptIcon?.name || 'clock-outline'}
+                size={receiptIcon?.size || 13}
+                color={
+                  item.status === 'read'
+                    ? getReadReceiptColor(isDark)
+                    : item.status === 'failed'
+                      ? '#FF908B'
+                      : 'rgba(255,255,255,0.9)'
+                }
+                accessible
+                accessibilityLabel={receiptIcon?.label}
+              />
+            ) : null}
+          </Animated.View>
+        );
         return (
           <View
             accessible={!reduceMotion}
@@ -505,25 +560,9 @@ const MediaMessageContent = memo(
                   </View>
                 ) : null}
                 {deliveryBadge}
+                {!transparentExpression ? expressionMeta : null}
             </Pressable>
-            <Animated.View
-              pointerEvents="none"
-              style={[
-                expressionStyles.metaRow,
-                isMyMessage ? receiptPulseStyle : null,
-              ]}
-            >
-              <Text style={[expressionStyles.metaText, { color: _theme.textMuted }]}>{timeLabel}</Text>
-              {isMyMessage ? (
-                <MaterialCommunityIcons
-                  name={receiptIcon?.name || 'clock-outline'}
-                  size={receiptIcon?.size || 13}
-                  color={item.status === 'read' ? getReadReceiptColor(isDark, 'neutral') : receiptIcon?.color || _theme.textMuted}
-                  accessible
-                  accessibilityLabel={receiptIcon?.label}
-                />
-              ) : null}
-            </Animated.View>
+            {transparentExpression ? expressionMeta : null}
             {isMyMessage && item.status === 'failed' && attachmentFailure?.retryable !== false ? (
               <Pressable
                 style={deliveryStyles.retryHitTarget}
@@ -815,18 +854,53 @@ const expressionStyles = StyleSheet.create({
     borderRadius: 14,
   },
   metaRow: {
-    minHeight: 18,
-    marginTop: 2,
-    alignSelf: 'flex-end',
+    minHeight: 22,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    paddingHorizontal: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(5, 22, 24, 0.78)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.28)',
+    shadowColor: '#000000',
+    shadowOpacity: 0.18,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  overlayMetaRow: {
+    position: 'absolute',
+    right: 7,
+    bottom: 7,
+    zIndex: 5,
+  },
+  transparentMetaRow: {
+    marginTop: -3,
+    marginHorizontal: 7,
+  },
+  transparentMetaRowMy: {
+    alignSelf: 'flex-end',
+    backgroundColor: 'rgba(3, 91, 86, 0.94)',
+  },
+  transparentMetaRowTheirDark: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(23, 40, 41, 0.94)',
+  },
+  transparentMetaRowTheirLight: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    borderColor: 'rgba(9,40,42,0.14)',
   },
   metaText: {
+    color: 'rgba(255,255,255,0.92)',
     fontFamily: 'Manrope_600SemiBold',
     fontSize: 10,
     lineHeight: 14,
+  },
+  metaTextDark: {
+    color: '#28413F',
   },
   playBadge: {
     position: 'absolute',

@@ -12,6 +12,15 @@ type Outcome = 'submitted' | 'already_confirmed' | 'privacy_suppressed' | 'withh
 const RECEIPT_TIMEOUT_MS = 10_000;
 const TIMEOUT = Symbol('receipt_timeout');
 
+function reportGuardedReadOutcome(kind: unknown, revision: string): void {
+  if (typeof __DEV__ === 'undefined' || !__DEV__) return;
+  const outcome = typeof kind === 'string' ? kind : 'invalid';
+  console.info('[chat][public-read] guarded-outcome', {
+    outcome,
+    revision: revision === '0' ? 'zero' : 'nonzero',
+  });
+}
+
 /**
  * The owner lock must also guard every preference-changing entry point. This
  * The lock is held only for a bounded network wait. A timed-out request has
@@ -66,6 +75,7 @@ export async function submitGuardedOfflineRead(
       if (currentRevision !== revision) return 'deferred';
       if (!data || typeof data !== 'object') return 'unavailable';
       const result = data as { kind?: unknown; changed?: unknown };
+      reportGuardedReadOutcome(result.kind, revision);
       if (result.kind === 'privacy_suppressed' || result.kind === 'withheld' || result.kind === 'ineligible' || result.kind === 'uncertain') return result.kind;
       if (result.kind === 'already_confirmed' && result.changed === 0) return 'already_confirmed';
       if (result.kind === 'submitted' && typeof result.changed === 'number' &&

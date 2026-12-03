@@ -3,6 +3,7 @@ import ChatLinkifiedText from '@/components/chat/ChatLinkifiedText';
 import ChatMessageBubblePressable from '@/components/chat/ChatMessageBubblePressable';
 import ChatQuickReactionsBar from '@/components/chat/ChatQuickReactionsBar';
 import ChatSwipeReplyRow from '@/components/chat/ChatSwipeReplyRow';
+import { SecureViewOnceSeal } from '@/components/chat/view-once/SecureViewOnceSeal';
 import { areMessageRowPropsEqual } from '@/components/chat/message-row-memo';
 import type { MessageRowItemProps } from '@/components/chat/message-row-contract';
 import { DatePlanMessageContent } from '@/components/chat/message-variants/DatePlanMessageContent';
@@ -21,15 +22,18 @@ import { resolveChatImageUri, resolveChatVideoUri } from '@/lib/chat/media-uri';
 import { canRetryFailedTextMessage } from '@/lib/chat/thread-behavior';
 import { CHAT_MESSAGING_BLOCKED, getChatGuardFailurePresentation } from '@/lib/chat/moderation/chat-guard-error-presentation';
 import { isChatExpression } from '@/lib/chat/expressions/chat-expression-presentation';
-import { getEmojiOnlyPresentation } from '@/lib/chat/expressions/emoji-only';
+import {
+  getEmojiOnlyPresentation,
+  getEmojiOnlyRenderMetrics,
+} from '@/lib/chat/expressions/emoji-only';
 import { getChatMessagePreviewText } from '@/lib/message-preview';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { Image as ExpoImage } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { ComponentProps } from 'react';
-import { memo, useEffect, useMemo, useRef } from 'react';
-import { Animated, Easing, Image, Linking, Pressable, Text, View } from 'react-native';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, Image, Linking, Platform, Pressable, Text, View } from 'react-native';
 import RNSvg, { Path } from 'react-native-svg';
 
 type ReplyMeta = {
@@ -38,7 +42,9 @@ type ReplyMeta = {
   preview: string;
   canJump: boolean;
   thumbnailUri?: string | null;
+  thumbnailFallbackUri?: string | null;
   thumbnailKind?: 'image' | 'video' | 'location' | 'date_plan' | null;
+  thumbnailIsAvatar?: boolean;
 };
 
 const EMPTY_REACTIONS: MessageType['reactions'] = [];
@@ -58,6 +64,7 @@ export const MessageRowItem = memo(
     focusToken,
     timeLabel,
     userAvatar,
+    currentUserAvatar,
     currentUserId,
     peerName,
     imageSize,
@@ -122,6 +129,7 @@ export const MessageRowItem = memo(
     const receiptPulse = useRef(new Animated.Value(1)).current;
     const reactionBubblePulse = useRef(new Animated.Value(1)).current;
     const nestedLongPressHandledRef = useRef(false);
+    const [failedReplyThumbnailUris, setFailedReplyThumbnailUris] = useState<readonly string[]>([]);
     const previousReceiptStatus = useRef(item.status);
     const focusPulseStyle = useMemo(() => ({
       opacity: focusPulse,
@@ -414,10 +422,16 @@ export const MessageRowItem = memo(
     const isEncryptedViewOnce = Boolean(
       item.isViewOnce && item.encryptedMedia && (item.type === 'image' || item.type === 'video')
     );
-    const canOpenViewOnce = !isMyMessage && !viewOnceViewedByMe && isEncryptedViewOnce;
+    // A locally persisted open attempt may resume briefly after the server has
+    // already recorded consumption. The open handler remains the authority
+    // and silently rejects fully consumed rows.
+    const canOpenViewOnce = !isMyMessage && isEncryptedViewOnce;
     const isExpressionMessage = isChatExpression(item.mediaKind);
     const emojiOnlyPresentation = item.type === 'text' && !item.deletedForAll
       ? getEmojiOnlyPresentation(item.text)
+      : null;
+    const emojiOnlyRenderMetrics = emojiOnlyPresentation
+      ? getEmojiOnlyRenderMetrics(emojiOnlyPresentation, Platform.OS)
       : null;
     const bubbleFramePolicy = useMemo(
       () => getChatBubbleFramePolicy({
@@ -432,8 +446,6 @@ export const MessageRowItem = memo(
         : null,
       [bubbleFramePolicy, isDark],
     );
-    const shouldCenterMedia =
-      (item.type === 'image' || item.type === 'video') && !isEncryptedViewOnce && !isExpressionMessage;
     const mediaLabel = item.type === 'video' ? 'Video' : 'Photo';
     const viewOnceTitle = isMyMessage
       ? viewOnceViewedByPeer
@@ -474,7 +486,12 @@ export const MessageRowItem = memo(
       };
       let preview = '';
       let thumbnailUri: string | null = null;
+      let thumbnailFallbackUri: string | null = null;
       let thumbnailKind: ReplyMeta['thumbnailKind'] = null;
+      let thumbnailIsAvatar = false;
+      const replyAuthorAvatar = item.replyTo.senderId === currentUserId
+        ? currentUserAvatar
+        : userAvatar;
       switch (item.replyTo.type) {
         case 'text':
           preview = item.replyTo.text || 'Message';
@@ -494,7 +511,7 @@ export const MessageRowItem = memo(
           });
           {
             const replyMedia = item.replyTo.mediaItems?.find((mediaItem) => mediaItem.type === 'image');
-            thumbnailUri =
+            const resolvedThumbnailUri =
               item.replyTo.offlinePreviewUri ??
               (item.replyTo.previewStoragePath
                 ? mediaUrisByPath?.[item.replyTo.previewStoragePath]
@@ -516,11 +533,32 @@ export const MessageRowItem = memo(
               item.replyTo.previewUrl ??
               item.replyTo.imageUrl ??
               null;
+            thumbnailUri = resolvedThumbnailUri ?? replyAuthorAvatar ?? null;
+            thumbnailFallbackUri = resolvedThumbnailUri ? replyAuthorAvatar ?? null : null;
+            thumbnailIsAvatar = !resolvedThumbnailUri && Boolean(replyAuthorAvatar);
           }
           thumbnailKind = 'image';
           break;
         case 'video':
           preview = 'Video';
+          {
+            const replyMedia = item.replyTo.mediaItems?.find((mediaItem) => mediaItem.type === 'video');
+            const resolvedThumbnailUri =
+              item.replyTo.offlinePreviewUri ??
+              (item.replyTo.previewStoragePath
+                ? mediaUrisByPath?.[item.replyTo.previewStoragePath]
+                : undefined) ??
+              replyMedia?.localPreviewUri ??
+              (replyMedia?.previewStoragePath
+                ? mediaUrisByPath?.[replyMedia.previewStoragePath]
+                : undefined) ??
+              replyMedia?.previewSignedUrl ??
+              item.replyTo.previewUrl ??
+              null;
+            thumbnailUri = resolvedThumbnailUri ?? replyAuthorAvatar ?? null;
+            thumbnailFallbackUri = resolvedThumbnailUri ? replyAuthorAvatar ?? null : null;
+            thumbnailIsAvatar = !resolvedThumbnailUri && Boolean(replyAuthorAvatar);
+          }
           thumbnailKind = 'video';
           break;
         case 'document':
@@ -561,9 +599,24 @@ export const MessageRowItem = memo(
         preview,
         canJump: true,
         thumbnailUri,
+        thumbnailFallbackUri,
         thumbnailKind,
+        thumbnailIsAvatar,
       };
-    }, [currentUserId, item.replyTo, item.replyToId, mediaUrisByPath, peerName]);
+    }, [currentUserAvatar, currentUserId, item.replyTo, item.replyToId, mediaUrisByPath, peerName, userAvatar]);
+
+    useEffect(() => {
+      setFailedReplyThumbnailUris([]);
+    }, [item.id]);
+
+    const resolvedReplyThumbnail = [
+      replyMeta?.thumbnailUri
+        ? { uri: replyMeta.thumbnailUri, isAvatar: Boolean(replyMeta.thumbnailIsAvatar) }
+        : null,
+      replyMeta?.thumbnailFallbackUri && replyMeta.thumbnailFallbackUri !== replyMeta.thumbnailUri
+        ? { uri: replyMeta.thumbnailFallbackUri, isAvatar: true }
+        : null,
+    ].find((candidate) => candidate && !failedReplyThumbnailUris.includes(candidate.uri)) ?? null;
 
     const messageTextNode = useMemo(() => {
       const text = item.text || '';
@@ -583,9 +636,9 @@ export const MessageRowItem = memo(
                   styles.emojiOnlyGlyph,
                   isMyMessage ? styles.myMessageText : styles.theirMessageText,
                   {
-                    fontSize: emojiOnlyPresentation.fontSize,
-                    lineHeight: emojiOnlyPresentation.lineHeight,
-                    minWidth: emojiOnlyPresentation.fontSize + 6,
+                    fontSize: emojiOnlyRenderMetrics?.fontSize,
+                    lineHeight: emojiOnlyRenderMetrics?.lineHeight,
+                    minWidth: emojiOnlyRenderMetrics?.minWidth,
                   },
                 ]}
               >
@@ -675,7 +728,6 @@ export const MessageRowItem = memo(
           canRetryFailedText={canRetryFailedText && !consentFailure}
           styles={styles}
           isMyMessage={isMyMessage}
-          centerContent={shouldCenterMedia}
           hasFrame={bubbleFramePolicy.role !== 'none'}
           onFocus={onFocus}
           onRetryFailedMessage={onRetryFailedMessage}
@@ -717,7 +769,7 @@ export const MessageRowItem = memo(
             userAvatar ? (
               <ExpoImage
                 source={{ uri: userAvatar }}
-                style={[styles.messageAvatar, shouldCenterMedia && styles.centeredMediaAvatar]}
+                style={styles.messageAvatar}
                 cachePolicy="disk"
                 contentFit="cover"
                 transition={0}
@@ -725,10 +777,10 @@ export const MessageRowItem = memo(
             ) : (
               <Image
                 source={BLOCKED_AVATAR_SOURCE}
-                style={[styles.messageAvatar, shouldCenterMedia && styles.centeredMediaAvatar]}
+                style={styles.messageAvatar}
               />
             )
-            ) : showAvatarSpacer && !shouldCenterMedia ? (
+            ) : showAvatarSpacer ? (
             <View style={styles.messageAvatarSpacer} />
           ) : null}
 
@@ -805,17 +857,25 @@ export const MessageRowItem = memo(
                   <View
                     style={[
                       styles.replyChipThumb,
+                      resolvedReplyThumbnail?.isAvatar && styles.replyChipThumbAvatar,
                       isMyMessage ? styles.replyChipThumbMy : styles.replyChipThumbTheir,
                     ]}
                   >
-                    {replyMeta.thumbnailUri && replyMeta.thumbnailKind !== 'video' ? (
+                    {resolvedReplyThumbnail ? (
                       <ExpoImage
-                        source={{ uri: replyMeta.thumbnailUri }}
-                        recyclingKey={`${item.id}:reply:${replyMeta.thumbnailUri}`}
+                        testID={resolvedReplyThumbnail.isAvatar ? 'chat-reply-author-avatar' : 'chat-reply-media-thumbnail'}
+                        accessibilityLabel={resolvedReplyThumbnail.isAvatar ? 'Reply author avatar' : 'Reply media thumbnail'}
+                        source={{ uri: resolvedReplyThumbnail.uri }}
+                        recyclingKey={`${item.id}:reply:${resolvedReplyThumbnail.uri}`}
                         style={styles.replyChipThumbImage}
                         cachePolicy="none"
                         contentFit="cover"
                         transition={0}
+                        onError={() => {
+                          setFailedReplyThumbnailUris((current) => current.includes(resolvedReplyThumbnail.uri)
+                            ? current
+                            : [...current, resolvedReplyThumbnail.uri]);
+                        }}
                       />
                     ) : (
                       <View
@@ -841,6 +901,7 @@ export const MessageRowItem = memo(
                       replyMeta.thumbnailKind === 'location' ||
                       replyMeta.thumbnailKind === 'date_plan') ? (
                       <View
+                        testID="chat-reply-media-kind-overlay"
                         style={[
                           styles.replyChipThumbOverlay,
                           isMyMessage ? styles.replyChipThumbOverlayMy : styles.replyChipThumbOverlayTheir,
@@ -852,7 +913,9 @@ export const MessageRowItem = memo(
                               ? 'play'
                               : replyMeta.thumbnailKind === 'date_plan'
                                 ? 'calendar-heart'
-                                : 'navigation-variant-outline'
+                                : replyMeta.thumbnailKind === 'location'
+                                  ? 'navigation-variant-outline'
+                                  : replyMeta.icon
                           }
                           size={12}
                           color={isMyMessage ? Colors.light.background : theme.text}
@@ -896,13 +959,30 @@ export const MessageRowItem = memo(
                 </Pressable>
               </View>
             ) : item.type === 'text' ? (
-              <View style={[styles.textWithMeta, emojiOnlyPresentation && styles.emojiOnlyTextWithMeta]}>
+              <View
+                testID={emojiOnlyPresentation ? 'chat-emoji-only-content' : undefined}
+                style={[
+                  styles.textWithMeta,
+                  emojiOnlyPresentation && styles.emojiOnlyTextWithMeta,
+                  emojiOnlyPresentation && (
+                    isMyMessage
+                      ? styles.emojiOnlyTextWithMetaMy
+                      : styles.emojiOnlyTextWithMetaTheir
+                  ),
+                ]}
+              >
                 {messageTextNode}
                 <View
+                  testID={emojiOnlyPresentation ? 'chat-emoji-only-meta' : undefined}
                   style={[
                     styles.inlineMetaRow,
                     textInlineMetaStyle,
                     emojiOnlyPresentation && styles.emojiOnlyMetaRow,
+                    emojiOnlyPresentation && (
+                      isMyMessage
+                        ? styles.emojiOnlyMetaRowMy
+                        : styles.emojiOnlyMetaRowTheir
+                    ),
                   ]}
                   pointerEvents={showEdited ? 'auto' : 'none'}
                 >
@@ -926,6 +1006,11 @@ export const MessageRowItem = memo(
                     style={[
                       styles.messageMetaText,
                       isMyMessage ? styles.messageMetaTextInlineMy : styles.messageMetaTextInlineTheir,
+                      emojiOnlyPresentation && (
+                        isMyMessage
+                          ? styles.emojiOnlyMetaTextMy
+                          : styles.emojiOnlyMetaTextTheir
+                      ),
                     ]}
                   >
                     {metaLabel}
@@ -980,16 +1065,17 @@ export const MessageRowItem = memo(
                 disabled={!canOpenViewOnce}
                 style={styles.viewOnceInlineRow}
               >
-                <View style={[
-                  styles.viewOnceLockBadge,
-                  isMyMessage ? styles.viewOnceLockBadgeMy : styles.viewOnceLockBadgeTheir,
-                ]}>
-                  <MaterialCommunityIcons
-                    name="shield-lock-outline"
-                    size={16}
-                    color={isMyMessage ? Colors.light.background : theme.tint}
-                  />
-                </View>
+                <SecureViewOnceSeal
+                  state={
+                    (isMyMessage ? viewOnceViewedByPeer : viewOnceViewedByMe)
+                      ? 'consumed'
+                      : 'idle'
+                  }
+                  color={isMyMessage ? Colors.light.background : theme.tint}
+                  backgroundColor={isMyMessage ? 'rgba(255,255,255,0.12)' : withAlpha(theme.tint, 0.1)}
+                  size={30}
+                  iconSize={15}
+                />
                 <Text
                   numberOfLines={1}
                     style={[

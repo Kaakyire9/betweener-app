@@ -149,6 +149,7 @@ export async function withSerializedChatDbTransaction(
 }
 
 const CHAT_TABLES_SCOPED_BY_OWNER = [
+  'chat_composer_drafts',
   'chat_read_preference_snapshots',
   'chat_qualified_read_observations',
   'chat_message_media',
@@ -297,7 +298,7 @@ async function clearChatCacheKeepingOutbox(ownerUserId: string): Promise<void> {
     // Keep generation authority beside pending sends so re-authenticating the
     // same owner cannot clear a durable recovery hold.
     for (const table of [
-      'chat_read_states', 'chat_participants', 'chat_sync_state', 'chat_view_once_status', 'chat_mutation_hidden',
+      'chat_composer_drafts', 'chat_read_states', 'chat_participants', 'chat_sync_state', 'chat_view_once_status', 'chat_mutation_hidden',
       'chat_historical_recovery_projection', 'chat_recovery_live', 'chat_recovery_snapshot_conversations',
       'chat_recovery_snapshot', 'chat_historical_recovery', 'chat_recovered_messages',
       'chat_recovered_conversations', 'chat_recovered_feed',

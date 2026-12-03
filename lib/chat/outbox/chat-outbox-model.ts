@@ -41,6 +41,7 @@ export type MediaOutboxPayload = {
   retryAttachmentIds?: string[];
   compositionRevision?: number;
   publicationOutcomeRequired?: boolean;
+  publicationOutcomeLookupCount?: number;
   uploadCompleted?: boolean;
   previewLocalUri?: string | null;
   previewContentType?: 'image/jpeg' | null;
@@ -99,12 +100,15 @@ export type ViewOnceOutboxPayload = {
   byteSize?: number | null;
   attachmentType?: 'image' | 'video';
   publicationOutcomeRequired?: boolean;
+  publicationOutcomeLookupCount?: number;
   encryptedKeySender?: string;
   encryptedKeyReceiver?: string;
   encryptedKeyNonce?: string;
   encryptedMediaNonce?: string;
   encryptedMediaAlg?: 'nacl-secretbox';
   senderPublicKey?: string;
+  viewOncePolicyVersion?: 'secure-view-once-v1';
+  viewOnceSenderPolicyAttested?: true;
   replyToMessageId?: string | null;
 };
 

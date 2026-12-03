@@ -54,6 +54,7 @@ export const areMessageRowPropsEqual = (
   prev.viewOnceViewedByPeer === next.viewOnceViewedByPeer &&
   prev.timeLabel === next.timeLabel &&
   prev.userAvatar === next.userAvatar &&
+  prev.currentUserAvatar === next.currentUserAvatar &&
   prev.currentUserId === next.currentUserId &&
   prev.peerName === next.peerName &&
   prev.onReplyJump === next.onReplyJump &&

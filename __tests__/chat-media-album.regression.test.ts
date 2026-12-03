@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { getMessageImageItems, getStableChatImageFrame, normalizeChatMediaItems } from '../lib/chat/media-album.ts';
+import {
+  getMessageImageItems,
+  getStableChatAlbumFrame,
+  getStableChatImageFrame,
+  normalizeChatMediaItems,
+} from '../lib/chat/media-album.ts';
 import { selectChatImageGalleryItem } from '../lib/chat/media/chat-image-gallery.ts';
 import {
   ChatAlbumWorkError,
@@ -48,9 +53,17 @@ test('preserves the underlying error for a single-image worker failure', () => {
 });
 
 test('uses deterministic portrait, square and landscape frames', () => {
-  assert.deepEqual(getStableChatImageFrame(600, 1000, 320), { width: 320, height: 400 });
+  assert.deepEqual(getStableChatImageFrame(600, 1000, 320), { width: 205, height: 349 });
+  assert.deepEqual(getStableChatImageFrame(750, 1000, 320), { width: 256, height: 333 });
   assert.deepEqual(getStableChatImageFrame(1000, 1000, 320), { width: 320, height: 320 });
   assert.deepEqual(getStableChatImageFrame(1200, 600, 320), { width: 320, height: 240 });
+});
+
+test('uses full-width count-based album frames independent of the cover aspect ratio', () => {
+  assert.deepEqual(getStableChatAlbumFrame(2, 320), { width: 320, height: 262 });
+  assert.deepEqual(getStableChatAlbumFrame(3, 320), { width: 320, height: 288 });
+  assert.deepEqual(getStableChatAlbumFrame(4, 320), { width: 320, height: 294 });
+  assert.deepEqual(getStableChatAlbumFrame(10, 320), { width: 320, height: 294 });
 });
 
 test('keeps an album frame stable while remaining photos finish uploading', () => {
@@ -302,6 +315,11 @@ test('prompt 4 migration and edge finalizer enforce atomic media albums', async 
   assert.match(edge, /rpc_finalize_chat_media_album_v4/);
   assert.match(edge, /rpc_cancel_chat_media_album_item/);
   assert.match(edge, /isMediaAlbum/);
+  assert.match(edge, /readActiveMessagingRestriction/);
+  assert.match(edge, /content_safety_actor_state/);
+  assert.match(edge, /restricted_until/);
+  assert.match(edge, /publication_admission/);
+  assert.match(edge, /error\.message === 'MESSAGING_TEMPORARILY_RESTRICTED'\) return 403/);
 });
 
 test('active cancellation tombstones staging uploads before byte cleanup', async () => {

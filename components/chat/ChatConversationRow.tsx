@@ -26,6 +26,7 @@ type ChatConversationRowProps = {
     textMuted: string;
   };
   isDark: boolean;
+  draftText?: string | null;
   styles: Record<string, any>;
   blockedAvatarSource: any;
   onMarkAvatarFailed: (peerId: string, avatarUri: string | null) => void;
@@ -45,6 +46,7 @@ export function ChatConversationRow({
   failedAvatarUris,
   theme,
   isDark,
+  draftText,
   styles,
   blockedAvatarSource,
   onMarkAvatarFailed,
@@ -65,6 +67,7 @@ export function ChatConversationRow({
     isOnline,
     receiptIcon,
     isTyping,
+    hasDraft,
     previewText,
     avatarUri,
     shouldUseFallbackAvatar,
@@ -79,6 +82,7 @@ export function ChatConversationRow({
     failedAvatarUris,
     theme,
     isDark,
+    draftText,
   });
 
   const avatarNode = isBlocked ? (
@@ -289,7 +293,7 @@ export function ChatConversationRow({
 
             <View style={styles.conversationPreview}>
               <View style={styles.lastMessageRow}>
-                {isMyLastMessage && !isTyping ? (
+                {isMyLastMessage && !isTyping && !hasDraft ? (
                   <MaterialCommunityIcons
                     name={receiptIcon?.name || 'check'}
                     size={16}
@@ -305,6 +309,7 @@ export function ChatConversationRow({
                     isLeftBetweener && styles.leftConversationPreviewText,
                     isTyping && styles.typingText,
                     isUnread && styles.unreadMessage,
+                    hasDraft && styles.draftMessage,
                   ]}
                   numberOfLines={1}
                   ellipsizeMode="tail"

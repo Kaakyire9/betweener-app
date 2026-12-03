@@ -139,6 +139,7 @@ const createWorkerFixture = ({ initialCursor = '0:0', discover = () => generatio
     get verificationCount() { return verificationCount; },
     get projected() { return projected; },
     get ordered() { return exports.hasOrderedChatMutationFeed(owner); },
+    get permitted() { return permitted; },
     async run({ resume = true } = {}) {
       if (resume) worker.resume();
       const [[timerId, run]] = pendingTimers;
@@ -370,6 +371,19 @@ test('suspension retires a late response from a discovery started before foregro
     assert.deepEqual(fixture.feedRequests, []);
     assert.equal(fixture.ordered, false);
     assert.equal(fixture.projected, false);
+  } finally {
+    fixture.close();
+  }
+});
+
+test('background pause retires worker activity without revoking the verified local projection', async () => {
+  const fixture = createWorkerFixture();
+  try {
+    await fixture.run();
+    assert.equal(fixture.permitted, true);
+    fixture.worker.pause();
+    assert.equal(fixture.ordered, false);
+    assert.equal(fixture.permitted, true);
   } finally {
     fixture.close();
   }

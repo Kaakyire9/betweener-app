@@ -10,6 +10,7 @@ export const CHAT_ATTACHMENT_GUARD_CONTRACT_V1_2 = '1.2.0';
 export type ChatAttachmentPublicationOutcome =
   | { outcome: 'ACCEPTED'; messageId: string }
   | { outcome: 'TERMINALLY_REJECTED'; reason: 'image_content_not_allowed' }
+  | { outcome: 'READY_TO_FINALIZE' }
   | { outcome: 'PENDING' }
   | { outcome: 'UNKNOWN' };
 
@@ -18,7 +19,10 @@ export const getChatAttachmentPublicationOutcome = async (
     receiverId: string;
     clientMessageId: string;
     isViewOnce: boolean;
-    attachments: Pick<ChatAttachmentFinalizeInput, 'attachmentId' | 'attachmentType' | 'mimeType'>[];
+    attachments: (
+      Pick<ChatAttachmentFinalizeInput, 'attachmentId' | 'attachmentType' | 'mimeType'> &
+      Partial<Pick<ChatAttachmentFinalizeInput, 'bucketId' | 'storagePath' | 'previewStoragePath'>>
+    )[];
   },
   client: Pick<typeof supabase, 'functions'>,
 ): Promise<ChatAttachmentPublicationOutcome> => {
@@ -29,8 +33,10 @@ export const getChatAttachmentPublicationOutcome = async (
       receiverId: input.receiverId,
       clientMessageId: input.clientMessageId,
       isViewOnce: input.isViewOnce,
-      attachments: input.attachments.map(({ attachmentId, attachmentType, mimeType }) => ({
-        attachmentId, attachmentType, mimeType,
+      attachments: input.attachments.map(({
+        attachmentId, attachmentType, bucketId, storagePath, mimeType, previewStoragePath,
+      }) => ({
+        attachmentId, attachmentType, bucketId, storagePath, mimeType, previewStoragePath,
       })),
     },
   });
@@ -42,6 +48,7 @@ export const getChatAttachmentPublicationOutcome = async (
   if (result?.outcome === 'TERMINALLY_REJECTED' && result.reason === 'image_content_not_allowed') {
     return { outcome: 'TERMINALLY_REJECTED', reason: result.reason };
   }
+  if (result?.outcome === 'READY_TO_FINALIZE') return { outcome: 'READY_TO_FINALIZE' };
   return { outcome: result?.outcome === 'PENDING' ? 'PENDING' : 'UNKNOWN' };
 };
 
@@ -68,6 +75,8 @@ export type ChatAttachmentFinalizeInput = {
   encryptedMediaNonce?: string | null;
   encryptedMediaAlg?: 'nacl-secretbox' | null;
   senderPublicKey?: string | null;
+  viewOncePolicyVersion?: 'secure-view-once-v1' | null;
+  viewOnceSenderPolicyAttested?: boolean;
   waveform?: number[] | null;
   attachmentIndex?: number;
   expectedCount?: number;
@@ -117,6 +126,7 @@ type FunctionErrorPayload = {
   mediaGroupId?: unknown;
   stage?: unknown;
   retryable?: unknown;
+  restricted_until?: unknown;
 };
 
 export class ChatAttachmentFunctionError extends Error {
@@ -129,6 +139,7 @@ export class ChatAttachmentFunctionError extends Error {
   readonly mediaGroupId: string | null;
   readonly stage: string | null;
   readonly retryable: boolean | null;
+  readonly restrictedUntil: string | null;
 
   constructor(args: {
     code: string;
@@ -140,6 +151,7 @@ export class ChatAttachmentFunctionError extends Error {
     mediaGroupId?: string | null;
     stage?: string | null;
     retryable?: boolean | null;
+    restrictedUntil?: string | null;
   }) {
     super(args.code);
     this.name = 'ChatAttachmentFunctionError';
@@ -152,6 +164,7 @@ export class ChatAttachmentFunctionError extends Error {
     this.mediaGroupId = args.mediaGroupId ?? null;
     this.stage = args.stage ?? null;
     this.retryable = args.retryable ?? null;
+    this.restrictedUntil = args.restrictedUntil ?? null;
   }
 }
 
@@ -199,12 +212,17 @@ const extractInvokeErrorDetails = async (error: unknown) => {
       ? payload.stage.trim()
       : null,
     retryable: typeof payload?.retryable === 'boolean' ? payload.retryable : null,
+    restrictedUntil:
+      typeof payload?.restricted_until === 'string' && payload.restricted_until.trim()
+        ? payload.restricted_until.trim()
+        : null,
   };
 };
 
 const SAFE_EXTENSION = /^[a-z0-9]{1,8}$/;
 
 export const createChatAttachmentId = () => Crypto.randomUUID();
+export const createViewOnceOpenAttemptId = () => Crypto.randomUUID();
 
 /**
  * Gives pre-attachment-lifecycle outbox rows a stable UUID across retries.
@@ -452,11 +470,12 @@ const extractInvokeErrorCode = async (error: unknown) => {
 
 export const prepareViewOnceAttachment = async (
   messageId: string,
+  attemptId: string,
   client: Pick<typeof supabase, 'functions'> = supabase,
 ) => {
   if (__DEV__) console.log('[chat][view-once-prepare] invoke:start');
   const { data, error } = await client.functions.invoke('chat-attachment-consume', {
-    body: { messageId, mode: 'consume' },
+    body: { messageId, attemptId, mode: 'consume' },
   });
   if (error) {
     const errorCode = await extractInvokeErrorCode(error);
@@ -490,6 +509,7 @@ export const prepareViewOnceAttachment = async (
     encryptedMediaNonce: string;
     encryptedMediaAlg: 'nacl-secretbox';
     senderPublicKey: string;
+    resumeUntil: string;
   };
 };
 

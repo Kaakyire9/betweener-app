@@ -2295,6 +2295,7 @@ export const createChatScreenStyles = (
       ...StyleSheet.absoluteFill,
     },
     messageBubbleContainer: {
+      width: '100%',
       flexDirection: 'row',
       alignItems: 'flex-end',
       marginBottom: 0,
@@ -2368,8 +2369,14 @@ export const createChatScreenStyles = (
       maxWidth: '100%',
     },
     emojiOnlyTextWithMeta: {
-      alignItems: 'flex-end',
+      flexDirection: 'column',
       minHeight: 54,
+    },
+    emojiOnlyTextWithMetaMy: {
+      alignItems: 'flex-end',
+    },
+    emojiOnlyTextWithMetaTheir: {
+      alignItems: 'flex-start',
     },
     emojiOnlyGlyphRow: {
       flexDirection: 'row',
@@ -2384,11 +2391,39 @@ export const createChatScreenStyles = (
       paddingHorizontal: 3,
     },
     emojiOnlyMetaRow: {
-      marginBottom: 5,
-      paddingHorizontal: 5,
-      paddingVertical: 2,
+      marginLeft: 0,
+      marginTop: Platform.OS === 'android' ? 4 : 0,
+      marginBottom: 0,
+      minHeight: 20,
+      paddingHorizontal: 7,
+      paddingVertical: 3,
       borderRadius: 999,
-      backgroundColor: isDark ? 'rgba(3,20,20,0.68)' : 'rgba(255,250,245,0.88)',
+      borderWidth: StyleSheet.hairlineWidth,
+      shadowOffset: { width: 0, height: 1 },
+      shadowRadius: 3,
+      elevation: 1,
+    },
+    emojiOnlyMetaRowMy: {
+      alignSelf: 'flex-end',
+      backgroundColor: 'rgba(3, 91, 86, 0.94)',
+      borderColor: 'rgba(255, 255, 255, 0.18)',
+      shadowColor: '#022F2D',
+      shadowOpacity: 0.18,
+    },
+    emojiOnlyMetaRowTheir: {
+      alignSelf: 'flex-start',
+      backgroundColor: isDark ? 'rgba(23, 40, 41, 0.96)' : 'rgba(255, 255, 255, 0.96)',
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(28, 57, 55, 0.14)',
+      shadowColor: isDark ? '#000000' : '#6B7774',
+      shadowOpacity: isDark ? 0.24 : 0.16,
+    },
+    emojiOnlyMetaTextMy: {
+      color: '#FAF9F6',
+      fontFamily: 'Manrope_600SemiBold',
+    },
+    emojiOnlyMetaTextTheir: {
+      color: isDark ? '#F4FAF8' : '#29413F',
+      fontFamily: 'Manrope_600SemiBold',
     },
     messageTextInline: {
       flexShrink: 1,
@@ -4060,6 +4095,9 @@ export const createChatScreenStyles = (
       overflow: 'hidden',
       borderWidth: 1,
       position: 'relative',
+    },
+    replyChipThumbAvatar: {
+      borderRadius: 18,
     },
     replyChipThumbMy: {
       borderColor: withAlpha(Colors.light.background, 0.22),

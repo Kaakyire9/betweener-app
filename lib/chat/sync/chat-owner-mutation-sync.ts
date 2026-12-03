@@ -300,7 +300,7 @@ export const startOwnerChatMutationSync = (ownerUserId: string, isForegroundOnli
     else if (failures === 0 || !timer) enqueue(FOLLOW_UP_MS);
   };
   ownerWake.set(ownerUserId, wake);
-  const suspend = () => {
+  const suspend = (revokeAdmission: boolean) => {
     epoch += 1;
     baselineAfterId = undefined;
     scope = null;
@@ -311,12 +311,14 @@ export const startOwnerChatMutationSync = (ownerUserId: string, isForegroundOnli
     timer = undefined;
     if (ownerWake.get(ownerUserId) === wake) {
       orderedSessions.delete(ownerUserId);
-      suspendChatGenerationAdmission(ownerUserId);
+      if (revokeAdmission) suspendChatGenerationAdmission(ownerUserId);
     }
   };
   return {
     wake,
-    suspend,
+    /** Retire network work while preserving the already verified local projection. */
+    pause() { suspend(false); },
+    suspend() { suspend(true); },
     resume() {
       failures = 0;
       if (inFlight) wakeRequested = true;
@@ -324,7 +326,7 @@ export const startOwnerChatMutationSync = (ownerUserId: string, isForegroundOnli
     },
     stop() {
       stopped = true;
-      suspend();
+      suspend(true);
       if (ownerWake.get(ownerUserId) === wake) ownerWake.delete(ownerUserId);
     },
   };

@@ -23,7 +23,6 @@ import {
 } from '@/lib/chat/attachments/chat-attachment-preview';
 import { observeChatAttachmentLifecycle } from '@/lib/chat/attachments/chat-attachment-observability';
 import {
-  CHAT_MEDIA_OUTCOME_FAILURE_MESSAGE,
   CHAT_MEDIA_OUTCOME_REJECTED,
   CHAT_MEDIA_OUTCOME_UNRESOLVED,
   CHAT_MEDIA_POLICY_REJECTED,
@@ -496,6 +495,8 @@ const sendViewOnceOutboxItem = async (
     !payload.attachmentType || !payload.encryptedKeySender ||
     !payload.encryptedKeyReceiver || !payload.encryptedKeyNonce ||
     !payload.encryptedMediaNonce || !payload.senderPublicKey
+    || payload.viewOncePolicyVersion !== 'secure-view-once-v1'
+    || payload.viewOnceSenderPolicyAttested !== true
   ) {
     await ChatRepository.markOutboxItemStatus(item.owner_user_id, item.local_message_id, 'failed', {
       code: 'invalid_payload',
@@ -572,6 +573,8 @@ const sendViewOnceOutboxItem = async (
       encryptedMediaNonce: payload.encryptedMediaNonce,
       encryptedMediaAlg: 'nacl-secretbox',
       senderPublicKey: payload.senderPublicKey,
+      viewOncePolicyVersion: payload.viewOncePolicyVersion,
+      viewOnceSenderPolicyAttested: payload.viewOnceSenderPolicyAttested,
       attachmentIndex: 0,
       expectedCount: 1,
     }, dispatch.client) as RemoteMessageRow;
@@ -586,6 +589,12 @@ const sendViewOnceOutboxItem = async (
     if (isChatMaintenanceError(error)) throw error;
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (errorMessage.includes('chat_upload_cancelled') || errorMessage.includes('attachment_batch_cancelled')) {
+      const cancellationCode = errorMessage.includes('attachment_batch_cancelled')
+        ? 'attachment_batch_cancelled'
+        : 'chat_upload_cancelled';
+      if (!await settleCancelledAttachmentAttempt(dispatch, item, cancellationCode)) {
+        return { sent: false, threadId: item.thread_id, deferStorageRetry: true };
+      }
       await removeStagedOfflineChatUpload(payload.localUri);
       observeChatAttachmentLifecycle('cancelled', {
         clientMessageId,
@@ -754,7 +763,13 @@ const settleOutboxItem = async (
 };
 
 type RecoverableMediaPayload = MediaOutboxPayload | ViewOnceOutboxPayload;
-type MediaRecoveryResult = 'accepted' | 'rejected' | 'unresolved' | 'storage_unavailable' | 'unavailable';
+type MediaRecoveryResult =
+  | 'accepted'
+  | 'rejected'
+  | 'ready_to_finalize'
+  | 'unresolved'
+  | 'storage_unavailable'
+  | 'unavailable';
 
 const needsMediaPublicationOutcome = (item: ChatPendingOutboxRow, payload: RecoverableMediaPayload) => {
   if (payload.publicationOutcomeRequired === true || item.error_code === CHAT_MEDIA_OUTCOME_UNRESOLVED) return true;
@@ -792,29 +807,85 @@ const canRepeatMediaRequest = (error: unknown) => error instanceof ChatAttachmen
   )
 );
 
+const settleCancelledAttachmentAttempt = async (
+  dispatch: ChatOutboxDispatch,
+  item: ChatPendingOutboxRow,
+  code: 'attachment_batch_cancelled' | 'chat_upload_cancelled',
+) => {
+  const current = await ChatRepository.getOutboxItem(item.owner_user_id, item.local_message_id);
+  dispatch.assertActive();
+  if (!current || current.owner_user_id !== item.owner_user_id || current.thread_id !== item.thread_id ||
+    current.id !== item.id || current.local_message_id !== item.local_message_id || current.recovery_quarantined) {
+    return false;
+  }
+  if (current.status === 'cancelled') return true;
+  if (current.status !== 'sending') return false;
+  return ChatRepository.markOutboxItemStatus(
+    item.owner_user_id,
+    item.local_message_id,
+    'cancelled',
+    { code, message: 'This attachment send was cancelled before publication.' },
+    { expectedItem: current },
+    dispatch.assertActive,
+  );
+};
+
 const isDefiniteMediaRefusal = (error: unknown) => error instanceof ChatAttachmentFunctionError &&
   error.retryable === false && error.status !== null && error.status >= 400 && error.status < 500;
 
 const mediaOutcomeLookupAttachments = async (payload: RecoverableMediaPayload, clientMessageId: string) => {
   if (payload.kind === 'chat_media_send' && payload.albumItems?.length) {
-    return payload.albumItems.map((file) => ({
-      attachmentId: file.attachmentId,
-      attachmentType: resolveChatAlbumItemMediaType(file),
-      mimeType: file.contentType,
-    }));
+    return payload.albumItems.map((file) => {
+      const attachmentType = resolveChatAlbumItemMediaType(file);
+      return {
+        attachmentId: file.attachmentId,
+        attachmentType,
+        bucketId: resolveChatAlbumUploadBucket(file),
+        storagePath: buildDeterministicChatAttachmentPath({
+          senderId: payload.senderId!, receiverId: payload.receiverId!, clientMessageId,
+          attachmentId: file.attachmentId, fileName: file.fileName, mimeType: file.contentType,
+        }),
+        mimeType: file.contentType,
+        previewStoragePath: attachmentType === 'image'
+          ? buildDeterministicChatPreviewPath({
+              senderId: payload.senderId!, receiverId: payload.receiverId!, clientMessageId,
+              attachmentId: file.attachmentId,
+            })
+          : null,
+      };
+    });
   }
   const attachmentType = payload.kind === 'chat_view_once_send' ? payload.attachmentType : payload.mediaType;
   if (!attachmentType || !payload.contentType) return [];
   const attachmentId = payload.attachmentId || await createLegacyChatAttachmentId(
     `${payload.senderId}:${payload.receiverId}:${clientMessageId}:${attachmentType}`,
   );
-  return [{ attachmentId, attachmentType, mimeType: payload.contentType }];
+  if (payload.kind === 'chat_view_once_send') {
+    return [{ attachmentId, attachmentType, mimeType: payload.contentType }];
+  }
+  const fileName = payload.fileName || 'attachment';
+  return [{
+    attachmentId,
+    attachmentType,
+    bucketId: uploadBucketForMedia(attachmentType),
+    storagePath: buildDeterministicChatAttachmentPath({
+      senderId: payload.senderId!, receiverId: payload.receiverId!, clientMessageId,
+      attachmentId, fileName, mimeType: payload.contentType,
+    }),
+    mimeType: payload.contentType,
+    previewStoragePath: attachmentType === 'image'
+      ? buildDeterministicChatPreviewPath({
+          senderId: payload.senderId!, receiverId: payload.receiverId!, clientMessageId, attachmentId,
+        })
+      : null,
+  }];
 };
 
 const recoverMediaPublicationOutcome = async (
   dispatch: ChatOutboxDispatch,
   item: ChatPendingOutboxRow,
   payload: RecoverableMediaPayload,
+  trigger: 'automatic' | 'manual' = 'automatic',
 ): Promise<MediaRecoveryResult> => {
   const owner = dispatch.ownerUserId;
   if (!dispatch.isCurrent() || item.recovery_quarantined || item.owner_user_id !== owner || payload.senderId !== owner ||
@@ -841,7 +912,20 @@ const recoverMediaPublicationOutcome = async (
         const settled = await discardModerationRejectedOutboxItem(dispatch, item, payload, {
           recoveredReason: result.reason, compareSnapshot: true,
         });
+        captureMessage('chat_media_outcome_recovery', { trigger, outcome: 'rejected' });
         return settled === 'settled' ? 'rejected' : settled === 'deferred' ? 'storage_unavailable' : 'unavailable';
+      }
+      if (result.outcome === 'READY_TO_FINALIZE') {
+        const resumed = await ChatRepository.resumeOutboxAfterApprovedPreflight(
+          item,
+          payload.kind === 'chat_view_once_send' ? 0 : getAlbumCompositionRevision(payload),
+          dispatch.assertActive,
+        );
+        captureMessage('chat_media_outcome_recovery', {
+          trigger,
+          outcome: resumed ? 'ready_to_finalize' : 'local_resume_rejected',
+        });
+        return resumed ? 'ready_to_finalize' : 'unavailable';
       }
       canonical = result.outcome === 'ACCEPTED' ? await lookupCanonical() : null;
       if (result.outcome === 'ACCEPTED' && canonical?.id !== result.messageId) canonical = null;
@@ -854,12 +938,20 @@ const recoverMediaPublicationOutcome = async (
         removeStagedOfflineChatUpload(file.localUri),
         removeChatAttachmentPreview('previewLocalUri' in file ? file.previewLocalUri : null),
       ]));
+      captureMessage('chat_media_outcome_recovery', { trigger, outcome: 'accepted' });
       return 'accepted';
     }
-    if (item.error_code === CHAT_MEDIA_OUTCOME_UNRESOLVED) return 'unresolved';
-    const parked = await ChatRepository.markOutboxItemStatus(owner, item.local_message_id, 'failed', {
-      code: CHAT_MEDIA_OUTCOME_UNRESOLVED, message: CHAT_MEDIA_OUTCOME_FAILURE_MESSAGE,
-    }, { expectedItem: item }, dispatch.assertActive);
+    const lookupCount = Math.max(0, Math.trunc(payload.publicationOutcomeLookupCount ?? 0)) + 1;
+    const parked = await ChatRepository.parkUnresolvedMediaOutcome(
+      item,
+      new Date(Date.now() + getRetryDelayMs(lookupCount)).toISOString(),
+      dispatch.assertActive,
+    );
+    captureMessage('chat_media_outcome_recovery', {
+      trigger,
+      outcome: parked ? 'unresolved_deferred' : 'local_defer_rejected',
+      lookupAttempt: lookupCount,
+    });
     return parked ? 'unresolved' : 'unavailable';
   } catch (error) {
     if (!dispatch.isCurrent()) return 'unavailable';
@@ -1775,6 +1867,33 @@ const sendMediaOutboxItem = async (dispatch: ChatOutboxDispatch, item: ChatPendi
       });
       return { sent: true, threadId: item.thread_id };
     }
+    if (
+      error instanceof ChatAttachmentFunctionError &&
+      ['MESSAGING_TEMPORARILY_RESTRICTED', 'MEDIA_TEMPORARILY_RESTRICTED']
+        .includes(error.code.trim().toUpperCase())
+    ) {
+      const failure = getChatGuardFailurePresentation({
+        action: 'send',
+        code: error.code,
+        restrictedUntil: error.restrictedUntil,
+      });
+      await ChatRepository.markOutboxItemStatus(
+        item.owner_user_id,
+        item.local_message_id,
+        'failed',
+        { code: error.code.trim().toUpperCase(), message: failure.outboxMessage },
+        undefined,
+        dispatch.assertActive,
+      );
+      observeChatAttachmentLifecycle('failed', {
+        clientMessageId,
+        attachmentCount: files.length,
+        mediaType: files.length > 1 ? 'album' : payload.mediaType,
+        moderationStage: 'publication_admission',
+        attemptCount: item.attempt_count + 1,
+      }, error);
+      return { sent: false, threadId: item.thread_id };
+    }
     if (getModerationRejectionError(error)) {
       const settled = await discardModerationRejectedOutboxItem(dispatch, item, payload);
       return mediaRecoveryFlushResult(settled === 'deferred' ? 'storage_unavailable' : 'rejected', item.thread_id);
@@ -1931,6 +2050,12 @@ const sendMediaOutboxItem = async (dispatch: ChatOutboxDispatch, item: ChatPendi
       return { sent: false, threadId: item.thread_id };
     }
     if (errorMessage.includes('chat_upload_cancelled') || errorMessage.includes('attachment_batch_cancelled')) {
+      const cancellationCode = errorMessage.includes('attachment_batch_cancelled')
+        ? 'attachment_batch_cancelled'
+        : 'chat_upload_cancelled';
+      if (!await settleCancelledAttachmentAttempt(dispatch, item, cancellationCode)) {
+        return { sent: false, threadId: item.thread_id, deferStorageRetry: true };
+      }
       observeChatAttachmentLifecycle('cancelled', {
         clientMessageId,
         attachmentCount: files.length,
@@ -2127,6 +2252,12 @@ const sendVoiceOutboxItem = async (dispatch: ChatOutboxDispatch, item: ChatPendi
     if (isChatMaintenanceError(error)) throw error;
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (errorMessage.includes('chat_upload_cancelled') || errorMessage.includes('attachment_batch_cancelled')) {
+      const cancellationCode = errorMessage.includes('attachment_batch_cancelled')
+        ? 'attachment_batch_cancelled'
+        : 'chat_upload_cancelled';
+      if (!await settleCancelledAttachmentAttempt(dispatch, item, cancellationCode)) {
+        return { sent: false, threadId: item.thread_id, deferStorageRetry: true };
+      }
       observeChatAttachmentLifecycle('cancelled', {
         clientMessageId,
         attachmentId: payload.attachmentId,
@@ -2184,7 +2315,28 @@ const sendOutboxItem = async (dispatch: ChatOutboxDispatch, item: ChatPendingOut
     return mediaRecoveryFlushResult(settled === 'deferred' ? 'storage_unavailable' : 'rejected', item.thread_id);
   }
   if ((payload.kind === 'chat_media_send' || payload.kind === 'chat_view_once_send') && needsMediaPublicationOutcome(item, payload)) {
-    return mediaRecoveryFlushResult(await recoverMediaPublicationOutcome(dispatch, item, payload), item.thread_id);
+    const outcome = await recoverMediaPublicationOutcome(dispatch, item, payload);
+    if (outcome !== 'ready_to_finalize') return mediaRecoveryFlushResult(outcome, item.thread_id);
+
+    // The exact server-side outcome proves the existing upload passed its
+    // preflight. Continue the same durable operation in this serialized pass
+    // instead of depending on a short foreground timer that iOS may suspend.
+    const resumed = await ChatRepository.getOutboxItem(item.owner_user_id, item.local_message_id);
+    dispatch.assertActive();
+    const resumedPayload = resumed ? parseOutboxPayload(resumed) : null;
+    if (!resumed || resumed.id !== item.id || resumed.thread_id !== item.thread_id ||
+      resumed.owner_user_id !== item.owner_user_id || resumed.status !== 'queued' ||
+      (resumedPayload?.kind !== 'chat_media_send' && resumedPayload?.kind !== 'chat_view_once_send') ||
+      resumedPayload.publicationOutcomeRequired === true) {
+      return mediaRecoveryFlushResult('storage_unavailable', item.thread_id);
+    }
+    if (resumedPayload.kind === 'chat_media_send') {
+      return sendMediaOutboxItem(dispatch, resumed, resumedPayload);
+    }
+    if (resumedPayload.kind === 'chat_view_once_send') {
+      return sendViewOnceOutboxItem(dispatch, resumed, resumedPayload);
+    }
+    return mediaRecoveryFlushResult('unavailable', item.thread_id);
   }
   if (payload?.kind === 'chat_media_send') return sendMediaOutboxItem(dispatch, item, payload);
   if (payload?.kind === 'chat_voice_send') return sendVoiceOutboxItem(dispatch, item, payload);
@@ -2266,8 +2418,8 @@ export const ChatOutboxService = {
       item.error_code !== CHAT_MEDIA_OUTCOME_UNRESOLVED) return 'unavailable';
     const payload = parseOutboxPayload(item);
     if (payload?.kind !== 'chat_media_send' && payload?.kind !== 'chat_view_once_send') return 'unavailable';
-    const outcome = await recoverMediaPublicationOutcome(dispatch, item, payload);
-    if ((outcome === 'accepted' || outcome === 'rejected') && dispatch.isCurrent()) {
+    const outcome = await recoverMediaPublicationOutcome(dispatch, item, payload, 'manual');
+    if ((outcome === 'accepted' || outcome === 'rejected' || outcome === 'ready_to_finalize') && dispatch.isCurrent()) {
       scheduleOwnerOutboxFlush(dispatch, 250);
     }
     return outcome;
@@ -2610,7 +2762,6 @@ export const ChatOutboxService = {
       payload.contentType &&
       payload.attachmentId
     ) {
-      await ChatRepository.markOutboxItemStatus(ownerUserId, localMessageId, 'cancelled', undefined, undefined, dispatch.assertActive);
       const clientMessageId = payload.clientMessageId ?? localMessageId;
       const storagePath = buildDeterministicChatAttachmentPath({
         senderId: ownerUserId,
@@ -2620,29 +2771,45 @@ export const ChatOutboxService = {
         fileName: payload.fileName,
         mimeType: payload.contentType,
       });
-      await ChatUploadTransport.cancel({
-        bucket: CHAT_MEDIA_BUCKET,
-        objectPath: storagePath,
-        byteSize: payload.byteSize ?? 0,
-        contentType: payload.contentType,
-      }).catch(() => false);
-      await cancelChatAttachmentBatch({
-        receiverId: payload.receiverId,
-        clientMessageId,
-        attachments: [{
-          attachmentId: payload.attachmentId,
-          bucketId: CHAT_MEDIA_BUCKET,
-          storagePath,
-          previewStoragePath: null,
-        }],
-      }, dispatch.client).catch((error) => {
+      const remoteAttachment = {
+        attachmentId: payload.attachmentId,
+        bucketId: CHAT_MEDIA_BUCKET,
+        storagePath,
+        previewStoragePath: null,
+      };
+      try {
+        // The server cancellation tombstone is the authority that makes an
+        // uncertain send terminal. Never unblock this conversation locally
+        // until that fence has committed.
+        await cancelChatAttachmentBatch({
+          receiverId: payload.receiverId,
+          clientMessageId,
+          attachments: [remoteAttachment],
+        }, dispatch.client);
+      } catch (error) {
         observeChatAttachmentLifecycle('cleanup_failed', {
           clientMessageId,
           attachmentId: payload.attachmentId,
           attachmentCount: 1,
           mediaType: `view_once_${payload.attachmentType}`,
         }, error);
-      });
+        return false;
+      }
+      const cancelled = await ChatRepository.markOutboxItemStatus(
+        ownerUserId,
+        localMessageId,
+        'cancelled',
+        undefined,
+        undefined,
+        dispatch.assertActive,
+      );
+      if (!cancelled) return false;
+      await ChatUploadTransport.cancel({
+        bucket: CHAT_MEDIA_BUCKET,
+        objectPath: storagePath,
+        byteSize: payload.byteSize ?? 0,
+        contentType: payload.contentType,
+      }).catch(() => false);
       await removeStagedOfflineChatUpload(payload.localUri);
       observeChatAttachmentLifecycle('cancelled', {
         clientMessageId,

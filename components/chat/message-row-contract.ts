@@ -7,7 +7,8 @@ export type MessageRowItemProps = {
   item: MessageType; isMyMessage: boolean; showAvatar: boolean; showAvatarSpacer: boolean;
   isGroupedWithPrev: boolean; isGroupedWithNext: boolean; shouldAnimateEntry: boolean;
   isPlaying: boolean; isReactionOpen: boolean; isFocused: boolean; focusToken: number;
-  timeLabel: string; userAvatar: string | null; currentUserId: string; peerName: string;
+  timeLabel: string; userAvatar: string | null; currentUserAvatar?: string | null;
+  currentUserId: string; peerName: string;
   imageSize?: { width: number; height: number }; cachedImageUrl?: string; cachedVideoUrl?: string;
   mediaUrisByPath?: Readonly<Record<string, string>>;
   mediaFailure?: ChatMediaAccessFailure; theme: typeof Colors.light; isDark: boolean; styles: any;

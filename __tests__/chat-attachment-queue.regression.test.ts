@@ -81,12 +81,16 @@ test('persists encrypted view-once delivery metadata in the durable outbox', () 
       encryptedKeyNonce: 'key-nonce',
       encryptedMediaNonce: 'media-nonce',
       senderPublicKey: 'sender-public-key',
+      policyVersion: 'secure-view-once-v1',
+      senderPolicyAttested: true,
     },
     now: new Date('2026-01-01T00:00:00.000Z'),
   });
   const payload = JSON.parse(row.payload_json);
 
   assert.equal(payload.kind, 'chat_view_once_send');
+  assert.equal(payload.viewOncePolicyVersion, 'secure-view-once-v1');
+  assert.equal(payload.viewOnceSenderPolicyAttested, true);
   assert.equal(payload.localUri, 'file://cipher/photo.jpg.enc');
   assert.equal(payload.encryptedMediaAlg, 'nacl-secretbox');
   assert.equal(payload.senderPublicKey, 'sender-public-key');
@@ -125,6 +129,8 @@ test('builds an index-friendly due outbox query without date wrappers or a cross
   assert.match(CHAT_PENDING_OUTBOX_DUE_QUERY, /status = 'queued'/);
   assert.match(CHAT_PENDING_OUTBOX_DUE_QUERY, /union all/i);
   assert.match(CHAT_PENDING_OUTBOX_DUE_QUERY, /status = 'sending'/);
+  assert.match(CHAT_PENDING_OUTBOX_DUE_QUERY,
+    /status = 'failed'[\s\S]+error_code = 'MEDIA_OUTCOME_UNRESOLVED'/);
   assert.match(CHAT_PENDING_OUTBOX_DUE_QUERY, /updated_at <= \?/);
   assert.match(CHAT_PENDING_OUTBOX_DUE_QUERY, /order by candidate_order\.sequence asc/);
 
@@ -140,6 +146,8 @@ test('builds an index-friendly due outbox query without date wrappers or a cross
       '2026-07-26T12:00:00.000Z',
       'owner-1',
       '2026-07-26T11:58:00.000Z',
+      '2026-07-26T12:00:00.000Z',
+      'owner-1',
       '2026-07-26T12:00:00.000Z',
       null,
       null,

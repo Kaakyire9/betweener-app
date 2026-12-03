@@ -73,6 +73,16 @@ export const CHAT_PENDING_OUTBOX_DUE_QUERY = `
       and ${OUTBOX_OPERATION_NOT_QUARANTINED}
       and updated_at <= ?
       and (next_retry_at is null or next_retry_at <= ?)
+
+    union all
+
+    select *
+    from chat_pending_outbox
+    where owner_user_id = ?
+      and status = 'failed'
+      and error_code = '${CHAT_MEDIA_OUTCOME_UNRESOLVED}'
+      and ${OUTBOX_OPERATION_NOT_QUARANTINED}
+      and (next_retry_at is null or next_retry_at <= ?)
   ) as candidate
   join chat_outbox_sequence candidate_order on candidate_order.outbox_id = candidate.id
   where (? is null or candidate_order.sequence > ?)
@@ -98,6 +108,8 @@ export const buildPendingOutboxDueQueryParams = ({
   now,
   ownerUserId,
   staleSendingBefore,
+  now,
+  ownerUserId,
   now,
   after?.sequence ?? null,
   after?.sequence ?? null,

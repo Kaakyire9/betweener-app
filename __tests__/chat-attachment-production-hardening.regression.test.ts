@@ -59,6 +59,10 @@ const chatExpressionPresentationMigration = readFileSync(
   'supabase/migrations/20260923220000_chat_expression_media_presentation.sql',
   'utf8',
 );
+const secureViewOnceMigration = readFileSync(
+  'supabase/migrations/20261203060221_secure_view_once_phase1.sql',
+  'utf8',
+);
 
 test('finalized attachment objects are immutable to authenticated clients', () => {
   assert.match(migration, /is_chat_attachment_object_mutable/);
@@ -79,10 +83,14 @@ test('server finalization claims one exact payload per client message', () => {
 });
 
 test('view-once access is an atomic server claim and split completion is revoked', () => {
-  assert.match(consumeFunction, /rpc_claim_view_once_attachment/);
+  assert.match(consumeFunction, /rpc_claim_view_once_attachment_v2/);
+  assert.match(consumeFunction, /p_attempt_id: attemptId/);
   assert.doesNotMatch(consumeFunction, /rpc_prepare_view_once_attachment/);
   assert.match(migration, /revoke all on function public\.rpc_prepare_view_once_attachment/);
   assert.match(migration, /revoke all on function public\.rpc_complete_view_once_attachment/);
+  assert.match(secureViewOnceMigration, /primary key \(message_id, viewer_id\)/);
+  assert.match(secureViewOnceMigration, /v_attempt\.attempt_id is distinct from p_attempt_id/);
+  assert.match(secureViewOnceMigration, /interval '2 minutes'/);
 });
 
 test('retention has scheduling, dead-lettering, and durable run outcomes', () => {
@@ -187,10 +195,11 @@ test('legacy server plaintext flow is disabled and the chat screen encrypts on t
   assert.doesNotMatch(chatScreen, /Checking this photo, then encrypting it/);
 });
 
-test('a client cannot self-assert that encrypted image moderation passed', () => {
-  assert.match(finalizeFunction, /let preModeratedImageSafety = null/);
-  assert.match(finalizeFunction, /imageSafety = preModeratedImageSafety \|\|/);
-  assert.match(finalizeFunction, /ENCRYPTED_IMAGE_UNINSPECTABLE/);
+test('sender-encrypted view-once is policy accepted without a false moderation claim', () => {
+  assert.match(finalizeFunction, /model: 'secure-view-once-v1'/);
+  assert.match(finalizeFunction, /inspection: 'not_performed'/);
+  assert.match(finalizeFunction, /permitted_scope: 'consensual_adult_only'/);
+  assert.doesNotMatch(finalizeFunction, /ENCRYPTED_IMAGE_UNINSPECTABLE/);
   assert.match(viewOnceModerationMigration, /revoke all on table public\.view_once_moderation_receipts from public, anon, authenticated/);
   assert.match(viewOnceModerationMigration, /unique \(sender_user_id, client_message_id, attachment_id\)/);
 });

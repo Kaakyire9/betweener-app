@@ -45,6 +45,7 @@ export type ChatListChatPrefRow = {
 
 type UseChatListSyncArgs = {
   userId?: string | null;
+  remoteSyncEnabled: boolean;
   isCurrentChatScope: () => boolean;
   refreshConversationsOnFocus: () => void;
   fetchConversations: () => void | Promise<void>;
@@ -61,6 +62,7 @@ type UseChatListSyncArgs = {
 
 export const useChatListSync = ({
   userId,
+  remoteSyncEnabled,
   isCurrentChatScope,
   refreshConversationsOnFocus,
   fetchConversations,
@@ -99,7 +101,7 @@ export const useChatListSync = ({
   }, [fetchConversations, isCurrentChatScope, realtimeActive]);
 
   useEffect(() => {
-    if (!userId || !realtimeActive) return;
+    if (!remoteSyncEnabled || !userId || !realtimeActive) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = subscribeChatMutationProjection(userId, () => {
       if (!isCurrentChatScope()) return;
@@ -144,10 +146,10 @@ export const useChatListSync = ({
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [isCurrentChatScope, realtimeActive, setPeerTypingState, userId]);
+  }, [isCurrentChatScope, realtimeActive, remoteSyncEnabled, setPeerTypingState, userId]);
 
   useEffect(() => {
-    if (!userId || !realtimeActive) return;
+    if (!remoteSyncEnabled || !userId || !realtimeActive) return;
     let cancelled = false;
     let subscribed = false;
     const unsubscribe = subscribeUserChatBroadcast(
@@ -200,11 +202,12 @@ export const useChatListSync = ({
     onMessageReceiverUpdate,
     onMessageSenderUpdate,
     realtimeActive,
+    remoteSyncEnabled,
     userId,
   ]);
 
   useEffect(() => {
-    if (!userId || !realtimeActive) return;
+    if (!remoteSyncEnabled || !userId || !realtimeActive) return;
     let cancelled = false;
     const channel = supabase.channel(`message_reactions:chatlist:${userId}`);
 
@@ -233,10 +236,10 @@ export const useChatListSync = ({
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [fetchConversations, isCurrentChatScope, onReactionChange, realtimeActive, userId]);
+  }, [fetchConversations, isCurrentChatScope, onReactionChange, realtimeActive, remoteSyncEnabled, userId]);
 
   useEffect(() => {
-    if (!userId || !realtimeActive) return;
+    if (!remoteSyncEnabled || !userId || !realtimeActive) return;
     let cancelled = false;
     const channel = supabase
       .channel(`chat_prefs:${userId}`)
@@ -258,10 +261,10 @@ export const useChatListSync = ({
       cancelled = true;
       supabase.removeChannel(channel);
     };
-  }, [isCurrentChatScope, onChatPrefChange, realtimeActive, userId]);
+  }, [isCurrentChatScope, onChatPrefChange, realtimeActive, remoteSyncEnabled, userId]);
 
   useEffect(() => {
-    if (!userId || !realtimeActive || visiblePeerUserIdSet.size === 0) return;
+    if (!remoteSyncEnabled || !userId || !realtimeActive || visiblePeerUserIdSet.size === 0) return;
     let cancelled = false;
     const peerUserIds = Array.from(visiblePeerUserIdSet);
     const refreshPresence = async () => {
@@ -280,5 +283,5 @@ export const useChatListSync = ({
       cancelled = true;
       clearInterval(interval);
     };
-  }, [isCurrentChatScope, onPresenceChange, realtimeActive, userId, visiblePeerUserIdSet]);
+  }, [isCurrentChatScope, onPresenceChange, realtimeActive, remoteSyncEnabled, userId, visiblePeerUserIdSet]);
 };

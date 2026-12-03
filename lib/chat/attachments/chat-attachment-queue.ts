@@ -41,6 +41,8 @@ export type QueuedViewOnceAttachment = {
   encryptedKeyNonce: string;
   encryptedMediaNonce: string;
   senderPublicKey: string;
+  policyVersion: 'secure-view-once-v1';
+  senderPolicyAttested: true;
 };
 
 export type CreateQueuedMediaMessageInput = {
@@ -297,6 +299,8 @@ export const createQueuedViewOnceOutboxRow = ({
       encryptedMediaNonce: attachment.encryptedMediaNonce,
       encryptedMediaAlg: 'nacl-secretbox',
       senderPublicKey: attachment.senderPublicKey,
+      viewOncePolicyVersion: attachment.policyVersion,
+      viewOnceSenderPolicyAttested: attachment.senderPolicyAttested,
       replyToMessageId: message.replyToId ?? null,
     }),
     attempt_count: 0,

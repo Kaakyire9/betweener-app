@@ -40,6 +40,7 @@ type UseChatListActionsArgs<TConversation extends ChatListActionConversation> = 
   conversations: TConversation[];
   setConversations: React.Dispatch<React.SetStateAction<TConversation[]>>;
   quickReportReasons: readonly QuickReportReason[];
+  canMutateRemote: () => boolean;
   savePeerVisibilityPref: (peerUserId: string, next: { archived: boolean; hidden: boolean }) => Promise<{ error?: unknown }>;
   setPeerPinState: (peerUserId: string, pinned: boolean, muted: boolean) => Promise<void>;
 };
@@ -49,9 +50,16 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
   conversations,
   setConversations,
   quickReportReasons,
+  canMutateRemote,
   savePeerVisibilityPref,
   setPeerPinState,
 }: UseChatListActionsArgs<TConversation>) => {
+  const requireRemoteMutation = useCallback(() => {
+    if (canMutateRemote()) return true;
+    Alert.alert('Available when reconnected', 'This chat setting needs a verified connection.');
+    return false;
+  }, [canMutateRemote]);
+
   const getConversationPeerUserId = useCallback((conversation: TConversation) => {
     return (
       conversation.matchedUser.userId ||
@@ -62,7 +70,7 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
 
   const clearConversationForMe = useCallback(
     async (peerUserId: string) => {
-      if (!userId) return { ok: false };
+      if (!userId || !requireRemoteMutation()) return { ok: false };
       try {
         const result = await hideConversationForUser(userId, peerUserId);
         if (!result.ok) {
@@ -77,12 +85,12 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
       await ChatRepository.hideThreadForUser(userId, peerUserId);
       return { ok: true };
     },
-    [userId],
+    [requireRemoteMutation, userId],
   );
 
   const clearMessagesForMe = useCallback(
     async (peerUserId: string) => {
-      if (!userId) return { ok: false };
+      if (!userId || !requireRemoteMutation()) return { ok: false };
       try {
         const result = await hideConversationMessagesForUser(userId, peerUserId);
         if (!result.ok) {
@@ -97,11 +105,12 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
 
       return { ok: true };
     },
-    [userId],
+    [requireRemoteMutation, userId],
   );
 
   const toggleMuteConversation = useCallback(
     async (conversation: TConversation) => {
+      if (!requireRemoteMutation()) return;
       const peerUserId = getConversationPeerUserId(conversation);
       const nextMuted = !conversation.isMuted;
       setConversations((prev) =>
@@ -115,12 +124,12 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
       await setPeerPinState(peerUserId, conversation.isPinned, nextMuted);
       void haptics.tap();
     },
-    [getConversationPeerUserId, setConversations, setPeerPinState, userId],
+    [getConversationPeerUserId, requireRemoteMutation, setConversations, setPeerPinState, userId],
   );
 
   const blockConversationUser = useCallback(
     async (conversation: TConversation) => {
-      if (!userId) return false;
+      if (!userId || !requireRemoteMutation()) return false;
       const { error } = await blockChatPeer(userId, getConversationPeerUserId(conversation));
       if (error) {
         console.log('[chat] block user from list error', error);
@@ -133,12 +142,12 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
       void haptics.warning();
       return true;
     },
-    [getConversationPeerUserId, setConversations, userId],
+    [getConversationPeerUserId, requireRemoteMutation, setConversations, userId],
   );
 
   const unblockConversationUser = useCallback(
     async (conversation: TConversation) => {
-      if (!userId) return false;
+      if (!userId || !requireRemoteMutation()) return false;
       const { error } = await unblockChatPeer(userId, getConversationPeerUserId(conversation));
       if (error) {
         console.log('[chat] unblock user from list error', error);
@@ -151,11 +160,12 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
       void haptics.success();
       return true;
     },
-    [getConversationPeerUserId, setConversations, userId],
+    [getConversationPeerUserId, requireRemoteMutation, setConversations, userId],
   );
 
   const reportConversationUser = useCallback(
     async (conversation: TConversation, reasonId: string) => {
+      if (!requireRemoteMutation()) return false;
       const reasonLabel = quickReportReasons.find((reason) => reason.id === reasonId)?.label ?? reasonId;
       const { error } = await submitChatPeerReport(getConversationPeerUserId(conversation), reasonLabel);
       if (error) {
@@ -167,7 +177,7 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
       Alert.alert('Report sent', 'Thanks. Betweener will review this quietly.');
       return true;
     },
-    [getConversationPeerUserId, quickReportReasons],
+    [getConversationPeerUserId, quickReportReasons, requireRemoteMutation],
   );
 
   const openReportReasonSheet = useCallback(
@@ -290,6 +300,7 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
 
   const handleArchiveConversation = useCallback(
     async (conversation: TConversation) => {
+      if (!requireRemoteMutation()) return;
       const peerUserId = getConversationPeerUserId(conversation);
       const nextArchived = !conversation.isArchived;
 
@@ -336,11 +347,12 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
 
       void haptics.tap();
     },
-    [getConversationPeerUserId, savePeerVisibilityPref, setConversations, setPeerPinState, userId],
+    [getConversationPeerUserId, requireRemoteMutation, savePeerVisibilityPref, setConversations, setPeerPinState, userId],
   );
 
   const handleRemoveConversation = useCallback(
     (conversation: TConversation) => {
+      if (!requireRemoteMutation()) return;
       const title = conversation.peerHasLeft ? 'Remove Left Betweener?' : 'Remove conversation?';
       const message = conversation.peerHasLeft
         ? 'This removes their old thread and related leftovers from your app.'
@@ -373,11 +385,12 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
         },
       ]);
     },
-    [clearConversationForMe, getConversationPeerUserId, setConversations],
+    [clearConversationForMe, getConversationPeerUserId, requireRemoteMutation, setConversations],
   );
 
   const togglePin = useCallback(
     (conversationId: string) => {
+      if (!requireRemoteMutation()) return;
       const current = conversations.find((conversation) => conversation.id === conversationId);
       const peerUserId = current ? getConversationPeerUserId(current) : conversationId;
       const nextPinned = !Boolean(current?.isPinned);
@@ -401,7 +414,7 @@ export const useChatListActions = <TConversation extends ChatListActionConversat
         }
       })();
     },
-    [conversations, getConversationPeerUserId, setConversations, userId],
+    [conversations, getConversationPeerUserId, requireRemoteMutation, setConversations, userId],
   );
 
   return {

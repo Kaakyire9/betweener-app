@@ -1,5 +1,5 @@
 import { FlashList, type FlashListRef, type ListRenderItemInfo } from '@shopify/flash-list';
-import React, { memo, useCallback, useImperativeHandle, useMemo, useRef } from 'react';
+import React, { memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import type { MessageType } from './types';
 import { mergeJournalTimeline, journalMessageIndex, type JournalTimelineItem } from '@/features/connect/journal/journal-timeline';
@@ -7,7 +7,12 @@ import { useJournalFeed } from '@/features/connect/journal/use-journal-feed';
 import { ConnectedCallTimelineCard } from '@/features/connect/journal/ConnectedCallTimelineCard';
 import { useJournalTheme } from '@/features/connect/journal/JournalPrimitives';
 import { PlainChatMessageList, type PlainChatMessageListProps } from './PlainChatMessageList';
-const START_RENDERING_FROM_BOTTOM = Object.freeze({ startRenderingFromBottom: true });
+import { recomputeFlashListViewability } from './flash-list-viewability';
+const START_RENDERING_FROM_BOTTOM = Object.freeze({
+  startRenderingFromBottom: true,
+  autoscrollToBottomThreshold: 0.1,
+  animateAutoScrollToBottom: true,
+});
 type TimelineItem = JournalTimelineItem<MessageType>;
 type ChatMessageListProps = PlainChatMessageListProps & { journalPeerUserId?: string | null; hasEarlierMessages?: boolean };
 /** Calls are independent typed timeline cells. Message callbacks retain their original indexes and data. */
@@ -27,6 +32,19 @@ function JournalChatMessageList(props: ChatMessageListProps & { calls: ReturnTyp
         const index = journalMessageIndex(rows, options.index);
         if (index >= 0) return target.scrollToIndex({ ...options, index });
       };
+      if (name === 'getLayout') return (messageIndex: number) => {
+        const index = journalMessageIndex(rows, messageIndex);
+        return index >= 0 ? target.getLayout(index) : undefined;
+      };
+      if (name === 'computeVisibleIndices') return () => {
+        const { startIndex, endIndex } = target.computeVisibleIndices();
+        const messageIndices = rows
+          .slice(Math.max(0, startIndex), endIndex + 1)
+          .flatMap((row) => row.kind === 'message' ? [row.messageIndex] : []);
+        return messageIndices.length > 0
+          ? { startIndex: messageIndices[0], endIndex: messageIndices[messageIndices.length - 1] }
+          : { startIndex: -1, endIndex: -1 };
+      };
       const value = Reflect.get(target, name);
       return typeof value === 'function' ? value.bind(target) : value;
     },
@@ -39,6 +57,17 @@ function JournalChatMessageList(props: ChatMessageListProps & { calls: ReturnTyp
       .map(token => ({ ...token, item: token.item.message, index: token.item.messageIndex }));
     props.onViewableItemsChanged?.({ ...event, viewableItems: messages(event.viewableItems), changed: messages(event.changed) });
   }, [props.onViewableItemsChanged]);
+  useEffect(() => {
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      console.info(`[chat][public-read] list-commit ${JSON.stringify({
+        branch: 'journal',
+        rows: rows.length,
+        refReady: Boolean(innerRef.current),
+        canRecompute: typeof innerRef.current?.recomputeViewableItems === 'function',
+      })}`);
+    }
+    recomputeFlashListViewability(innerRef.current);
+  }, [rows]);
   const header = <View>{typeof props.header === 'function' ? props.header() : props.header}
     {calls.hasMore && <Pressable accessibilityRole="button" accessibilityLabel="Load earlier call events" disabled={calls.busy} onPress={() => { void calls.more(); }} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ color: colors.tint, fontSize: 12 }}>{calls.busy ? 'Loading earlier calls…' : 'Earlier calls'}</Text></Pressable>}

@@ -45,8 +45,8 @@ source = replaceOne(source,
         return { error: null };
       }`);
 source = replaceOne(source, '{ data: { user: { id: sender } } }', '{ data: { user: caller ? { id: caller } : null } }');
-source = replaceOne(source, '    rpcCalls, objects, objectOperations, runtimeErrors, receipts,', `
-    rpcCalls, objects, objectOperations, runtimeErrors, receipts, rows,
+source = replaceOne(source, '    rpcCalls, objects, objectOperations, runtimeErrors, runtimeWarnings, receipts,', `
+    rpcCalls, objects, objectOperations, runtimeErrors, runtimeWarnings, receipts, rows,
     setCaller(next) { caller = next; },`);
 
 const { fixture, allowed, batch, preflight, photo, sender, receiver, canonicalMessageId, clientMessageId,
@@ -62,7 +62,14 @@ const rejected = { status: 200, body: { outcome: 'TERMINALLY_REJECTED', reason: 
 const hourMs = 60 * 60 * 1000;
 const recoveryWindowMs = 168 * hourMs;
 const fixedRecoveryTime = Date.parse('2026-11-08T04:00:00.000Z');
-const identity = (part) => ({ attachmentId: part.attachmentId, attachmentType: part.attachmentType, mimeType: part.mimeType });
+const identity = (part) => ({
+  attachmentId: part.attachmentId,
+  attachmentType: part.attachmentType,
+  bucketId: part.bucketId,
+  storagePath: part.storagePath,
+  mimeType: part.mimeType,
+  previewStoragePath: part.previewStoragePath ?? null,
+});
 const lookup = (parts, overrides = {}) => ({
   contractVersion: '1.2.0', mode: 'get_publication_outcome', receiverId: receiver, clientMessageId, isViewOnce: false,
   attachments: parts.map(identity), ...overrides,
@@ -329,6 +336,43 @@ test('claimed work and unexpired view-once preparation provide exact pending evi
   media.rows.view_once_moderation_receipts[0].expires_at = new Date(0).toISOString();
   assert.deepEqual(await media.invoke(lookup([part])), unknown);
   assert.deepEqual(await media.invoke(lookup([part], { isViewOnce: true })), unknown);
+});
+
+test('an exact approved image preflight can resume finalization without another provider decision', async () => {
+  const media = fixture();
+  const part = photo(stagingBucket);
+  media.stage(part);
+  assert.equal((await media.invoke(preflight([part]))).status, 200);
+  assert.equal(media.receipts.length, 2);
+  const providerCalls = media.moderationCalls;
+
+  assert.deepEqual(await media.invoke(lookup([part])), {
+    status: 200,
+    body: { outcome: 'READY_TO_FINALIZE' },
+  });
+  assert.equal(media.moderationCalls, providerCalls);
+  assert.equal(media.publicationCount, 0);
+
+  const claim = {
+    sender_id: sender,
+    client_message_id: clientMessageId,
+    status: 'claimed',
+    request_payload: {
+      protocol: 'attachment-finalization-v2',
+      mode: 'batch',
+      receiverId: receiver,
+      clientMessageId,
+      attachments: [identity(part)],
+    },
+  };
+  media.rows.chat_attachment_finalization_keys.push(claim);
+  assert.deepEqual(await media.invoke(lookup([part])), pending);
+
+  claim.status = 'abandoned';
+  media.stage(part, new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...Array(12).fill(9)]));
+  assert.deepEqual(await media.invoke(lookup([part])), unknown);
+  assert.equal(media.moderationCalls, providerCalls);
+  assert.equal(media.publicationCount, 0);
 });
 
 test('unavailable evidence is 503 and malformed lookup is rejected before any media access', async () => {

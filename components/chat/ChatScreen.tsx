@@ -11,11 +11,12 @@ import { ChatThreadView } from "@/components/chat/ChatThreadView";
 import { createChatScreenStyles } from '@/components/chat/styles/chat-screen.styles';
 import { MessageRow } from "@/components/chat/MessageRow";
 import { MessageRowItem } from '@/components/chat/MessageRowItem';
-import { ChatVideoViewer } from "@/components/chat/media/ChatVideoViewer";
 import { ChatDocumentViewer } from '@/components/chat/media/ChatDocumentViewer';
 import { ChatImmersiveVideoViewer } from '@/components/chat/media/ChatImmersiveVideoViewer';
 import { ChatImageViewer } from '@/components/chat/media/ChatImageViewer';
 import { ChatRecoveryStatus } from '@/components/chat/ChatRecoveryStatus';
+import { SecureViewOnceSeal } from '@/components/chat/view-once/SecureViewOnceSeal';
+import { SecureViewOnceViewer } from '@/components/chat/view-once/SecureViewOnceViewer';
 import { ChatAlbumCaptionEditor } from '@/components/chat/media/ChatAlbumCaptionEditor';
 import { ChatLocationPicker } from '@/components/chat/location/ChatLocationPicker';
 import { ChatLocationViewer } from '@/components/chat/location/ChatLocationViewer';
@@ -110,9 +111,15 @@ import {
   getViewOnceUploadErrorMessage,
 } from "@/lib/chat/attachments/view-once-attachment";
 import { prepareDurableViewOnceAttachment } from "@/lib/chat/attachments/view-once-send-service";
+import {
+  SECURE_VIEW_ONCE_POLICY_MESSAGE,
+  SECURE_VIEW_ONCE_POLICY_TITLE,
+  SECURE_VIEW_ONCE_POLICY_VERSION,
+} from '@/lib/chat/view-once/secure-view-once-policy';
 import { prepareChatVideo } from "@/lib/chat/video-preparation";
 import {
   getMessageMediaItems,
+  getStableChatAlbumFrame,
   getStableChatImageFrame,
 } from "@/lib/chat/media-album";
 import { mapChatAlbumItemsBounded } from '@/lib/chat/album/chat-media-album';
@@ -156,11 +163,19 @@ import { useChatThreadStateSync } from "@/lib/chat/hooks/use-chat-thread-state-s
 import { useChatThreadLocalState } from "@/lib/chat/hooks/use-chat-thread-local-state";
 import { useChatThreadController } from "@/lib/chat/hooks/use-chat-thread-controller";
 import { useChatRecoveryAdmission } from '@/lib/chat/hooks/use-chat-recovery-admission';
+import { recomputeFlashListViewability } from './flash-list-viewability';
+import { useChatOfflineReadAdmission } from '@/lib/chat/hooks/use-chat-offline-read-admission';
+import {
+  captureChatOfflinePrivateMediaReadOwner,
+  isChatOfflineReadLeaseSessionCurrent,
+  type ChatOfflineReadLease,
+} from '@/lib/chat/offline/chat-offline-read-admission';
 import { captureOrdinaryChatRealtimeScope } from '@/lib/chat/sync/chat-realtime-admission';
 import { getChatGenerationAdmission, getRecoveredChatGeneration } from '@/lib/chat/sync/chat-generation-admission';
 import { useChatMediaAccess } from "@/lib/chat/hooks/use-chat-media-access";
 import { useChatAlbumActions } from '@/lib/chat/hooks/use-chat-album-actions';
 import { ChatRepository } from "@/lib/chat/local/chat-db";
+import { ChatComposerDraftRepository } from '@/lib/chat/local/chat-composer-draft-repository';
 import {
   beginMediaPreparation, beginMediaReservationInsertion, isMediaPreparationActive,
   isMediaReservationEnabled, isMediaReservationInserting,
@@ -261,6 +276,7 @@ import { decideIntentRequestOfflineSafe } from "@/lib/intents/offline-actions";
 import { computeConversationSignalLabel, computeFirstReplyHours, computeInterestOverlapRatio } from "@/lib/match/match-score";
 import { isLikelyNetworkError } from "@/lib/network";
 import {
+  formatChatLastSeen,
   getAuthoritativePresenceDisplay,
   getChatThreadPresenceKind,
   resolveLatestPeerActivityAt,
@@ -464,6 +480,24 @@ type MessageRenderMeta = {
   isActionPinned: boolean;
 };
 
+const confirmSecureViewOncePolicy = () => new Promise<boolean>((resolve) => {
+  let settled = false;
+  const finish = (accepted: boolean) => {
+    if (settled) return;
+    settled = true;
+    resolve(accepted);
+  };
+  Alert.alert(
+    SECURE_VIEW_ONCE_POLICY_TITLE,
+    SECURE_VIEW_ONCE_POLICY_MESSAGE,
+    [
+      { text: 'Cancel', style: 'cancel', onPress: () => finish(false) },
+      { text: 'I understand', onPress: () => finish(true) },
+    ],
+    { cancelable: true, onDismiss: () => finish(false) },
+  );
+});
+
 
 
 // SQLite owns local outgoing state. Older snapshots can contain provisional
@@ -474,16 +508,26 @@ const canonicalThreadSnapshot = <T extends Pick<MessageType, 'id' | 'status'>,>(
 
 export default function ChatScreen() {
   const { user } = useAuth();
-  return <ConversationScreen key={user?.id ?? 'signed-out'} />;
+  const admission = useChatRecoveryAdmission(user?.id);
+  const offlineRead = useChatOfflineReadAdmission(user?.id, admission);
+  const localReadLease = offlineRead.lease?.phase === 'NORMAL' ? offlineRead.lease : null;
+  if (user && !admission.permitted) {
+    if (localReadLease) return <ConversationScreen localReadLease={localReadLease} />;
+    return <ChatRecoveryStatus phase={admission.phase} onBack={() => router.back()} />;
+  }
+  return <ConversationScreen key={user?.id ?? 'signed-out'} localReadLease={null} />;
 }
 
-function ConversationScreen() {
+function ConversationScreen({ localReadLease }: { localReadLease: ChatOfflineReadLease | null }) {
   const insets = useSafeAreaInsets();
   const { user: signedInUser, profile: signedInProfile } = useAuth();
   const admission = useChatRecoveryAdmission(signedInUser?.id);
-  const usesLegacyChatProjection = admission.permitted && admission.phase === 'NORMAL';
-  // Keep the composer mounted across a hold. Withhold the Chat owner and peer
-  // from the legacy data hooks during a hold and after recovered promotion.
+  const hasLocalReadContinuity = Boolean(
+    localReadLease?.phase === 'NORMAL' && isChatOfflineReadLeaseSessionCurrent(localReadLease)
+  );
+  const usesLegacyChatProjection = (admission.permitted && admission.phase === 'NORMAL') || hasLocalReadContinuity;
+  // Keep the production Chat projection mounted for a verified owner-bound
+  // local lease. Transport and server mutations remain separately admitted.
   const user = usesLegacyChatProjection ? signedInUser : null;
   const profile = usesLegacyChatProjection ? signedInProfile : null;
   const colorScheme = useColorScheme();
@@ -514,7 +558,8 @@ function ConversationScreen() {
   const [peerProfileId, setPeerProfileId] = useState<string | null>(routePeerProfileId || null);
   const [peerResolved, setPeerResolved] = useState(Boolean(routePeerUserId) || !routeRequiresProfileResolution);
   const userName = params.userName as string;
-    const userAvatar = getSafeRemoteImageUri(typeof params.userAvatar === 'string' ? params.userAvatar : null);
+  const userAvatar = getSafeRemoteImageUri(typeof params.userAvatar === 'string' ? params.userAvatar : null);
+  const currentUserAvatar = getSafeRemoteImageUri(profile?.avatar_url ?? null);
   const prefillParam = typeof (params as any)?.prefill === 'string' ? String((params as any).prefill) : '';
   const lastSeenParam = params.lastSeen;
   const initialLastSeen =
@@ -678,14 +723,26 @@ function ConversationScreen() {
   }, [messages, messagesLoaded, user?.id]);
   const mediaSessionOwner = getApplicationChatSession().owner;
   const mediaSession = useSyncExternalStore(mediaSessionOwner.subscribe, mediaSessionOwner.snapshot, () => null);
+  const isCurrentLocalProjection = useCallback(() => (
+    admission.permitted && admission.phase === 'NORMAL' && getChatGenerationAdmission(signedInUser?.id) === admission
+  ) || Boolean(localReadLease && isChatOfflineReadLeaseSessionCurrent(localReadLease)), [
+    admission,
+    localReadLease,
+    signedInUser?.id,
+  ]);
   const mediaOwner = useMemo(() => {
     const owner = user?.id && mediaSession?.userId === user.id ? capturePrivateMediaOwner(user.id) : null;
-    if (!owner) return null;
+    const scopedOwner = owner ?? (
+      user?.id && localReadLease?.ownerUserId === user.id
+        ? captureChatOfflinePrivateMediaReadOwner(localReadLease)
+        : null
+    );
+    if (!scopedOwner) return null;
     return {
-      ...owner,
-      isCurrent: () => owner.isCurrent() && getChatGenerationAdmission(owner.userId) === admission,
+      ...scopedOwner,
+      isCurrent: () => scopedOwner.isCurrent() && isCurrentLocalProjection(),
     };
-  }, [admission, mediaSession, user?.id]);
+  }, [isCurrentLocalProjection, localReadLease, mediaSession, user?.id]);
   const signChatMediaUrl = useCallback(async (storagePath: string) => {
     if (!mediaOwner?.isCurrent()) return null;
     const dispatch = beginChatOutboxDispatch(mediaOwner.userId);
@@ -706,7 +763,8 @@ function ConversationScreen() {
   }, [mediaOwner]);
   const peekOfflineChatMediaUri = useCallback((storagePath: string) => (
     mediaOwner?.isCurrent()
-      ? peekOfflineImageUri(mediaOwner.userId, storagePath) ?? peekOfflineVideoUri(mediaOwner.userId, storagePath)
+      ? peekOfflineImageUri(mediaOwner.userId, storagePath, mediaOwner)
+        ?? peekOfflineVideoUri(mediaOwner.userId, storagePath, mediaOwner)
       : null
   ), [mediaOwner]);
   const {
@@ -870,6 +928,53 @@ function ConversationScreen() {
   const [imageSendQuality, setImageSendQuality] = useState<ChatImageSendQuality>('standard');
   const [replyingTo, setReplyingTo] = useState<MessageType | null>(null);
   const [editingMessage, setEditingMessage] = useState<MessageType | null>(null);
+  const composerDraftBeforeEditRef = useRef('');
+  const composerDraftScope = user?.id && activePeerMessageUserId
+    ? `${user.id}:${activePeerMessageUserId}`
+    : null;
+  const previousComposerDraftScopeRef = useRef<string | null>(null);
+  const [hydratedComposerDraftScope, setHydratedComposerDraftScope] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user?.id || !activePeerMessageUserId || !composerDraftScope) {
+      previousComposerDraftScopeRef.current = null;
+      setHydratedComposerDraftScope(null);
+      return;
+    }
+    const previousScope = previousComposerDraftScopeRef.current;
+    previousComposerDraftScopeRef.current = composerDraftScope;
+    setHydratedComposerDraftScope(null);
+    if (previousScope && previousScope !== composerDraftScope) {
+      setInputText('');
+    }
+
+    let cancelled = false;
+    void ChatComposerDraftRepository.get(user.id, activePeerMessageUserId)
+      .then((draft) => {
+        if (cancelled || previousComposerDraftScopeRef.current !== composerDraftScope) return;
+        if (!inputTextRef.current && draft?.text) setInputText(draft.text);
+        setHydratedComposerDraftScope(composerDraftScope);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        console.warn('[chat][draft] hydrate failed', error);
+        setHydratedComposerDraftScope(composerDraftScope);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activePeerMessageUserId, composerDraftScope, setInputText, user?.id]);
+
+  useEffect(() => {
+    if (
+      !user?.id ||
+      !activePeerMessageUserId ||
+      hydratedComposerDraftScope !== composerDraftScope ||
+      editingMessage
+    ) return;
+    void ChatComposerDraftRepository.save(user.id, activePeerMessageUserId, inputText)
+      .catch((error) => console.warn('[chat][draft] persist failed', error));
+  }, [activePeerMessageUserId, composerDraftScope, editingMessage, hydratedComposerDraftScope, inputText, user?.id]);
   const [viewOnceMode, setViewOnceMode] = useState(false);
   const [viewOnceStatus, setViewOnceStatus] = useState<Record<string, { viewedByMe: boolean; viewedByPeer: boolean }>>({});
   const [focusedMessageId, setFocusedMessageId] = useState<string | null>(null);
@@ -949,9 +1054,16 @@ function ConversationScreen() {
   const isCurrentSendThread = useCallback(
     () => Boolean(sendThreadScope.ownerUserId) &&
       committedSendThreadScopeRef.current === sendThreadScope &&
-      getChatGenerationAdmission(sendThreadScope.ownerUserId) === sendThreadScope.admission,
-    [sendThreadScope],
+      isCurrentLocalProjection(),
+    [isCurrentLocalProjection, sendThreadScope],
   );
+
+  const chatTransportReady = admission.permitted && admission.phase === 'NORMAL';
+  const requireChatTransport = useCallback((action: string) => {
+    if (chatTransportReady && networkReady) return true;
+    Alert.alert('Available when reconnected', `${action} needs a verified connection.`);
+    return false;
+  }, [chatTransportReady, networkReady]);
 
   useLayoutEffect(() => setMediaSafetyNotice(null), [mediaOwner]);
 
@@ -1027,11 +1139,66 @@ function ConversationScreen() {
   }, [isCurrentSendThread]);
 
   const flushQueuedSend = useCallback((ownerUserId: string) => {
-    if (!networkReady) return;
+    if (!networkReady || !chatTransportReady) return;
     void ChatOutboxService.flushPending(ownerUserId).catch((error) => {
       if (!isLikelyNetworkError(error)) console.log('[chat] flush send outbox error', error);
     });
-  }, [networkReady]);
+  }, [chatTransportReady, networkReady]);
+
+  const flushQueuedViewOnceSend = useCallback(async (
+    ownerUserId: string,
+    threadId: string,
+    localMessageId: string,
+  ) => {
+    if (!networkReady || !chatTransportReady) return;
+    try {
+      await ChatOutboxService.flushPending(ownerUserId);
+      const blocker = await ChatRepository.getOldestUnresolvedMediaOutboxItem(
+        ownerUserId,
+        threadId,
+        localMessageId,
+      );
+      if (!blocker || !isCurrentSendThread()) return;
+      Alert.alert(
+        'Earlier attachment needs attention',
+        'This view-once item is safely queued behind an earlier attachment whose server result is still unknown.',
+        [
+          { text: 'Keep waiting', style: 'cancel' },
+          {
+            text: 'Cancel earlier & continue',
+            style: 'destructive',
+            onPress: () => {
+              void (async () => {
+                const cancelled = await ChatOutboxService.cancelMessage(
+                  ownerUserId,
+                  blocker.local_message_id,
+                );
+                if (!cancelled || !isCurrentSendThread()) {
+                  if (isCurrentSendThread()) {
+                    Alert.alert(
+                      'Unable to continue yet',
+                      'The earlier attachment could not be safely cancelled. Check your connection and try again.',
+                    );
+                  }
+                  return;
+                }
+                await ChatRepository.deleteMessages(
+                  ownerUserId,
+                  threadId,
+                  [blocker.local_message_id],
+                );
+                if (isCurrentSendThread()) void ChatOutboxService.flushPending(ownerUserId);
+              })();
+            },
+          },
+        ],
+      );
+    } catch (error) {
+      if (!isLikelyNetworkError(error)) {
+        console.log('[chat] flush view-once outbox error', error);
+      }
+    }
+  }, [chatTransportReady, isCurrentSendThread, networkReady]);
 
   const commitOutgoingText = useCallback(async (message: MessageType, retryMessageId?: string) => {
     if (!user?.id || !activePeerMessageUserId || !isCurrentSendThread() || textSendInFlightRef.current) return false;
@@ -1389,6 +1556,7 @@ function ConversationScreen() {
       setPendingIntentRequest(null);
       return;
     }
+    if (!chatTransportReady || !networkReady) return;
     setPendingIntentLoading(true);
     try {
       await supabase.rpc('rpc_mark_expired_intent_requests');
@@ -1406,7 +1574,7 @@ function ConversationScreen() {
     } finally {
       setPendingIntentLoading(false);
     }
-  }, [peerProfile?.id, profile?.id]);
+  }, [chatTransportReady, networkReady, peerProfile?.id, profile?.id]);
 
   useEffect(() => {
     void refreshPendingIntent();
@@ -1772,6 +1940,7 @@ function ConversationScreen() {
   const loadingEarlierRef = useRef(false);
   const paginationUserInitiatedRef = useRef(false);
   const scrollRequestRef = useRef<number | null>(null);
+  const bottomViewabilityRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const jumpSettleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const jumpVisibleRef = useRef(false);
@@ -1849,6 +2018,7 @@ function ConversationScreen() {
     setMessages,
     setViewOnceStatus,
     viewOnceStatusRef,
+    remoteSyncEnabled: chatTransportReady && networkReady,
   });
 
   const {
@@ -1899,18 +2069,6 @@ function ConversationScreen() {
   const showMoments = peerHasUnseenMoment && !isChatBlocked && !peerHasLeftBetweener;
   const liveStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const liveUpdateRef = useRef<{ lastSentAt: number }>({ lastSentAt: 0 });
-
-  const formatLastSeen = (date: Date) => {
-    const now = Date.now();
-    const diffMs = Math.max(0, now - date.getTime());
-    const diffMinutes = Math.floor(diffMs / 60000);
-    if (diffMinutes < 1) return 'just now';
-    if (diffMinutes < 60) return `${diffMinutes}m ago`;
-    const diffHours = Math.floor(diffMinutes / 60);
-    if (diffHours < 24) return `${diffHours}h ago`;
-    const diffDays = Math.floor(diffHours / 24);
-    return `${diffDays}d ago`;
-  };
 
 const resolveQueuedVideoUri = async (
   url: string,
@@ -1966,7 +2124,7 @@ const resolveQueuedVideoUri = async (
       : peerThreadPresenceKind === 'recently_active'
         ? 'Recently active'
           : effectivePeerLastSeen
-            ? `Last seen ${formatLastSeen(effectivePeerLastSeen)}`
+            ? `Last seen ${formatChatLastSeen(effectivePeerLastSeen, nowTick)}`
             : 'Last seen unavailable';
 
   useEffect(() => {
@@ -2203,18 +2361,28 @@ const resolveQueuedVideoUri = async (
       const changed = upserts.filter((row) => row.thread_id === peerId);
       if (!removed.length && !changed.length) return;
       removed.forEach((row) => hidden.add(row.messageId));
-      const updatedById = new Map(changed.filter((row) => !hidden.has(row.id))
-        .map((row) => [row.id, localRowToChatMessage(row)]));
+      const projectedMessages = changed.filter((row) => !hidden.has(row.id))
+        .map(localRowToChatMessage);
+      const updatedById = new Map(projectedMessages.map((message) => [message.id, message]));
       setMessages((previous) => {
         if (!isCurrentSendThread()) return previous;
-        return linkReplies(previous.filter((message) => !hidden.has(message.id)).map((message) => {
-          const updated = updatedById.get(message.id);
-          if (!updated) return message;
-          if (updated.deletedForAll) return updated;
-          return mergeMessageWithMonotonicReceipt(
-            message, mergeOfflineMediaIntoMessage(updated, message), ownerUserId,
-          );
-        }));
+        const visiblePrevious = previous.filter((message) => !hidden.has(message.id));
+        const next = linkReplies(mergeIncrementalThreadMessages(
+          visiblePrevious,
+          projectedMessages,
+          ownerUserId,
+        ));
+        if (typeof __DEV__ !== 'undefined' && __DEV__) {
+          console.info(`[chat][public-read] mutation-projection ${JSON.stringify({
+            updates: projectedMessages.length,
+            incomingUpdates: projectedMessages.filter((message) =>
+              message.senderId === activePeerMessageUserId && !message.canonicalReceipt?.readAt,
+            ).length,
+            previousRows: visiblePrevious.length,
+            nextRows: next.length,
+          })}`);
+        }
+        return next;
       });
       setPinnedMessageMap((previous) => {
         let next = previous;
@@ -2738,6 +2906,7 @@ const resolveQueuedVideoUri = async (
     if (!dateSelectedPlace || !user?.id || !conversationId || isBlockedByMe || isChatBlocked || dateSending) {
       return;
     }
+    if (!requireChatTransport('Sending a date suggestion')) return;
     const scheduledFor = datePlannerDate;
     if (scheduledFor.getTime() <= Date.now()) {
       Alert.alert('Suggest a date', 'Choose a future time for the suggestion.');
@@ -2836,10 +3005,11 @@ const resolveQueuedVideoUri = async (
     } finally {
       setDateSending(false);
     }
-  }, [dateNote, datePlannerBaselineInvite, datePlannerDate, datePlannerMode, datePlannerParentPlanId, dateSelectedPlace, dateSending, handleCloseDatePlanner, isBlockedByMe, isChatBlocked, linkReplies, mapRowToMessage, peerProfile?.id, replyingTo, user?.id]);
+  }, [dateNote, datePlannerBaselineInvite, datePlannerDate, datePlannerMode, datePlannerParentPlanId, dateSelectedPlace, dateSending, handleCloseDatePlanner, isBlockedByMe, isChatBlocked, linkReplies, mapRowToMessage, peerProfile?.id, replyingTo, requireChatTransport, user?.id]);
 
   const handleAcceptDatePlan = useCallback(async (planId: string) => {
     if (datePlanActionId === planId) return;
+    if (!requireChatTransport('Accepting a date suggestion')) return;
     setDatePlanActionId(planId);
     try {
       const { error } = await ChatThreadRemoteService.acceptDatePlan({
@@ -2855,10 +3025,11 @@ const resolveQueuedVideoUri = async (
     } finally {
       setDatePlanActionId((current) => (current === planId ? null : current));
     }
-  }, [datePlanActionId, refreshDatePlan]);
+  }, [datePlanActionId, refreshDatePlan, requireChatTransport]);
 
   const handleCancelDatePlan = useCallback(async (planId: string) => {
     if (datePlanActionId === planId) return;
+    if (!requireChatTransport('Cancelling a date suggestion')) return;
     setDatePlanActionId(planId);
     try {
       const { error } = await ChatThreadRemoteService.cancelDatePlan({
@@ -2874,7 +3045,7 @@ const resolveQueuedVideoUri = async (
     } finally {
       setDatePlanActionId((current) => (current === planId ? null : current));
     }
-  }, [datePlanActionId, refreshDatePlan]);
+  }, [datePlanActionId, refreshDatePlan, requireChatTransport]);
 
   const handleRequestDatePlanConcierge = useCallback((planId: string) => {
     setDatePlanConciergePlanId(planId);
@@ -2947,6 +3118,7 @@ const resolveQueuedVideoUri = async (
       Alert.alert('Betweener help', 'Choose at least one way Betweener can help or add a short note.');
       return;
     }
+    if (!requireChatTransport('Requesting Betweener help')) return;
     setDatePlanActionId(planId);
     try {
       const selectedLabels = CONCIERGE_SERVICE_OPTIONS.filter((option) =>
@@ -2974,7 +3146,7 @@ const resolveQueuedVideoUri = async (
     } finally {
       setDatePlanActionId((current) => (current === planId ? null : current));
     }
-  }, [datePlanActionId, datePlanConciergeNote, datePlanConciergePlanId, datePlanConciergeSelections, handleCloseDatePlanConcierge, refreshDatePlan]);
+  }, [datePlanActionId, datePlanConciergeNote, datePlanConciergePlanId, datePlanConciergeSelections, handleCloseDatePlanConcierge, refreshDatePlan, requireChatTransport]);
 
   useEffect(() => {
     if (!(locationModalVisible || datePlannerVisible) || currentCoords) return;
@@ -3139,7 +3311,7 @@ const resolveQueuedVideoUri = async (
   }, [currentCoords, selectedPlace]);
 
   const ensureOwnKeypair = useCallback(async () => {
-    if (!user?.id) return null;
+    if (!user?.id || !chatTransportReady || !networkReady) return null;
     const keypair = await getOrCreateDeviceKeypair();
     const { data, error } = await supabase
       .from('profiles')
@@ -3159,10 +3331,10 @@ const resolveQueuedVideoUri = async (
       }
     }
     return keypair;
-  }, [user?.id]);
+  }, [chatTransportReady, networkReady, user?.id]);
 
   const fetchPeerPublicKey = useCallback(async () => {
-    if (!conversationId) return null;
+    if (!conversationId || !chatTransportReady || !networkReady) return null;
     const { data, error } = await supabase
       .from('profiles')
       .select('public_key')
@@ -3173,7 +3345,7 @@ const resolveQueuedVideoUri = async (
       return null;
     }
     return data?.public_key ?? null;
-  }, [conversationId]);
+  }, [chatTransportReady, conversationId, networkReady]);
 
   const ensureViewOnceKeys = useCallback(async () => {
     if (!user?.id || !conversationId) return null;
@@ -3324,10 +3496,12 @@ const resolveQueuedVideoUri = async (
             encryptedKeyNonce: prepared.keyNonceB64,
             encryptedMediaNonce: prepared.mediaNonceB64,
             senderPublicKey: keypair.publicKeyB64,
+            policyVersion: SECURE_VIEW_ONCE_POLICY_VERSION,
+            senderPolicyAttested: true,
           },
         }),
       );
-      flushQueuedSend(user.id);
+      void flushQueuedViewOnceSend(user.id, activePeerMessageUserId, clientMessageId);
       if (!isCurrentSendThread()) return;
       showDurableOutgoingMessage(optimistic);
       setReplyingTo((current) => current === replyingTo ? null : current);
@@ -3359,7 +3533,7 @@ const resolveQueuedVideoUri = async (
           : getViewOnceUploadErrorMessage(kind, err),
       );
     }
-  }, [activePeerMessageUserId, conversationId, ensureViewOnceKeys, flushQueuedSend, isBlockedByMe, isChatBlocked, isCurrentSendThread, replyingTo, showDurableOutgoingMessage, user?.id]);
+  }, [activePeerMessageUserId, conversationId, ensureViewOnceKeys, flushQueuedViewOnceSend, isBlockedByMe, isChatBlocked, isCurrentSendThread, replyingTo, showDurableOutgoingMessage, user?.id]);
 
   const beginPreparingMediaBubble = useCallback((items: {
     localUri: string;
@@ -3837,6 +4011,7 @@ const resolveQueuedVideoUri = async (
     address?: string | null;
     expiresAt: Date;
   }) => {
+    if (!chatTransportReady || !networkReady) return;
     const text = buildLocationMessageText({
       lat: coords.lat,
       lng: coords.lng,
@@ -3897,7 +4072,7 @@ const resolveQueuedVideoUri = async (
     if (error) {
       console.log('[chat] live location update error', error);
     }
-  }, [activePeerMessageUserId, user?.id]);
+  }, [activePeerMessageUserId, chatTransportReady, networkReady, user?.id]);
 
   const stopLiveSharing = useCallback(async (messageId?: string) => {
     const liveShare = liveShareRef.current;
@@ -4720,6 +4895,21 @@ const resolveQueuedVideoUri = async (
       return;
     }
     if (message.status !== 'failed') return;
+    const restrictionCode = message.sendErrorCode?.trim().toUpperCase();
+    if (
+      restrictionCode === 'MESSAGING_TEMPORARILY_RESTRICTED'
+      || restrictionCode === 'MEDIA_TEMPORARILY_RESTRICTED'
+    ) {
+      const localMessageId = message.clientMessageId ?? message.id;
+      const outboxItem = await ChatRepository.getOutboxItem(user.id, localMessageId).catch(() => null);
+      if (!isCurrentSendThread()) return;
+      const failure = getChatGuardFailurePresentation({
+        action: 'send',
+        code: restrictionCode,
+      });
+      Alert.alert(failure.title, outboxItem?.error_message || failure.message);
+      return;
+    }
     if (message.sendErrorCode === CHAT_MEDIA_OUTCOME_UNRESOLVED) {
       if (!mediaOwner?.isCurrent()) return;
       const result = await ChatOutboxService.checkMediaPublicationOutcome(user.id, message.clientMessageId ?? message.id);
@@ -5000,7 +5190,15 @@ const resolveQueuedVideoUri = async (
             setMessages((prev) => {
               if (!isCurrent() || hiddenMessageIdsRef.current.has(canonicalRow.id)) return prev;
               if (prev.some((msg) => msg.id === canonicalRow.id)) return prev;
-              return linkReplies([...prev, incomingMessage]);
+              const next = linkReplies([...prev, incomingMessage]);
+              if (typeof __DEV__ !== 'undefined' && __DEV__) {
+                console.info('[chat][public-read] live-row', {
+                  outcome: 'inserted',
+                  previousRows: prev.length,
+                  nextRows: next.length,
+                });
+              }
+              return next;
             });
             if (!hiddenMessageIdsRef.current.has(canonicalRow.id)) {
               void syncMessageReactions([canonicalRow.id]);
@@ -5322,12 +5520,25 @@ const resolveQueuedVideoUri = async (
 
   const scheduleMarkAsRead = useCallback(
     async (messageId: string) => {
-      if (!user?.id || !activePeerMessageUserId || isChatBlocked ||
-        !isScreenFocusedRef.current ||
-        AppState.currentState !== 'active' || !viewableReadCandidateIdsRef.current.has(messageId) ||
-        unresolvedVisibleReadIdsRef.current.has(messageId) ||
-        pendingReadTimersRef.current[messageId] || visibleReadInFlightRef.current.has(messageId) ||
-        visibleReadRetryRef.current?.has(messageId) || visibleReadRetryOverflowRef.current.has(messageId)) return;
+      const blockers = [
+        !user?.id ? 'owner' : null,
+        !activePeerMessageUserId ? 'peer' : null,
+        isChatBlocked ? 'blocked' : null,
+        !isScreenFocusedRef.current ? 'focus' : null,
+        AppState.currentState !== 'active' ? 'app' : null,
+        !viewableReadCandidateIdsRef.current.has(messageId) ? 'view' : null,
+        unresolvedVisibleReadIdsRef.current.has(messageId) ? 'unresolved' : null,
+        pendingReadTimersRef.current[messageId] ? 'timer' : null,
+        visibleReadInFlightRef.current.has(messageId) ? 'flight' : null,
+        visibleReadRetryRef.current?.has(messageId) ? 'retry' : null,
+        visibleReadRetryOverflowRef.current.has(messageId) ? 'overflow' : null,
+      ].filter((value): value is string => Boolean(value));
+      if (blockers.length > 0) {
+        if (typeof __DEV__ !== 'undefined' && __DEV__) {
+          console.info(`[chat][public-read] schedule-skip b=${blockers.join(',')}`);
+        }
+        return;
+      }
       // A probe can fence local observations without authorizing network writes.
       const probe = beginChatGenerationProbe(user.id);
       if (!probe) return;
@@ -5335,6 +5546,11 @@ const resolveQueuedVideoUri = async (
       const isCurrent = () => probe.isCurrent() && isCurrentSendThread();
       visibleReadInFlightRef.current.set(messageId, probe);
       const preferenceAtDwellStart = await captureReadPreferenceBeforeDwell(ChatRepository, probe.ownerUserId, probe.isCurrent);
+      if (typeof __DEV__ !== 'undefined' && __DEV__) {
+        console.info('[chat][public-read] dwell-evidence', {
+          preference: preferenceAtDwellStart ? 'present' : 'missing',
+        });
+      }
       if (visibleReadInFlightRef.current.get(messageId) !== probe) return;
       visibleReadInFlightRef.current.delete(messageId);
       if (!isCurrent() || !isScreenFocusedRef.current || AppState.currentState !== 'active' ||
@@ -5364,6 +5580,12 @@ const resolveQueuedVideoUri = async (
             preferenceAtDwellStart,
             (generation) => { observationGeneration = generation; },
           );
+          if (typeof __DEV__ !== 'undefined' && __DEV__) {
+            console.info('[chat][public-read] observation', {
+              outcome: observation,
+              preference: preferenceAtDwellStart ? 'present' : 'missing',
+            });
+          }
           observationRecorded = observation === 'recorded';
           if (!probe.isCurrent()) {
             if (visibleReadInFlightRef.current.get(messageId) === probe) visibleReadInFlightRef.current.delete(messageId);
@@ -5630,11 +5852,16 @@ const resolveQueuedVideoUri = async (
                   CHAT_MEDIA_FRAME_MAX_WIDTH,
                 ),
               })
-            : getStableChatImageFrame(
-                item.mediaItems?.[0]?.width,
-                item.mediaItems?.[0]?.height,
-                Math.min(responsive.width * CHAT_MEDIA_FRAME_WIDTH_RATIO, CHAT_MEDIA_FRAME_MAX_WIDTH),
-              )
+            : Math.max(item.mediaExpectedCount ?? 0, item.mediaItems?.length ?? 0) > 1
+              ? getStableChatAlbumFrame(
+                  Math.max(item.mediaExpectedCount ?? 0, item.mediaItems?.length ?? 0),
+                  Math.min(responsive.width * CHAT_MEDIA_FRAME_WIDTH_RATIO, CHAT_MEDIA_FRAME_MAX_WIDTH),
+                )
+              : getStableChatImageFrame(
+                  item.mediaItems?.[0]?.width,
+                  item.mediaItems?.[0]?.height,
+                  Math.min(responsive.width * CHAT_MEDIA_FRAME_WIDTH_RATIO, CHAT_MEDIA_FRAME_MAX_WIDTH),
+                )
           : undefined,
         cachedImageUrl:
           item.type === 'image'
@@ -5947,12 +6174,13 @@ const resolveQueuedVideoUri = async (
 
   const submitEditMessage = useCallback(async () => {
     if (!editingMessage || !user?.id) return;
+    if (!requireChatTransport('Editing a message')) return;
     const trimmed = inputText.trim();
     if (!trimmed) return;
     if (trimmed === (editingMessage.text || '')) {
       setEditingMessage(null);
-      setInputText('');
-      updateTyping('');
+      setInputText(composerDraftBeforeEditRef.current);
+      updateTyping(composerDraftBeforeEditRef.current);
       return;
     }
     const targetId = editingMessage.id;
@@ -5966,8 +6194,8 @@ const resolveQueuedVideoUri = async (
       })
     );
     setEditingMessage(null);
-    setInputText('');
-    updateTyping('');
+    setInputText(composerDraftBeforeEditRef.current);
+    updateTyping(composerDraftBeforeEditRef.current);
 
     const { data, error } = await ChatThreadActionsService.editMessage({
       messageId: targetId,
@@ -6003,7 +6231,7 @@ const resolveQueuedVideoUri = async (
         editedAt: mapped.editedAt ?? optimisticEditedAt,
       })
     );
-  }, [activePeerMessageUserId, editingMessage, inputText, mapRowToMessage, refreshThread, updateTyping, user?.id]);
+  }, [activePeerMessageUserId, editingMessage, inputText, mapRowToMessage, refreshThread, requireChatTransport, updateTyping, user?.id]);
 
   const sendMessage = async () => {
     if (editingMessage) {
@@ -6034,6 +6262,8 @@ const resolveQueuedVideoUri = async (
     if (inputTextRevisionRef.current === draftRevision) {
       setInputText('');
       updateTyping('');
+      void ChatComposerDraftRepository.clear(user.id, activePeerMessageUserId, draft)
+        .catch((error) => console.warn('[chat][draft] clear failed', error));
     }
     setReplyingTo((current) => current === replyingTo ? null : current);
     setTimeout(() => {
@@ -6138,6 +6368,15 @@ const resolveQueuedVideoUri = async (
     setMessages(reactionMutation.items);
     setShowReactions(null);
 
+    if (!chatTransportReady || !networkReady) {
+      await enqueueChatReactionSyncMutation({
+        messageId,
+        userId: user.id,
+        emoji: shouldRemove ? null : emoji,
+      });
+      return;
+    }
+
     if (shouldRemove) {
       const { error } = await ChatThreadRemoteService.removeReaction({
         messageId,
@@ -6190,7 +6429,7 @@ const resolveQueuedVideoUri = async (
       );
       Alert.alert('Reaction', 'Unable to react right now.');
     }
-  }, [user?.id]);
+  }, [chatTransportReady, networkReady, user?.id]);
 
   const stopRecordingTimer = useCallback(() => {
     if (recordingIntervalRef.current) {
@@ -7307,6 +7546,7 @@ const resolveQueuedVideoUri = async (
     if (message.senderId !== user.id) return;
     if (message.type !== 'text' || message.deletedForAll) return;
     if (message.id.startsWith('temp-')) return;
+    composerDraftBeforeEditRef.current = inputTextRef.current;
     setEditingMessage(message);
     setReplyingTo(null);
     setViewOnceMode(false);
@@ -7316,6 +7556,8 @@ const resolveQueuedVideoUri = async (
 
   const cancelEdit = () => {
     setEditingMessage(null);
+    setInputText(composerDraftBeforeEditRef.current);
+    updateTyping(composerDraftBeforeEditRef.current);
   };
 
   const triggerActionHaptic = useCallback((style: Haptics.ImpactFeedbackStyle) => {
@@ -7366,6 +7608,52 @@ const resolveQueuedVideoUri = async (
     return getChronologicalListDistanceToBottom(listMetricsRef.current);
   }, []);
 
+  const scheduleBottomViewabilityRefresh = useCallback(() => {
+    if (bottomViewabilityRefreshTimerRef.current) {
+      clearTimeout(bottomViewabilityRefreshTimerRef.current);
+    }
+    // Wait for the native scroll event and FlashList layout pass to settle.
+    // Recomputing immediately after scrollToIndex can still inspect the old
+    // viewport and omit a newly appended final row.
+    bottomViewabilityRefreshTimerRef.current = setTimeout(() => {
+      bottomViewabilityRefreshTimerRef.current = null;
+      const list = flatListRef.current;
+      if (!recomputeFlashListViewability(list)) return;
+      const { startIndex, endIndex } = list.computeVisibleIndices();
+      if (startIndex < 0 || endIndex < startIndex) return;
+      const { offsetY, layoutHeight } = listMetricsRef.current;
+      if (layoutHeight <= 0) return;
+      const viewportEnd = offsetY + layoutHeight;
+      const visibleCandidateIds = new Set<string>();
+      for (let index = startIndex; index <= endIndex; index += 1) {
+        const item = renderedMessages[index];
+        const layout = list.getLayout(index);
+        if (!item?.id || !layout || layout.height <= 0) continue;
+        const visibleHeight = Math.max(
+          0,
+          Math.min(layout.y + layout.height, viewportEnd) - Math.max(layout.y, offsetY),
+        );
+        if (visibleHeight / layout.height < 0.5) continue;
+        if (!isVisibleReadReceiptCandidate(item, user?.id, activePeerMessageUserId)) continue;
+        visibleCandidateIds.add(item.id);
+      }
+      for (const messageId of viewableReadCandidateIdsRef.current) {
+        if (visibleCandidateIds.has(messageId)) continue;
+        viewableReadCandidateIdsRef.current.delete(messageId);
+        clearPendingReadTimer(messageId);
+        visibleReadRetryRef.current?.remove(messageId);
+        visibleReadRetryOverflowRef.current.delete(messageId);
+      }
+      for (const messageId of visibleCandidateIds) {
+        viewableReadCandidateIdsRef.current.add(messageId);
+        void scheduleMarkAsRead(messageId);
+      }
+      if (typeof __DEV__ !== 'undefined' && __DEV__) {
+        console.info(`[chat][public-read] geometry-visible q=${visibleCandidateIds.size}`);
+      }
+    }, 50);
+  }, [activePeerMessageUserId, clearPendingReadTimer, renderedMessages, scheduleMarkAsRead, user?.id]);
+
   const ensureInitialScrollToBottom = useCallback(() => {
     if (initialAutoScrollDoneRef.current) return;
     return;
@@ -7404,7 +7692,10 @@ const resolveQueuedVideoUri = async (
       distanceToBottom <= paddingToBottom;
     wasAtBottomRef.current = distanceToBottom <= paddingToBottom;
     updateJumpToBottomVisibility(distanceToBottom);
-  }, [updateJumpToBottomVisibility]);
+    if (distanceToBottom <= 1) {
+      scheduleBottomViewabilityRefresh();
+    }
+  }, [scheduleBottomViewabilityRefresh, updateJumpToBottomVisibility]);
 
   const handleStartReached = useCallback(() => {
     if (!paginationUserInitiatedRef.current) return;
@@ -7548,13 +7839,24 @@ const resolveQueuedVideoUri = async (
     }
     scrollRequestRef.current = requestAnimationFrame(() => {
       scrollRequestRef.current = null;
-      flatListRef.current?.scrollToEnd({ animated });
+      const latestIndex = renderedMessages.length - 1;
+      if (latestIndex < 0) return;
+      // FlashList can preserve its previous anchor when a row is appended to a
+      // start-from-bottom list. Target the exact final message so the row is
+      // materialized before viewability and read dwell are evaluated. The
+      // journal list ref maps this message index to its timeline index.
+      flatListRef.current?.scrollToIndex({
+        index: latestIndex,
+        animated,
+        viewPosition: 1,
+      });
+      scheduleBottomViewabilityRefresh();
     });
     if (jumpVisibleRef.current) {
       jumpVisibleRef.current = false;
       setShowJumpToBottom(false);
     }
-  }, []);
+  }, [renderedMessages.length, scheduleBottomViewabilityRefresh]);
 
   const keyExtractor = useCallback((item: MessageType) => item.id, []);
 
@@ -7563,8 +7865,19 @@ const resolveQueuedVideoUri = async (
     if (!threadBootstrapSettled) return;
     if (renderedMessages.length === 0) return;
     if (!initialAutoScrollDoneRef.current) return;
-    updateJumpToBottomVisibility(getDistanceToBottom());
-  }, [getDistanceToBottom, renderedMessages.length, threadBootstrapSettled, updateJumpToBottomVisibility]);
+    const distanceToBottom = getDistanceToBottom();
+    updateJumpToBottomVisibility(distanceToBottom);
+    if (
+      shouldAutoScrollRef.current &&
+      !listInteractionRef.current.dragging &&
+      !listInteractionRef.current.momentum
+    ) {
+      // Data commits can precede FlashList's native content measurement. Run
+      // the bottom-follow after that measurement so a newly arrived message is
+      // genuinely viewable before read-dwell eligibility is evaluated.
+      maybeScrollToEnd(false);
+    }
+  }, [getDistanceToBottom, maybeScrollToEnd, renderedMessages.length, threadBootstrapSettled, updateJumpToBottomVisibility]);
 
   const handleMessagesLayout = useCallback((event: any) => {
     const height = event.nativeEvent.layout.height;
@@ -8024,6 +8337,7 @@ const resolveQueuedVideoUri = async (
       viewableItems: { item?: MessageType | null }[];
       changed?: { item?: MessageType | null; isViewable: boolean }[];
     }) => {
+      let candidateCount = 0;
       changed?.forEach(({ item, isViewable }) => {
         if (!item?.id) return;
         if (isViewable && isVisibleReadReceiptCandidate(item, user?.id, activePeerMessageUserId)) {
@@ -8038,10 +8352,31 @@ const resolveQueuedVideoUri = async (
       viewableItems.forEach(({ item }) => {
         if (!item?.id) return;
         if (isVisibleReadReceiptCandidate(item, user?.id, activePeerMessageUserId)) {
+          candidateCount += 1;
           viewableReadCandidateIdsRef.current.add(item.id);
           scheduleMarkAsRead(item.id);
         }
       });
+      if (typeof __DEV__ !== 'undefined' && __DEV__) {
+        const visibleMessages = viewableItems.flatMap(({ item }) => item ? [item] : []);
+        const incoming = visibleMessages.filter((item) => item.senderId === activePeerMessageUserId).length;
+        const canonicalIncoming = visibleMessages.filter((item) =>
+          item.senderId === activePeerMessageUserId && isCanonicalReceiptMessageId(item.id),
+        ).length;
+        const readIncoming = visibleMessages.filter((item) =>
+          item.senderId === activePeerMessageUserId && Boolean(item.canonicalReceipt?.readAt),
+        ).length;
+        const canonicalUnreadIncoming = visibleMessages.filter((item) =>
+            item.senderId === activePeerMessageUserId && isCanonicalReceiptMessageId(item.id) &&
+            item.type !== 'system' && !item.deletedForAll && !item.canonicalReceipt?.readAt,
+          ).length;
+        const latestMessage = messagesRef.current[messagesRef.current.length - 1];
+        const latestVisible = Boolean(latestMessage && visibleMessages.some((item) => item.id === latestMessage.id));
+        const latestEligible = isVisibleReadReceiptCandidate(latestMessage, user?.id, activePeerMessageUserId);
+        console.info(
+          `[chat][public-read] view v=${viewableItems.length} d=${changed?.length ?? 0} i=${incoming} c=${canonicalIncoming} r=${readIncoming} u=${canonicalUnreadIncoming} q=${candidateCount} l=${latestVisible ? 1 : 0} e=${latestEligible ? 1 : 0} a=${shouldAutoScrollRef.current ? 1 : 0}`,
+        );
+      }
     },
     [activePeerMessageUserId, clearPendingReadTimer, scheduleMarkAsRead, user?.id]
   );
@@ -8228,6 +8563,7 @@ const resolveQueuedVideoUri = async (
     setOldestTimestamp,
     setBlockStatus,
     setChatSearchQuery,
+    remoteMutationsEnabled: chatTransportReady && networkReady,
   });
 
   const openSearchResult = useCallback((result: MessageType) => {
@@ -8307,6 +8643,7 @@ const resolveQueuedVideoUri = async (
       await dismissPendingLocalMessage(message);
       return;
     }
+    if (!requireChatTransport('Hiding a message')) return;
 
     const nextSet = new Set(hiddenMessageIdsRef.current);
     nextSet.add(message.id);
@@ -8330,7 +8667,7 @@ const resolveQueuedVideoUri = async (
     void ChatRepository.deleteMessages(user.id, activePeerMessageUserId, [message.id]).catch((deleteError) =>
       console.log('[chat] delete hidden local message error', deleteError),
     );
-  }, [activePeerMessageUserId, closeMessageActions, dismissPendingLocalMessage, fetchHiddenMessages, refreshThread, updateHiddenMessageIds, user?.id]);
+  }, [activePeerMessageUserId, closeMessageActions, dismissPendingLocalMessage, fetchHiddenMessages, refreshThread, requireChatTransport, updateHiddenMessageIds, user?.id]);
 
   const deleteMessageForEveryone = useCallback(async (message: MessageType) => {
     if (!user?.id || !isCurrentSendThread()) return;
@@ -8342,6 +8679,7 @@ const resolveQueuedVideoUri = async (
       await dismissPendingLocalMessage(message);
       return;
     }
+    if (!requireChatTransport('Deleting a message for everyone')) return;
 
     const deletedAt = new Date();
     const deletedMessage: MessageType = {
@@ -8397,11 +8735,12 @@ const resolveQueuedVideoUri = async (
         void removeOfflineVideo(path, mediaOwner);
       }
     }
-  }, [activePeerMessageUserId, closeMessageActions, dismissPendingLocalMessage, isCurrentSendThread, mediaOwner, refreshThread, user?.id]);
+  }, [activePeerMessageUserId, closeMessageActions, dismissPendingLocalMessage, isCurrentSendThread, mediaOwner, refreshThread, requireChatTransport, user?.id]);
 
   const pinMessage = useCallback(async (message: MessageType) => {
     if (!user?.id || !conversationId) return;
     if (message.id.startsWith('temp-')) return;
+    if (!requireChatTransport('Pinning a message')) return;
     updatePinnedMessageIds(addPinnedMessageId(Array.from(pinnedMessageIdsRef.current), message.id));
     const { error } = await ChatThreadActionsService.pinMessageForUser({
       messageId: message.id,
@@ -8413,11 +8752,12 @@ const resolveQueuedVideoUri = async (
       Alert.alert('Pin message', 'Unable to pin this message right now.');
       await fetchPinnedMessages();
     }
-  }, [conversationId, fetchPinnedMessages, updatePinnedMessageIds, user?.id]);
+  }, [conversationId, fetchPinnedMessages, requireChatTransport, updatePinnedMessageIds, user?.id]);
 
   const unpinMessage = useCallback(async (message: MessageType) => {
     if (!user?.id || !conversationId) return;
     if (message.id.startsWith('temp-')) return;
+    if (!requireChatTransport('Unpinning a message')) return;
     updatePinnedMessageIds(removePinnedMessageId(Array.from(pinnedMessageIdsRef.current), message.id));
     const { error } = await ChatThreadActionsService.unpinMessageForUser({
       messageId: message.id,
@@ -8428,7 +8768,7 @@ const resolveQueuedVideoUri = async (
       Alert.alert('Unpin message', 'Unable to unpin this message right now.');
       await fetchPinnedMessages();
     }
-  }, [conversationId, fetchPinnedMessages, updatePinnedMessageIds, user?.id]);
+  }, [conversationId, fetchPinnedMessages, requireChatTransport, updatePinnedMessageIds, user?.id]);
 
   const handleToggleMessagePin = useCallback(
     (message: MessageType, isPinned: boolean) => {
@@ -8613,6 +8953,7 @@ const resolveQueuedVideoUri = async (
             focusToken={isFocused ? focusTick : 0}
             timeLabel={timeLabel}
             userAvatar={userAvatar}
+            currentUserAvatar={currentUserAvatar}
             currentUserId={user?.id || ''}
             peerName={userName}
             imageSize={imageSize}
@@ -8684,6 +9025,7 @@ const resolveQueuedVideoUri = async (
       messageRenderMetaById,
       user?.id,
       userAvatar,
+      currentUserAvatar,
       userName,
       theme,
       isDark,
@@ -8789,7 +9131,9 @@ const resolveQueuedVideoUri = async (
     );
   };
 
-  if (signedInUser && !admission.permitted) return <ChatRecoveryStatus phase={admission.phase} onBack={() => router.back()} />;
+  if (signedInUser && !admission.permitted && !hasLocalReadContinuity) {
+    return <ChatRecoveryStatus phase={admission.phase} onBack={() => router.back()} />;
+  }
   if (signedInUser && admission.phase === 'RECOVERED') {
     const identity = getRecoveredChatGeneration(signedInUser.id);
     if (!identity) return <ChatRecoveryStatus phase="RECOVERY_BLOCKED" onBack={() => router.back()} />;
@@ -10148,64 +10492,29 @@ const resolveQueuedVideoUri = async (
         </View>
       </Modal>
 
-      <Modal
-        transparent
+      <SecureViewOnceViewer
         visible={Boolean(viewOnceModalMessage)}
-        animationType="fade"
-        onRequestClose={closeViewOnceMessage}
-      >
-        <View style={styles.viewOnceModalBackdrop} />
-        <View style={styles.viewOnceFullScreen}>
-          {viewOnceDecrypting ? (
-            <View style={styles.viewOnceLoading}>
-              <ActivityIndicator size="small" color={theme.tint} />
-            </View>
-          ) : viewOnceMediaUri ? (
-            viewOnceModalMessage?.type === 'video' || (viewOnceModalMessage?.encryptedMediaMime || '').includes('video') ? (
-              <ChatVideoViewer url={viewOnceMediaUri} visible styles={styles} style={styles.viewOnceMediaVideoFull} />
-            ) : (
-              <ExpoImage source={{ uri: viewOnceMediaUri }} cachePolicy="none" style={styles.viewOnceMediaImageFull} />
-            )
-          ) : (
-            <View style={styles.viewOnceLoading}>
-              <Text style={styles.viewOnceModalText}>Unable to load media.</Text>
-            </View>
-          )}
-
-          <View style={styles.viewOnceOverlayHeader}>
-            <TouchableOpacity style={styles.viewOnceHeaderButton} onPress={closeViewOnceMessage}>
-              <MaterialCommunityIcons name="chevron-left" size={22} color={Colors.light.background} />
-            </TouchableOpacity>
-            <View style={styles.viewOnceHeaderBadge}>
-              <MaterialCommunityIcons name="shield-lock" size={14} color={Colors.light.background} />
-            </View>
-          </View>
-
-          <View style={styles.viewOnceOverlayFooter}>
-            <TouchableOpacity
-              style={styles.viewOnceFooterButton}
-              onPress={() => {
-                if (viewOnceModalMessage) {
-                  openReactionSheet(viewOnceModalMessage);
-                }
-              }}
-            >
-              <MaterialCommunityIcons name="emoticon-outline" size={22} color={Colors.light.background} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.viewOnceFooterButton}
-              onPress={() => {
-                if (viewOnceModalMessage) {
-                  replyToMessage(viewOnceModalMessage);
-                  closeViewOnceMessage();
-                }
-              }}
-            >
-              <MaterialCommunityIcons name="reply-outline" size={22} color={Colors.light.background} />
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+        loading={viewOnceDecrypting}
+        mediaUri={viewOnceMediaUri}
+        isVideo={Boolean(
+          viewOnceModalMessage?.type === 'video' ||
+          (viewOnceModalMessage?.encryptedMediaMime || '').includes('video')
+        )}
+        accentColor={theme.tint}
+        onClose={() => { void closeViewOnceMessage(); }}
+        onReact={() => {
+          const message = viewOnceModalMessage;
+          if (!message) return;
+          void closeViewOnceMessage().then(() => {
+            requestAnimationFrame(() => setShowReactions(message.id));
+          });
+        }}
+        onReply={() => {
+          if (!viewOnceModalMessage) return;
+          replyToMessage(viewOnceModalMessage);
+          void closeViewOnceMessage();
+        }}
+      />
 
       <Modal
         transparent
@@ -10715,16 +11024,20 @@ const resolveQueuedVideoUri = async (
                   onPress={async () => {
                     Haptics.selectionAsync().catch(() => {});
                     if (!viewOnceMode) {
+                      if (!await confirmSecureViewOncePolicy()) return;
                       const keys = await ensureViewOnceKeys();
                       if (!keys) return;
                     }
                     setViewOnceMode((prev) => !prev);
                   }}
                 >
-                  <MaterialCommunityIcons
-                    name={viewOnceMode ? 'shield-lock' : 'shield-lock-outline'}
-                    size={17}
+                  <SecureViewOnceSeal
+                    state={viewOnceMode ? 'armed' : 'idle'}
                     color={viewOnceMode ? theme.tint : theme.textMuted}
+                    backgroundColor={theme.backgroundSubtle}
+                    size={27}
+                    iconSize={15}
+                    pulse={viewOnceMode}
                   />
                   <Text
                     style={[

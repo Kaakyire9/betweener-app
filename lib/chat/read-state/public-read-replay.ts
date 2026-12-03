@@ -1,8 +1,32 @@
 import type { ChatGenerationIdentity, ChatMutationGenerationState } from '../local/chat-schema.ts';
 
-// This gate must remain false until the backend, account-erasure and device
-// qualification gates have all been completed and independently reviewed.
-export const CHAT_PUBLIC_READ_REPLAY_ENABLED = false;
+export function isChatPublicReadReplayEnabled(
+  publicEnvironment = typeof process === 'undefined' ? undefined : process.env.EXPO_PUBLIC_ENVIRONMENT,
+  configuredValue = typeof process === 'undefined' ? undefined : process.env.EXPO_PUBLIC_CHAT_PUBLIC_READ_REPLAY_ENABLED,
+  publicBackendUrl = typeof process === 'undefined' ? undefined : process.env.EXPO_PUBLIC_SUPABASE_URL,
+): boolean {
+  if (configuredValue !== 'true' ||
+    (publicEnvironment !== 'development' && publicEnvironment !== 'staging')) return false;
+
+  try {
+    const backend = new URL(publicBackendUrl ?? '');
+    return backend.protocol === 'https:' && backend.host === 'xsgzxadwuxuziubglvps.supabase.co' &&
+      backend.pathname === '/' && !backend.username && !backend.password && !backend.search && !backend.hash;
+  } catch {
+    return false;
+  }
+}
+
+// Fail closed unless the explicit pilot switch, a non-production runtime and
+// the exact staging backend all agree. This also keeps a manually launched
+// staging Metro bundle from silently disabling the durable replay worker.
+export const CHAT_PUBLIC_READ_REPLAY_ENABLED = isChatPublicReadReplayEnabled();
+
+if (typeof __DEV__ !== 'undefined' && __DEV__) {
+  console.info('[chat][public-read] replay-gate', {
+    enabled: CHAT_PUBLIC_READ_REPLAY_ENABLED,
+  });
+}
 
 type Dispatch = { ownerUserId: string; isCurrent: () => boolean };
 type Row = { peerUserId: string; messageId: string; attempts: number; nextAttemptAt: number };
@@ -105,7 +129,12 @@ export function createPublicReadReplay<D extends Dispatch>(deps: Deps<D>, enable
       }
       const row = await deps.next(deps.owner, generation);
       assertActive();
-      if (!row) return;
+      if (!row) {
+        if (typeof __DEV__ !== 'undefined' && __DEV__) {
+          console.info('[chat][public-read] replay-state', { state: 'no-eligible-observation' });
+        }
+        return;
+      }
       if (row.nextAttemptAt > Date.now()) { delay = row.nextAttemptAt - Date.now(); return; }
       const outcome = await deps.submit(scoped, generation, row.peerUserId, row.messageId);
       assertActive();

@@ -54,6 +54,31 @@ test('runtime call sites cannot submit legacy reads or enable the unfenced guard
   roots.forEach(visit);
   assert.deepEqual(violations, []);
   const worker = readFileSync('lib/chat/read-state/public-read-replay.ts', 'utf8');
-  assert.match(worker, /export const CHAT_PUBLIC_READ_REPLAY_ENABLED = false;/);
+  assert.match(worker, /configuredValue !== 'true'/);
+  assert.match(worker, /publicEnvironment !== 'development' && publicEnvironment !== 'staging'/);
+  assert.match(worker, /backend\.host === 'xsgzxadwuxuziubglvps\.supabase\.co'/);
+  assert.match(worker, /export const CHAT_PUBLIC_READ_REPLAY_ENABLED = isChatPublicReadReplayEnabled\(\)/);
   assert.match(worker, /createPublicReadReplay\(deps, CHAT_PUBLIC_READ_REPLAY_ENABLED\)/);
+});
+
+test('public read activation is explicit and staging-only', async () => {
+  const source = readFileSync('lib/chat/read-state/public-read-replay.ts', 'utf8');
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const module = { exports: {} };
+  const load = new Function('require', 'module', 'exports', transpiled);
+  load(() => { throw new Error('unexpected module'); }, module, module.exports);
+  const { isChatPublicReadReplayEnabled } = module.exports;
+
+  const staging = 'https://xsgzxadwuxuziubglvps.supabase.co';
+  const production = 'https://jbyblhithbqwojhwlenv.supabase.co';
+  assert.equal(isChatPublicReadReplayEnabled('development', 'true', staging), true);
+  assert.equal(isChatPublicReadReplayEnabled('staging', 'true', staging), true);
+  assert.equal(isChatPublicReadReplayEnabled('development', 'false', staging), false);
+  assert.equal(isChatPublicReadReplayEnabled('preview', 'true', staging), false);
+  assert.equal(isChatPublicReadReplayEnabled('production', 'true', staging), false);
+  assert.equal(isChatPublicReadReplayEnabled('development', 'true', production), false);
+  assert.equal(isChatPublicReadReplayEnabled('development', 'true', 'not-a-url'), false);
+  assert.equal(isChatPublicReadReplayEnabled('production', undefined, staging), false);
 });

@@ -4,15 +4,26 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 import { getApplicationChatSession } from '@/lib/auth/application-chat-owner';
 
-export const capturePrivateMediaOwner = (expectedOwnerId?: string | null) => {
-  const owner = getApplicationChatSession().owner;
-  const session = owner.snapshot();
-  if (!session || (expectedOwnerId != null && session.userId !== expectedOwnerId)) return null;
-  const prefix = `owner/${session.userId}/`;
+export type PrivateMediaOwner = {
+  userId: string;
+  generation: string;
+  access?: 'read-write' | 'read-only';
+  isCurrent(): boolean;
+  scopeKey(sourceKey: string): string | null;
+};
+
+const createScopedOwner = (
+  userId: string,
+  generation: string,
+  access: 'read-write' | 'read-only',
+  isCurrent: () => boolean,
+): PrivateMediaOwner => {
+  const prefix = `owner/${userId}/`;
   return {
-    userId: session.userId,
-    generation: session.generation,
-    isCurrent: () => owner.snapshot()?.generation === session.generation,
+    userId,
+    generation,
+    access,
+    isCurrent,
     scopeKey(sourceKey: string) {
       if (!sourceKey.trim()) return null;
       if (!sourceKey.startsWith('owner/')) return `${prefix}${sourceKey}`;
@@ -21,7 +32,23 @@ export const capturePrivateMediaOwner = (expectedOwnerId?: string | null) => {
   };
 };
 
-export type PrivateMediaOwner = NonNullable<ReturnType<typeof capturePrivateMediaOwner>>;
+export const capturePrivateMediaOwner = (expectedOwnerId?: string | null): PrivateMediaOwner | null => {
+  const owner = getApplicationChatSession().owner;
+  const session = owner.snapshot();
+  if (!session || (expectedOwnerId != null && session.userId !== expectedOwnerId)) return null;
+  return createScopedOwner(
+    session.userId,
+    session.generation,
+    'read-write',
+    () => owner.snapshot()?.generation === session.generation,
+  );
+};
+
+export const createPrivateMediaReadOwner = (
+  ownerUserId: string,
+  binding: string,
+  isCurrent: () => boolean,
+) => createScopedOwner(ownerUserId, `offline:${binding}`, 'read-only', isCurrent);
 
 type CacheLease<Tag> = {
   owner: PrivateMediaOwner;
@@ -60,6 +87,7 @@ export const createPrivateMediaCacheOperations = <Tag extends string | undefined
       tag: Tag,
       work: (lease: CacheLease<Tag>) => Promise<string | null>,
     ): Promise<string | null> {
+      if (owner.access === 'read-only' && tag !== 'read') return Promise.resolve(null);
       if (!owner.isCurrent() || owner.scopeKey(key) !== key) return Promise.resolve(null);
       const slot = JSON.stringify([key, tag]);
       const existing = active.get(slot);

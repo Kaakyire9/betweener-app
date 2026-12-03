@@ -1,9 +1,12 @@
 // @ts-nocheck
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import { MessageRowItem } from '@/components/chat/MessageRowItem';
 import { areMessageRowPropsEqual } from '@/components/chat/message-row-memo';
+import { createChatScreenStyles } from '@/components/chat/styles/chat-screen.styles';
 import { Colors } from '@/constants/theme';
+import { createResponsiveMetrics } from '@/lib/responsive';
 
 jest.mock('@/lib/motion', () => ({
   Motion: {
@@ -14,7 +17,23 @@ jest.mock('@/lib/motion', () => ({
   },
 }));
 
+jest.mock('@/components/chat/view-once/SecureViewOnceSeal', () => ({
+  SecureViewOnceSeal: () => null,
+}));
+
 const styles = new Proxy({}, { get: () => ({}) });
+const lightChatStyles = createChatScreenStyles(
+  Colors.light,
+  false,
+  createResponsiveMetrics({
+    width: 390,
+    height: 844,
+    insets: { top: 0, right: 0, bottom: 0, left: 0 },
+    platform: 'ios',
+  }),
+  640,
+  0,
+);
 const noop = () => {};
 const callbacks = Object.fromEntries([
   'onLongPress', 'onRetryFailedMessage', 'onToggleVoice', 'onFocus', 'onReply',
@@ -67,6 +86,171 @@ describe('message receipt presentation', () => {
     const screen = await render(<MessageRowItem {...row(photo, { viewOnceViewedByPeer: true })} />);
     expect(screen.getByText('Opened')).toBeTruthy();
     expect(screen.getByLabelText('Message read').props.color).toBe('#FFE08A');
+  });
+
+  it('uses a sender-aligned footer for transparent expressions and an overlay for GIFs', async () => {
+    const sticker = item({
+      type: 'image',
+      text: '',
+      mediaKind: 'giphy_sticker',
+      imageUrl: 'file:///fixture-sticker.gif',
+      status: 'read',
+    });
+    const screen = await render(<MessageRowItem {...row(sticker)} />);
+    const metaStyle = StyleSheet.flatten(screen.getByTestId('chat-expression-meta').props.style);
+    expect(metaStyle.position).toBeUndefined();
+    expect(metaStyle.alignSelf).toBe('flex-end');
+    expect(metaStyle.backgroundColor).toBe('rgba(3, 91, 86, 0.94)');
+    expect(screen.getByLabelText('Message read').props.color).toBe('#FFE08A');
+
+    await screen.rerender(<MessageRowItem {...row(item({
+      type: 'image',
+      text: '',
+      mediaKind: 'giphy_gif',
+      imageUrl: 'file:///fixture.gif',
+      status: 'read',
+    }))} />);
+    const gifMetaStyle = StyleSheet.flatten(screen.getByTestId('chat-expression-meta').props.style);
+    expect(gifMetaStyle.position).toBe('absolute');
+    expect(gifMetaStyle.backgroundColor).toBe('rgba(5, 22, 24, 0.78)');
+  });
+
+  it('places emoji-only metadata beneath the glyph in a sender-aligned pill', async () => {
+    const screen = await render(
+      <MessageRowItem
+        {...row(item({ text: '😍', status: 'read' }), { styles: lightChatStyles })}
+      />
+    );
+    const outgoingMetaStyle = StyleSheet.flatten(
+      screen.getByTestId('chat-emoji-only-meta').props.style
+    );
+    const outgoingContentStyle = StyleSheet.flatten(
+      screen.getByTestId('chat-emoji-only-content').props.style
+    );
+    expect(outgoingContentStyle.flexDirection).toBe('column');
+    expect(outgoingMetaStyle.alignSelf).toBe('flex-end');
+    expect(outgoingMetaStyle.backgroundColor).toBe('rgba(3, 91, 86, 0.94)');
+    expect(screen.getByLabelText('Message read').props.color).toBe('#FFE08A');
+
+    await screen.rerender(
+      <MessageRowItem
+        {...row(item({ text: '😍', senderId: 'peer' }), {
+          isMyMessage: false,
+          styles: lightChatStyles,
+        })}
+      />
+    );
+    const incomingMetaStyle = StyleSheet.flatten(
+      screen.getByTestId('chat-emoji-only-meta').props.style
+    );
+    expect(incomingMetaStyle.alignSelf).toBe('flex-start');
+    expect(incomingMetaStyle.backgroundColor).toBe('rgba(255, 255, 255, 0.96)');
+    expect(screen.queryByLabelText('Message sent')).toBeNull();
+  });
+
+  it('aligns ordinary media with the sender edge instead of centering it', async () => {
+    const photo = item({
+      type: 'image',
+      text: '',
+      storagePath: 'chat-media/photo.jpg',
+      imageUrl: 'file:///photo.jpg',
+    });
+    const screen = await render(
+      <MessageRowItem {...row(photo, { styles: lightChatStyles })} />
+    );
+    const outgoingStyle = StyleSheet.flatten(
+      screen.getByTestId('chat-message-bubble-pressable').props.style
+    );
+    expect(outgoingStyle.justifyContent).toBe('flex-end');
+
+    await screen.rerender(
+      <MessageRowItem
+        {...row({ ...photo, senderId: 'peer' }, {
+          isMyMessage: false,
+          styles: lightChatStyles,
+        })}
+      />
+    );
+    const incomingStyle = StyleSheet.flatten(
+      screen.getByTestId('chat-message-bubble-pressable').props.style
+    );
+    expect(incomingStyle.justifyContent).toBe('flex-start');
+  });
+
+  it('uses the reply author avatar only when an ordinary media preview is unavailable', async () => {
+    const replyTarget = item({
+      id: 'reply-photo',
+      type: 'image',
+      text: '',
+      storagePath: 'chat-media/reply-photo.jpg',
+    });
+    const reply = item({
+      id: 'reply-message',
+      senderId: 'peer',
+      replyToId: replyTarget.id,
+      replyTo: replyTarget,
+    });
+    const screen = await render(
+      <MessageRowItem
+        {...row(reply, {
+          isMyMessage: false,
+          currentUserAvatar: 'https://example.com/current-user.jpg',
+        })}
+      />
+    );
+    expect(screen.getByTestId('chat-reply-author-avatar').props.source).toEqual({
+      uri: 'https://example.com/current-user.jpg',
+    });
+    expect(screen.queryByTestId('chat-reply-media-kind-overlay')).toBeNull();
+
+    await screen.rerender(
+      <MessageRowItem
+        {...row(reply, {
+          isMyMessage: false,
+          currentUserAvatar: 'https://example.com/current-user.jpg',
+          mediaUrisByPath: { 'chat-media/reply-photo.jpg': 'file:///cached-reply-photo.jpg' },
+        })}
+      />
+    );
+    const mediaThumbnail = screen.getByTestId('chat-reply-media-thumbnail');
+    expect(mediaThumbnail.props.source).toEqual({
+      uri: 'file:///cached-reply-photo.jpg',
+    });
+    expect(screen.queryByTestId('chat-reply-author-avatar')).toBeNull();
+
+    await act(async () => {
+      mediaThumbnail.props.onError();
+    });
+    expect(screen.getByTestId('chat-reply-author-avatar').props.source).toEqual({
+      uri: 'https://example.com/current-user.jpg',
+    });
+  });
+
+  it('never substitutes an avatar for a view-once reply preview', async () => {
+    const replyTarget = item({
+      id: 'view-once-photo',
+      type: 'image',
+      text: '',
+      isViewOnce: true,
+      encryptedMedia: { version: 1 },
+      storagePath: 'chat-media/view-once-photo.jpg',
+    });
+    const reply = item({
+      id: 'view-once-reply',
+      senderId: 'peer',
+      replyToId: replyTarget.id,
+      replyTo: replyTarget,
+    });
+    const screen = await render(
+      <MessageRowItem
+        {...row(reply, {
+          isMyMessage: false,
+          currentUserAvatar: 'https://example.com/current-user.jpg',
+        })}
+      />
+    );
+    expect(screen.queryByTestId('chat-reply-author-avatar')).toBeNull();
+    expect(screen.queryByTestId('chat-reply-media-thumbnail')).toBeNull();
   });
 
   it('invalidates memoized rows on theme or style changes but not unchanged inputs', () => {

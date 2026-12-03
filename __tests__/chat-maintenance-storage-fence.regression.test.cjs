@@ -78,6 +78,45 @@ test('ambiguous Storage mutation result remains a drain blocker', async () => {
   assert.equal(state.calls.at(-1).args.p_outcome, 'uncertain');
 });
 
+test('an exact immutable upload replay closes its ledger operation as succeeded', async () => {
+  let call = 0;
+  const state = fixture(() => ++call === 1
+    ? { data: null, error: { message: 'object already exists' } }
+    : { data: { arrayBuffer: async () => Uint8Array.from([1, 2, 3]).buffer }, error: null });
+  const result = await state.storage.from('chat-media').uploadExact(
+    'owner/exact.jpg', Uint8Array.from([1, 2, 3]), { upsert: false },
+  );
+  assert.equal(result.error, null);
+  assert.equal(state.storageCalls, 2);
+  assert.equal(state.calls.at(-1).args.p_outcome, 'succeeded');
+});
+
+test('an immutable upload replay mismatch remains uncertain', async () => {
+  let call = 0;
+  const original = { message: 'object already exists' };
+  const state = fixture(() => ++call === 1
+    ? { data: null, error: original }
+    : { data: { arrayBuffer: async () => Uint8Array.from([9, 9, 9]).buffer }, error: null });
+  const result = await state.storage.from('chat-media').uploadExact(
+    'owner/mismatch.jpg', Uint8Array.from([1, 2, 3]), { upsert: false },
+  );
+  assert.equal(result.error, original);
+  assert.equal(state.calls.at(-1).args.p_outcome, 'uncertain');
+});
+
+test('a thrown upload response can close only after an exact immutable readback', async () => {
+  let call = 0;
+  const state = fixture(() => {
+    if (++call === 1) throw new Error('lost upload response');
+    return { data: { arrayBuffer: async () => Uint8Array.from([4, 5, 6]).buffer }, error: null };
+  });
+  const result = await state.storage.from('chat-media').uploadExact(
+    'owner/lost-response.jpg', Uint8Array.from([4, 5, 6]), { upsert: false },
+  );
+  assert.equal(result.error, null);
+  assert.equal(state.calls.at(-1).args.p_outcome, 'succeeded');
+});
+
 test('thrown transport failure attempts uncertain settlement and rethrows', async () => {
   const failure = new Error('network boundary');
   const state = fixture(() => { throw failure; });
@@ -144,6 +183,17 @@ test('every selected privileged Chat Storage route uses the durable wrapper', ()
     assert.match(source, /createChatMaintenanceStorage/);
     assert.match(source, new RegExp(`createChatMaintenanceStorage\\([^\\n]+['\"]${route}['\"]\\)`));
   }
+});
+
+test('attachment finalizer returns the admitted maintenance revision to its Storage ledger', () => {
+  const source = readFileSync('supabase/functions/chat-attachment-finalize/index.ts', 'utf8');
+  const scope = source.slice(
+    source.indexOf('const assertScope = async () => {', source.indexOf('serve(async (req) =>')),
+    source.indexOf('await assertScope()', source.indexOf('const assertScope = async () => {', source.indexOf('serve(async (req) =>'))),
+  );
+  assert.match(scope, /await assertRecovery\(\)/);
+  assert.match(scope, /return assertMaintenance\(\)/);
+  assert.doesNotMatch(scope, /await assertMaintenance\(\)\s*\n\s*}/);
 });
 
 test('shared moderation-quarantine writers bind the durable wrapper to every exact route', () => {

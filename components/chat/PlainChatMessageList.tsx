@@ -3,11 +3,14 @@ import {
   type FlashListRef,
   type ListRenderItemInfo,
 } from '@shopify/flash-list';
-import { memo, useCallback, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useEffect, type ReactElement, type ReactNode, type RefObject } from 'react';
 import type { MessageType } from './types';
+import { recomputeFlashListViewability } from './flash-list-viewability';
 
 const START_RENDERING_FROM_BOTTOM = Object.freeze({
   startRenderingFromBottom: true,
+  autoscrollToBottomThreshold: 0.1,
+  animateAutoScrollToBottom: true,
 });
 
 export type PlainChatMessageListProps = {
@@ -52,6 +55,23 @@ export const PlainChatMessageList = memo(function PlainChatMessageList({
       renderItem({ item, index }),
     [renderItem],
   );
+  useEffect(() => {
+    // FlashList can retain its previous viewability result when a new row is
+    // appended without a scroll event. Run after the new data has committed so
+    // the parent receives viewability for the mounted row, not the prior list.
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      console.info(`[chat][public-read] list-commit ${JSON.stringify({
+        branch: 'plain',
+        rows: messages.length,
+        refReady: Boolean(listRef.current),
+        canRecompute: typeof listRef.current?.recomputeViewableItems === 'function',
+      })}`);
+    }
+    // The ref can be ready one native layout pass before FlashList's layout
+    // cache. A later content-size/scroll refresh will retry if this returns
+    // false; the transient must not take down the Chat screen.
+    recomputeFlashListViewability(listRef.current);
+  }, [listRef, messages]);
 
   return (
     <FlashList

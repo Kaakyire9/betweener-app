@@ -10,6 +10,7 @@ import {
   RECENTLY_ACTIVE_WINDOW_MS,
   getAuthoritativePresenceDisplay,
   getChatThreadPresenceKind,
+  formatChatLastSeen,
   resolveLatestPeerActivityAt,
 } from '../lib/presence.ts';
 import {
@@ -189,6 +190,16 @@ test('thread presence wording prioritizes direct room membership over durable he
   assert.equal(getChatThreadPresenceKind(true, fresh, true, now), 'active_now');
   assert.equal(getChatThreadPresenceKind(true, fresh, false, now), 'recently_active');
   assert.equal(getChatThreadPresenceKind(false, fresh, true, now), 'active_now');
+});
+
+test('last-seen wording is precise while useful and bounded for long inactivity', () => {
+  assert.equal(formatChatLastSeen(ago(59_000), now), 'just now');
+  assert.equal(formatChatLastSeen(ago(18 * 60_000), now), '18m ago');
+  assert.equal(formatChatLastSeen(ago(5 * 60 * 60_000), now), '5h ago');
+  assert.equal(formatChatLastSeen(ago(24 * 60 * 60_000), now), 'yesterday');
+  assert.equal(formatChatLastSeen(ago(4 * 24 * 60 * 60_000), now), 'this week');
+  assert.equal(formatChatLastSeen(ago(14 * 24 * 60 * 60_000), now), 'recently');
+  assert.equal(formatChatLastSeen(ago(129 * 24 * 60 * 60_000), now), 'a while ago');
 });
 
 test('a received peer message advances stale last-seen evidence', () => {
