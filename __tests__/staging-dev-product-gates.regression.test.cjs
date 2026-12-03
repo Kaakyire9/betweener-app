@@ -28,6 +28,7 @@ function start(env) {
     './features/live/media/stream-video-background-client': {},
     './features/connect/media/native-ringing-guard': {},
     './features/connect/application/native-incoming-bootstrap': { getConnectIncomingConfig: () => ({ enabled: false, android: {}, ios: {} }) },
+    './lib/notifications/chat-delivery-background-task': {},
     'expo-router/entry': {},
   };
   vm.runInNewContext(entry, { process: { env }, require(name) { loaded.push(name); assert.ok(Object.hasOwn(modules, name)); return modules[name]; } });

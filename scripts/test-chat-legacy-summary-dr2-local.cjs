@@ -15,7 +15,9 @@ replaceOnce(transport, transport + `
   '20261125234928_chat_read_preference_revision.sql',
   '20261126084908_chat_legacy_read_privacy_containment.sql',
   '20261126094724_chat_legacy_summary_private_unread.sql',
-  '20261126095449_chat_legacy_canonical_delivery_bridge.sql',`);
+  '20261126095449_chat_legacy_canonical_delivery_bridge.sql',
+  '20261129182326_chat_legacy_delivery_bridge_receipt_actor.sql',
+  '20261129185556_chat_legacy_read_privacy_receipt_actor.sql',`);
 const healthy = "  assert.equal(routeState('healthy-edge-mode'), 'normal');";
 replaceOnce(healthy, healthy + `
   const testMessage = 'e0330000-0000-4000-8000-000000000001';

@@ -21,6 +21,7 @@ function start(variant, incomingEnabled = false, env = {}) {
       getConnectIncomingConfig: () => ({ enabled: incomingEnabled, android: {}, ios: {} }),
       handleConnectNativeCallAction: () => {},
     },
+    './lib/notifications/chat-delivery-background-task': {},
     'expo-router/entry': {},
   };
   vm.runInNewContext(entry, { process: { env }, require(name) {
@@ -35,7 +36,7 @@ test('production retains the existing Stream initialization even when staging sw
   const { loaded, calls, backgroundClient } = start('production', false, {
     EXPO_PUBLIC_CONNECT_PRODUCT_ENABLED: 'false', EXPO_PUBLIC_LIVE_PRODUCT_ENABLED: 'false',
   });
-  assert.deepEqual(loaded, ['./config/app-identity', '@stream-io/video-react-native-sdk',
+  assert.deepEqual(loaded, ['./config/app-identity', './lib/notifications/chat-delivery-background-task', '@stream-io/video-react-native-sdk',
     './features/live/media/stream-video-background-client', './features/connect/media/native-ringing-guard',
     './features/connect/application/native-incoming-bootstrap', 'expo-router/entry']);
   assert.deepEqual(calls.map(([kind]) => kind), ['hooks', 'push']);

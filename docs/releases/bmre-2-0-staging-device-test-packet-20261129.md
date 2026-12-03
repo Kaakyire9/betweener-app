@@ -1,5 +1,9 @@
 # BMRE 2.0 staging device-test packet — 29 November 2026
 
+**3 December Secure View Once Phase 1 update:** Staging now includes only the exact Secure View Once migration and the exact `chat-attachment-finalize` v86 and `chat-attachment-consume` v58 graphs pinned in the [staging-only package](secure-view-once-phase1-staging-package-20261203.json); both routes retain gateway JWT verification. The byte-equivalent `development120` Android and iOS archives contain `expo-screen-capture` 57.0.4 and are pinned at tree SHA-256 `ebcaa97cc1f46256671f6aa3024b6d52532614c6a45e5f751caf2f0d53444b98`. Android build `d7d024e5-b13a-432a-80a5-0629e3753489` and iOS build `05119d79-d16b-4988-918c-c0ea0cc8c11d` both finished successfully. Install only these matching native builds before running the Secure View Once device matrix; the prior 29 November binaries do not contain the required capture-protection module.
+
+**1 December public-read pilot update:** The Gold public-read path is now armed only when the JavaScript runtime has both `EXPO_PUBLIC_ENVIRONMENT=development` and `EXPO_PUBLIC_CHAT_PUBLIC_READ_REPLAY_ENABLED=true`. The `development120` EAS profile and its dedicated Metro launcher supply both values; production and all other profiles remain off by default. This update postdates the EAS source archives recorded below, so the installed development clients must load the current verified Metro bundle before the public-read test. Each disposable staging account must still explicitly choose **Confirm turn on** in Chat privacy. No account is opted in automatically, and a submitted request is not Gold evidence until the sender receives the canonical server projection.
+
 **Verdict after the hosted reopen and EAS build: READY FOR CONTROLLED INSTALLATION AND STAGING DEVICE TESTS, NOT YET A DEVICE PASS OR PRODUCTION RELEASE.** The real drain, exact staging SQL application, forward ACL repair and revision-2 reopen completed on `xsgzxadwuxuziubglvps`. The exact Android and iOS `development120` builds finished successfully from the frozen commit. This packet does not authorize an OTA, production change, account deletion, moderation-retention activation, provider change or use of real user data. Device execution begins only after each installed identity is recorded below.
 
 ## What is qualified locally
@@ -8,7 +12,7 @@
 - The privileged Storage-writer inventory is closed for the checked-in repository.
 - Maintenance/cutover and hard-off gate tests pass.
 - Queue ordering, account-switch containment, canonical receipt/private-unread logic and sender-encrypted view-once tests pass locally.
-- Public-read replay, the versioned private-unread list and media reservation remain deliberately disabled. Connect, Live and native Connect incoming remain disabled in `development120`.
+- Public-read replay is enabled only for the explicit `development120` staging pilot and still requires per-account opt-in. The versioned private-unread list and media reservation remain disabled. Connect, Live and native Connect incoming remain disabled in `development120`.
 
 This is source and synthetic evidence. It is not a provider-built Edge artifact, native build, installed-client or two-phone result.
 
@@ -68,6 +72,7 @@ Use only EAS profile `development120`:
 - Connect Off
 - Live Off
 - native Connect incoming Off
+- public-read replay staging pilot On; per-account sharing remains Off until explicitly confirmed
 - staging text-maintenance bypass absent
 - iOS EAS builder image `sdk-57`
 
@@ -108,11 +113,13 @@ Expected: text sends converge once, retries preserve stable identity, and mainte
 
 1. Verify canonical delivery only after server evidence.
 2. Open the conversation on the recipient and verify private-seen/unread behavior across restart and reconnect.
-3. Confirm the Chat privacy screen reports public read sharing unavailable.
-4. Confirm no new public-read submission is created by the candidate and do not require a new gold Read state.
-5. Verify an already canonical public receipt still renders consistently if a disposable fixture supplies one.
+3. On both disposable staging accounts, open Chat privacy and explicitly choose **Confirm turn on** from a freshly loaded server preference revision.
+4. Send a new text in each direction. Keep each message visibly open on the recipient long enough to qualify, then verify the sender changes to Gold/Read only after canonical server evidence arrives.
+5. Turn sharing off on one recipient, send and open another new text, and verify that sender never receives a new public Read/Gold state while private seen/unread behavior still works.
+6. Repeat one enabled read while the recipient is offline, then reconnect without changing the preference. Verify replay publishes only after the current preference revision and generation are revalidated.
+7. Change the preference on the recipient before reconnecting and verify the older offline observation is withheld rather than promoted.
 
-Expected: private seen and legacy-compatible private unread work; public-read replay and the versioned unread overlay remain Off.
+Expected: private seen and legacy-compatible private unread continue to work. Gold appears only from canonical public evidence when sharing was enabled both at read time and synchronization time. Unknown, stale, changed or disabled preference evidence remains non-public. The versioned unread overlay remains Off.
 
 ### 3. Account retirement boundary
 
@@ -158,4 +165,4 @@ Expected: encryption and replay safety pass; do not claim general new view-once 
 
 ## Release interpretation
 
-Passing this packet qualifies a bounded staging test of the enabled BMRE core: durable send/retry, canonical delivery, private seen/unread compatibility, ordinary media recovery, sender-encrypted view-once safety and held-cutover behavior. It does not enable public-read replay, the versioned unread overlay, media reservation, account deletion, Connect or Live, and it does not authorize production.
+Passing this packet qualifies a bounded staging test of the enabled BMRE core: durable send/retry, canonical delivery, explicit-opt-in public Read/Gold, private seen/unread compatibility, ordinary media recovery, sender-encrypted view-once safety and held-cutover behavior. It does not enable public-read replay in production, the versioned unread overlay, media reservation, account deletion, Connect or Live, and it does not authorize production.

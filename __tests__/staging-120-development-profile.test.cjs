@@ -5,7 +5,8 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const eas = require('../eas.json');
-const { prepareEnvironment } = require('../scripts/start-staging-120.cjs');
+const packageJson = require('../package.json');
+const { expoStartArgs, prepareEnvironment } = require('../scripts/start-staging-120.cjs');
 const profile = eas.build.development120;
 const switches = {
   APP_VARIANT: 'staging',
@@ -13,6 +14,7 @@ const switches = {
   EXPO_PUBLIC_CONNECT_PRODUCT_ENABLED: 'false',
   EXPO_PUBLIC_LIVE_PRODUCT_ENABLED: 'false',
   EXPO_PUBLIC_CONNECT_NATIVE_INCOMING: 'false',
+  EXPO_PUBLIC_CHAT_PUBLIC_READ_REPLAY_ENABLED: 'true',
   EXPO_PUBLIC_ENABLE_INTERNAL_TOOLS: 'false',
 };
 
@@ -43,6 +45,12 @@ test('Metro overwrites conflicting public switches with the profile switches', (
     EXPO_PUBLIC_LIVE_PRODUCT_ENABLED: 'true', APP_VARIANT: 'production' };
   prepareEnvironment(env);
   for (const [name, value] of Object.entries(switches)) assert.equal(env[name], value);
+});
+
+test('dedicated staging Metro launcher is offline and dev-client only', () => {
+  assert.equal(packageJson.scripts['start:staging120'], 'node ./scripts/start-staging-120.cjs');
+  assert.ok(expoStartArgs.includes('--dev-client'));
+  assert.ok(expoStartArgs.includes('--offline'));
 });
 
 function check(url, key = 'test-public-key') {

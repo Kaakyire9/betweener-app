@@ -62,7 +62,7 @@ function verifyManifest(root, manifest) {
     readbackMayExposeKeyValues: false,
     drainStartsAfter: 'hold_entry_and_credential_revocation',
   });
-  assert.equal(manifest.edgeCandidate.pinStatus, 'repinned_after_retention_jwt_correction');
+  assert.equal(manifest.edgeCandidate.pinStatus, 'repinned_for_full_chat_candidate_freeze_20261203');
   assert.equal(manifest.edgeCandidate.deploymentBlockedUntilPostDrainReadback, true);
   assert.equal(manifest.edgeCandidate.supersedesExecutionPacketEdgeTable, true);
   const edgeArtifacts = loadDisposableCutoverArtifacts({ rootDir: root });

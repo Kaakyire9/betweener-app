@@ -23,7 +23,7 @@ test('BMRE staging source is ready only for the post-drain readback', () => {
     migrations: 12,
     edgeRoutes: 14,
     gates: {
-      publicReadReplay: false,
+      publicReadReplay: 'staging_explicit_opt_in',
       versionedPrivateUnreadList: false,
       mediaReservation: false,
       stagingTextMaintenanceBypass: false,
@@ -36,10 +36,19 @@ test('BMRE staging source is ready only for the post-drain readback', () => {
   });
 });
 
-test('readiness rejects accidental experimental-gate or staging-bypass enablement', () => {
+test('readiness rejects a widened public-read gate or staging-bypass enablement', () => {
   assert.throws(() => verifyHardOffGates(read({
-    [FILES.publicRead]: source[FILES.publicRead].replace('= false;', '= true;'),
+    [FILES.publicRead]: source[FILES.publicRead].replace(
+      'xsgzxadwuxuziubglvps.supabase.co',
+      'jbyblhithbqwojhwlenv.supabase.co',
+    ),
   })), /Public-read replay/);
+
+  const easWithoutPublicRead = JSON.parse(source[FILES.eas]);
+  delete easWithoutPublicRead.build.development120.env.EXPO_PUBLIC_CHAT_PUBLIC_READ_REPLAY_ENABLED;
+  assert.throws(() => verifyHardOffGates(read({
+    [FILES.eas]: JSON.stringify(easWithoutPublicRead),
+  })), /public-read pilot/);
 
   assert.throws(() => verifyHardOffGates(read({
     [FILES.privateUnread]: source[FILES.privateUnread].replace('return false;', 'return true;'),

@@ -24,8 +24,12 @@ function verifyHardOffGates(read) {
   const eas = JSON.parse(read(FILES.eas));
   const profile = eas.build?.development120;
 
-  assert.match(publicRead, /export const CHAT_PUBLIC_READ_REPLAY_ENABLED = false;/,
-    'Public-read replay must remain hard-off for staging qualification');
+  assert.match(publicRead, /configuredValue !== 'true'/,
+    'Public-read replay must remain bound to explicit configuration');
+  assert.match(publicRead, /publicEnvironment !== 'development' && publicEnvironment !== 'staging'/,
+    'Public-read replay must remain confined to non-production staging runtimes');
+  assert.match(publicRead, /backend\.host === 'xsgzxadwuxuziubglvps\.supabase\.co'/,
+    'Public-read replay must remain bound to the exact staging backend');
   assert.match(privateUnread,
     /export function isVersionedPrivateUnreadListEnabled\(\): boolean \{\s*return false;\s*\}/,
     'Versioned private-unread list must remain hard-off for staging qualification');
@@ -42,11 +46,13 @@ function verifyHardOffGates(read) {
   assert.equal(profile.env?.EXPO_PUBLIC_CONNECT_PRODUCT_ENABLED, 'false');
   assert.equal(profile.env?.EXPO_PUBLIC_LIVE_PRODUCT_ENABLED, 'false');
   assert.equal(profile.env?.EXPO_PUBLIC_CONNECT_NATIVE_INCOMING, 'false');
+  assert.equal(profile.env?.EXPO_PUBLIC_CHAT_PUBLIC_READ_REPLAY_ENABLED, 'true',
+    'The development120 staging build must explicitly arm the public-read pilot');
   assert.equal(profile.env?.EXPO_PUBLIC_STAGING_TEXT_PREFLIGHT_SKIP, undefined,
     'The staging build must not arm the temporary text-maintenance bypass');
 
   return {
-    publicReadReplay: false,
+    publicReadReplay: 'staging_explicit_opt_in',
     versionedPrivateUnreadList: false,
     mediaReservation: false,
     stagingTextMaintenanceBypass: false,
